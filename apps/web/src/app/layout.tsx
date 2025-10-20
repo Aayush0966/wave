@@ -27,19 +27,9 @@ export default function RootLayout({
 	return (
 		<html lang="en" suppressHydrationWarning>
 			<body
-				className={`${geistSans.variable} ${geistMono.variable} antialiased`}
+				className={`${geistSans.variable} ${geistMono.variable} bg-night-800 antialiased`}
 			>
-				<Providers>
-					<div className="flex min-h-screen gap-4 bg-silver p-10 dark:bg-night-800">
-						<div className="w-28 flex-shrink-0">
-							<Sidebar />
-						</div>
-
-						<main className="flex w-full items-center justify-center overflow-hidden rounded-3xl bg-white dark:bg-night-500">
-							{children}
-						</main>
-					</div>
-				</Providers>
+				<Providers>{children}</Providers>
 			</body>
 		</html>
 	);
