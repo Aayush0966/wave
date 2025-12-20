@@ -4,14 +4,35 @@ const { FileStore } = require("metro-cache");
 const { withNativeWind } = require("nativewind/metro");
 const path = require("node:path");
 
+const defaultConfig = getDefaultConfig(__dirname);
+// @wave/ui ships Lottie files alongside its images.
+defaultConfig.resolver.assetExts.push("lottie");
+
 const config = withTurborepoManagedCache(
-	withNativeWind(getDefaultConfig(__dirname), {
+	withNativeWind(defaultConfig, {
 		input: "./global.css",
 		configPath: "./tailwind.config.js",
 	}),
 );
 
 config.resolver.unstable_enablePackageExports = true;
+
+// The app pins the React that Expo's native runtime was built with, while web uses a newer one.
+// Shared packages would otherwise pick up the root copy, putting two Reacts in the bundle.
+const singletons = ["react", "react-dom"];
+const appOrigin = path.join(__dirname, "package.json");
+const resolveRequest = config.resolver.resolveRequest;
+config.resolver.resolveRequest = (context, moduleName, platform) => {
+	const singleton = singletons.some(
+		(name) => moduleName === name || moduleName.startsWith(`${name}/`),
+	);
+	const next = resolveRequest ?? context.resolveRequest;
+	return next(
+		singleton ? { ...context, originModulePath: appOrigin } : context,
+		moduleName,
+		platform,
+	);
+};
 
 module.exports = config;
 

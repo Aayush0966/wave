@@ -19,7 +19,11 @@ export async function POST(request: Request) {
 	const ctx = await createContext(request);
 	if (!ctx.session)
 		return Response.json({ error: "Authentication required" }, { status: 401 });
-	if (request.headers.get("origin") !== new URL(request.url).origin) {
+	const origin = request.headers.get("origin");
+	// Native apps send no Origin. Browsers always send one on POST, and the custom header forces a CORS preflight, so cross-site pages cannot forge it.
+	const nativeClient =
+		!origin && request.headers.get("x-wave-client") === "native";
+	if (!nativeClient && origin !== new URL(request.url).origin) {
 		return Response.json({ error: "Invalid origin" }, { status: 403 });
 	}
 	// Bound the request before parsing multipart data, including clients without Content-Length.
