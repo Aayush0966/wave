@@ -4,16 +4,17 @@ import { Inter_500Medium } from "@expo-google-fonts/inter/500Medium";
 import { Inter_600SemiBold } from "@expo-google-fonts/inter/600SemiBold";
 import { Sora_600SemiBold } from "@expo-google-fonts/sora/600SemiBold";
 import { Sora_700Bold } from "@expo-google-fonts/sora/700Bold";
+import { useFonts } from "expo-font";
 import {
 	DarkTheme,
 	DefaultTheme,
+	Stack,
 	type Theme,
 	ThemeProvider,
-} from "@react-navigation/native";
-import { useFonts } from "expo-font";
-import { Stack } from "expo-router";
+} from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
+import * as SystemUI from "expo-system-ui";
 import { useEffect, useState } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
@@ -60,8 +61,10 @@ export default function RootLayout() {
 		void restorePreferences().finally(() => setPreferencesReady(true));
 	}, []);
 	useEffect(() => {
+		if (!preferencesReady) return;
+		void SystemUI.setBackgroundColorAsync(colors.background);
 		void setAndroidNavigationBar(dark ? "dark" : "light");
-	}, [dark]);
+	}, [colors.background, dark, preferencesReady]);
 	useEffect(() => {
 		if (ready) void SplashScreen.hideAsync();
 	}, [ready]);

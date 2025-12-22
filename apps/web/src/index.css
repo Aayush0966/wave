@@ -8,6 +8,10 @@
 
 @layer base {
 	:root {
+		color-scheme: light dark;
+		background-color: light-dark(white, var(--color-background-secondary));
+	}
+	.light {
 		color-scheme: light;
 	}
 	.dark {

@@ -3,6 +3,7 @@ import { prisma } from "@wave/db";
 import { type BetterAuthOptions, betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { username } from "better-auth/plugins";
+import { biometric } from "./biometric";
 import sendEmail from "./emails/sendEmail";
 
 export const auth = betterAuth<BetterAuthOptions>({
@@ -32,5 +33,5 @@ export const auth = betterAuth<BetterAuthOptions>({
 			httpOnly: true,
 		},
 	},
-	plugins: [expo(), username()],
+	plugins: [expo(), username(), biometric],
 });

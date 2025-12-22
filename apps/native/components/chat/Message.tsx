@@ -2,7 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import type { MessageFull } from "@wave/db";
 import { useChatStore } from "@wave/state";
 import { useEffect, useRef } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, type PressableInstance, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
 	Extrapolation,
@@ -225,7 +225,7 @@ const Message = ({
 	const own = message.senderId === currentUserId;
 	const unsent = isUnsent(message);
 	const pending = message.id.startsWith("temp-");
-	const bubbleRef = useRef<View>(null);
+	const bubbleRef = useRef<PressableInstance>(null);
 	const drag = useSharedValue(0);
 	const crossed = useSharedValue(false);
 	const press = useSharedValue(1);
@@ -299,7 +299,10 @@ const Message = ({
 		<Animated.View
 			entering={
 				animateIn
-					? FadeInDown.springify().damping(16).stiffness(220)
+					? FadeInDown.duration(180).withInitialValues({
+							opacity: 0.75,
+							transform: [{ translateY: 8 }],
+						})
 					: undefined
 			}
 			style={{ marginTop: groupedWithOlder ? 2 : 10 }}

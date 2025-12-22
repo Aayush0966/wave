@@ -4,6 +4,7 @@ import PageContent from "@/components/dashboard/PageContent";
 import LogoutButton from "@/components/LogoutButton";
 import AppearanceSetting from "@/components/settings/AppearanceSetting";
 import BannerSetting from "@/components/settings/BannerSetting";
+import BiometricSetting from "@/components/settings/BiometricSetting";
 import BlockedPeople from "@/components/settings/BlockedPeople";
 import { Text } from "@/components/ui/Text";
 
@@ -30,7 +31,11 @@ function Section({
 
 export default function SettingsScreen() {
 	return (
-		<PageContent title="Settings" description="Just the essentials.">
+		<PageContent
+			title="Settings"
+			description="Just the essentials."
+			keyboardAware
+		>
 			<Section title="Appearance" first>
 				<AppearanceSetting />
 			</Section>
@@ -41,6 +46,7 @@ export default function SettingsScreen() {
 				<BlockedPeople />
 			</Section>
 			<Section title="Account">
+				<BiometricSetting />
 				<View className="mt-3">
 					<LogoutButton />
 				</View>

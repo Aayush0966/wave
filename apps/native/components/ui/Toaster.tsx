@@ -2,17 +2,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { useEffect } from "react";
 import { Pressable, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import Animated, {
-	FadeOutUp,
-	LinearTransition,
-	runOnJS,
-	SlideInUp,
-	useAnimatedStyle,
-	useSharedValue,
-	withSpring,
-} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { springs, useTheme } from "@/lib/theme";
+import { useTheme } from "@/lib/theme";
 import { type Toast, useToastStore } from "@/lib/toast";
 import { Text } from "./Text";
 
@@ -25,7 +16,6 @@ const icons = {
 function ToastCard({ toast }: { toast: Toast }) {
 	const { colors } = useTheme();
 	const dismiss = useToastStore((state) => state.dismiss);
-	const offset = useSharedValue(0);
 	useEffect(() => {
 		const timer = setTimeout(
 			() => dismiss(toast.id),
@@ -34,17 +24,12 @@ function ToastCard({ toast }: { toast: Toast }) {
 		return () => clearTimeout(timer);
 	}, [dismiss, toast.id, toast.action]);
 	const swipe = Gesture.Pan()
-		.onChange((event) => {
-			offset.value = Math.min(0, offset.value + event.changeY);
-		})
+		.activeOffsetY(-12)
+		.failOffsetX([-20, 20])
+		.runOnJS(true)
 		.onEnd((event) => {
-			if (offset.value < -24 || event.velocityY < -500)
-				runOnJS(dismiss)(toast.id);
-			else offset.value = withSpring(0, springs.snappy);
+			if (event.translationY < -24 || event.velocityY < -500) dismiss(toast.id);
 		});
-	const style = useAnimatedStyle(() => ({
-		transform: [{ translateY: offset.value }],
-	}));
 	const tint =
 		toast.tone === "error"
 			? colors.danger
@@ -53,25 +38,19 @@ function ToastCard({ toast }: { toast: Toast }) {
 				: colors.accentInk;
 	return (
 		<GestureDetector gesture={swipe}>
-			<Animated.View
-				entering={SlideInUp.springify().damping(18)}
-				exiting={FadeOutUp.duration(180)}
-				layout={LinearTransition.springify()}
-				style={[
-					{
-						marginBottom: 8,
-						borderRadius: 16,
-						backgroundColor: colors.surface,
-						borderWidth: 1,
-						borderColor: colors.border,
-						shadowColor: "#000",
-						shadowOpacity: 0.18,
-						shadowRadius: 18,
-						shadowOffset: { width: 0, height: 8 },
-						elevation: 8,
-					},
-					style,
-				]}
+			<View
+				style={{
+					marginBottom: 8,
+					borderRadius: 12,
+					backgroundColor: colors.surface,
+					borderWidth: 1,
+					borderColor: colors.border,
+					shadowColor: "#000",
+					shadowOpacity: 0.1,
+					shadowRadius: 6,
+					shadowOffset: { width: 0, height: 2 },
+					elevation: 2,
+				}}
 			>
 				<Pressable
 					accessibilityRole={toast.action ? "button" : "alert"}
@@ -101,7 +80,7 @@ function ToastCard({ toast }: { toast: Toast }) {
 						</Text>
 					) : null}
 				</Pressable>
-			</Animated.View>
+			</View>
 		</GestureDetector>
 	);
 }

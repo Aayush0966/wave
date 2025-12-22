@@ -78,6 +78,60 @@ type ChatStore = {
 	resetUnreadCount: (chatId: string) => void;
 };
 
+function pendingCopy(state: ChatStore, message: MessageFull, tempId?: string) {
+	if (!tempId && !message.clientMessageId) return;
+	const pending =
+		state.messagesById[tempId ?? `temp-${message.clientMessageId}`];
+	return pending &&
+		pending.id !== message.id &&
+		pending.chatId === message.chatId &&
+		pending.senderId === message.senderId
+		? pending
+		: undefined;
+}
+
+// HTTP, realtime and catch-up can confirm the same send in any order.
+function addOrConfirmMessage(
+	state: ChatStore,
+	message: MessageFull,
+	tempId?: string,
+) {
+	const ids = state.chatMessages[message.chatId] ?? [];
+	const pending = pendingCopy(state, message, tempId);
+	if (
+		state.hiddenMessageIds[message.id] ||
+		(!pending && ids.includes(message.id))
+	)
+		return state;
+	if (
+		message.id.startsWith("temp-") &&
+		message.clientMessageId &&
+		ids.some((id) => {
+			const saved = state.messagesById[id];
+			return (
+				saved?.senderId === message.senderId &&
+				saved.clientMessageId === message.clientMessageId
+			);
+		})
+	)
+		return state;
+
+	const messagesById = {
+		...state.messagesById,
+		[message.id]: state.messagesById[message.id] ?? message,
+	};
+	if (pending) delete messagesById[pending.id];
+	return {
+		messagesById,
+		chatMessages: {
+			...state.chatMessages,
+			[message.chatId]: pending
+				? [...new Set(ids.map((id) => (id === pending.id ? message.id : id)))]
+				: [...ids, message.id],
+		},
+	};
+}
+
 export const useChatStore = create<ChatStore>()(
 	devtools((set, get) => ({
 		messageFocus: null,
@@ -208,6 +262,7 @@ export const useChatStore = create<ChatStore>()(
 			}),
 		mergeMessages: (chatId, messages, participantId) => {
 			for (const message of messages) {
+				if (pendingCopy(get(), message)) get().addMessage(message);
 				if (
 					message.deletedBy.some(
 						(deleted) =>
@@ -273,45 +328,9 @@ export const useChatStore = create<ChatStore>()(
 		},
 		sendMessage: (message) => get().addMessage(message),
 		replaceMessage: (message, tempId) =>
-			set((state) => {
-				const messageIds = state.chatMessages[message.chatId] ?? [];
-				const messagesWithoutTemporary = { ...state.messagesById };
-				delete messagesWithoutTemporary[tempId];
-				return {
-					messagesById: {
-						...messagesWithoutTemporary,
-						[message.id]: message,
-					},
-					chatMessages: {
-						...state.chatMessages,
-						[message.chatId]: Array.from(
-							new Set(
-								messageIds.map((messageId) =>
-									messageId === tempId ? message.id : messageId,
-								),
-							),
-						),
-					},
-				};
-			}),
-		addMessage: (message) => {
-			const currentState = get();
-			if (
-				currentState.hiddenMessageIds[message.id] ||
-				currentState.chatMessages[message.chatId]?.includes(message.id)
-			)
-				return;
-			set({
-				messagesById: { ...currentState.messagesById, [message.id]: message },
-				chatMessages: {
-					...currentState.chatMessages,
-					[message.chatId]: [
-						...(currentState.chatMessages[message.chatId] ?? []),
-						message.id,
-					],
-				},
-			});
-		},
+			set((state) => addOrConfirmMessage(state, message, tempId)),
+		addMessage: (message) =>
+			set((state) => addOrConfirmMessage(state, message)),
 		applyMessageReaction: ({ messageId, reactedById, reaction }) =>
 			set((state) => {
 				const message = state.messagesById[messageId];
@@ -379,6 +398,9 @@ export const useChatStore = create<ChatStore>()(
 			});
 		},
 		prependMessages: (chatId: string, olderMessages: MessageFull[]) => {
+			for (const message of olderMessages) {
+				if (pendingCopy(get(), message)) get().addMessage(message);
+			}
 			set((state) => {
 				const existingMessagesIds = state.chatMessages[chatId] ?? [];
 				const newMessagesById = { ...state.messagesById };
@@ -406,29 +428,15 @@ export const useChatStore = create<ChatStore>()(
 				};
 			});
 		},
-		setInitialMessages: (chatId: string, messages: MessageFull[]) =>
-			set((state) => {
-				const existingIds = state.chatMessages[chatId];
-				// If the store already has messages for this chat, don't overwrite them
-				if (existingIds && existingIds.length > 0) return state;
-
-				const newMessagesById = { ...state.messagesById };
-				const ids: string[] = [];
-
-				messages.forEach((msg) => {
-					if (state.hiddenMessageIds[msg.id]) return;
-					newMessagesById[msg.id] = msg;
-					ids.push(msg.id);
-				});
-
-				return {
-					messagesById: newMessagesById,
-					chatMessages: {
-						...state.chatMessages,
-						[chatId]: ids,
-					},
-				};
-			}),
+		setInitialMessages: (chatId, messages) => {
+			if (!get().chatMessages[chatId]?.length) {
+				get().prependMessages(chatId, messages);
+				return;
+			}
+			for (const message of messages) {
+				if (pendingCopy(get(), message)) get().addMessage(message);
+			}
+		},
 
 		resetUnreadCount: (chatId: string) =>
 			set((state) => {
