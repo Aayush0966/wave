@@ -78,6 +78,7 @@ export default function ChatItemMenu({
 				),
 			);
 			void utils.chat.getUserChats.invalidate();
+			void utils.chat.getChatById.invalidate({ chatId: chat.id });
 		},
 		onError: () => toast.error("Could not update blocking. Please try again."),
 	});

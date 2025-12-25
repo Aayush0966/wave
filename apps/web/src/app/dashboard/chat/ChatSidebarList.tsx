@@ -1,4 +1,5 @@
 "use client";
+import { mediaLabel } from "@wave/db/schemas/media.schemas";
 import { type Chat, useChatStore, useSharedChatList } from "@wave/state";
 import { MessageCircle, Search, X } from "lucide-react";
 import Link from "next/link";
@@ -55,8 +56,7 @@ export default function ChatSidebarList({
 			if (preferencesRef.current[chat.id]?.muted) return;
 			const title = chat.name || chat.title || "New message";
 			const description =
-				message.content ||
-				(message.messageType === "IMAGE" ? "Shared a photo" : "Shared a video");
+				message.content || mediaLabel(message.messageType) || "New message";
 			toast(title, {
 				description,
 				action: {
@@ -163,10 +163,11 @@ export default function ChatSidebarList({
 				aria-label="Conversations"
 				className="min-h-0 flex-1 space-y-1 overflow-y-auto p-3"
 			>
-				{visibleChats.map((chat) => (
+				{visibleChats.map((chat, index) => (
 					<div key={chat.id} className="group relative">
 						<Link
 							href={`/dashboard/chat/${chat.id}`}
+							prefetch={index < 8 ? true : null}
 							aria-current={chatId === chat.id ? "page" : undefined}
 							className="block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
 						>

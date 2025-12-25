@@ -12,7 +12,7 @@ export const mediaDirectory = () => {
 	return configured || path.join(process.cwd(), ".chat-media");
 };
 export const validMediaFilename = (filename: string) =>
-	/^[0-9a-f-]{36}\.(jpg|png|gif|webp|mp4|webm)$/.test(filename);
+	/^[0-9a-f-]{36}\.(jpg|png|gif|webp|mp4|webm|m4a|wav)$/.test(filename);
 export async function removeMedia(attachmentUrls: string[]) {
 	await Promise.all(
 		attachmentUrls.map(async (url) => {

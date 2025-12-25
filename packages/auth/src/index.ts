@@ -10,7 +10,12 @@ export const auth = betterAuth<BetterAuthOptions>({
 	database: prismaAdapter(prisma, {
 		provider: "postgresql",
 	}),
-	trustedOrigins: [process.env.CORS_ORIGIN || "", "mybettertapp://", "exp://"],
+	trustedOrigins: [
+		process.env.CORS_ORIGIN || "",
+		"mybettertapp://",
+		"exp://",
+		"exps://",
+	],
 	emailAndPassword: {
 		enabled: true,
 		requireEmailVerification: false,

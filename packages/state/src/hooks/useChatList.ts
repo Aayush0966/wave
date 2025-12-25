@@ -31,6 +31,7 @@ export function useSharedChatList(options: SharedChatListOptions) {
 	}, [chats]);
 
 	useEffect(() => {
+		if (!userId) return;
 		const channelName = `private-user-${userId}`;
 		const channel = pusherClient.subscribe(channelName);
 		const refresh = () => latest.current.onListChanged();
@@ -55,7 +56,10 @@ export function useSharedChatList(options: SharedChatListOptions) {
 		};
 	}, [userId, pusherClient]);
 
-	const chatIds = chats.map((chat) => chat.id).join(",");
+	const chatIds = chats
+		.map((chat) => chat.id)
+		.sort()
+		.join(",");
 	useEffect(() => {
 		const cleanups = chatIds
 			.split(",")

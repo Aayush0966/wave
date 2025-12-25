@@ -1,10 +1,15 @@
 "use client";
 import type { MessageStatus } from "@prisma/client";
 import type { MessageFull } from "@wave/db";
+import { gifCredit } from "@wave/db/schemas/catalog-gif";
+import { mediaLabel } from "@wave/db/schemas/media.schemas";
+import { isEmojiMessage } from "@wave/db/schemas/message.schemas";
 import { useChatStore } from "@wave/state";
 import { Check, CheckCheck, Clock3 } from "lucide-react";
+import { useRef } from "react";
 import MessageActions from "./MessageActions";
 import MessageReactions from "./MessageReactions";
+import VoicePlayer from "./VoicePlayer";
 
 type MessageProps = {
 	message: MessageFull;
@@ -18,6 +23,16 @@ const Message = ({ message, currentUserId }: MessageProps) => {
 	const isUnsent = message.deletedBy.some(
 		(deleted) => deleted.deleteType === "EVERYONE",
 	);
+	const isPhoto =
+		!isUnsent &&
+		message.messageType === "IMAGE" &&
+		message.MessageAttachment.length > 0;
+	const emojiOnly =
+		!isUnsent &&
+		message.messageType === "TEXT" &&
+		isEmojiMessage(message.content);
+	const unframed = isPhoto || emojiOnly;
+	const touch = useRef<{ x: number; y: number; id: number } | null>(null);
 	const createdAt = new Date(message.createdAt);
 	const isOwnMessage = message.senderId === currentUserId;
 	type ExtendedStatus = MessageStatus | "SEEN";
@@ -53,11 +68,55 @@ const Message = ({ message, currentUserId }: MessageProps) => {
 				className={`flex max-w-[min(80%,32rem)] flex-col ${isOwnMessage ? "items-end" : "items-start"}`}
 			>
 				<div
-					className={`w-full rounded-2xl px-4 py-3 shadow-sm ${
-						isOwnMessage
-							? "rounded-br-md bg-emerald-600 text-white"
-							: "rounded-bl-md bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-white"
-					}`}
+					onTouchStart={(event) => {
+						const finger = event.touches[0];
+						touch.current =
+							!isUnsent &&
+							!message.id.startsWith("temp-") &&
+							finger &&
+							event.touches.length === 1 &&
+							!(event.target as HTMLElement).closest("button,input,video,audio")
+								? {
+										x: finger.clientX,
+										y: finger.clientY,
+										id: finger.identifier,
+									}
+								: null;
+					}}
+					onTouchMove={(event) => {
+						const finger = event.touches[0];
+						if (
+							touch.current &&
+							(!finger || Math.abs(finger.clientY - touch.current.y) > 18)
+						)
+							touch.current = null;
+					}}
+					onTouchCancel={() => {
+						touch.current = null;
+					}}
+					onTouchEnd={(event) => {
+						const start = touch.current;
+						touch.current = null;
+						const finger = event.changedTouches[0];
+						if (
+							start &&
+							finger?.identifier === start.id &&
+							Math.abs(finger.clientY - start.y) <= 18 &&
+							(isOwnMessage ? -1 : 1) * (finger.clientX - start.x) >= 56
+						) {
+							if (event.cancelable) event.preventDefault();
+							useChatStore.getState().setReplyDraft(message.chatId, message);
+						}
+					}}
+					className={
+						unframed
+							? "w-full text-gray-900 dark:text-white"
+							: `w-full rounded-2xl px-4 py-3 shadow-sm ${
+									isOwnMessage
+										? "rounded-br-md bg-emerald-600 text-white"
+										: "rounded-bl-md bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-white"
+								}`
+					}
 				>
 					{isUnsent ? (
 						<p className="text-sm italic opacity-70">Message unsent</p>
@@ -67,19 +126,24 @@ const Message = ({ message, currentUserId }: MessageProps) => {
 								<blockquote className="mb-2 rounded-lg border-current border-l-2 bg-black/5 px-3 py-2 text-xs opacity-80">
 									{(!replyHidden && message.replyTo?.content) ||
 										(!replyHidden && message.replyTo
-											? message.replyTo.messageType === "IMAGE"
-												? "Photo"
-												: "Video"
+											? mediaLabel(message.replyTo.messageType) || "Attachment"
 											: "Original message unavailable")}
 								</blockquote>
 							)}
 							{message.MessageAttachment.map((attachment) =>
-								message.messageType === "VIDEO" ? (
+								message.messageType === "AUDIO" ? (
+									<VoicePlayer
+										key={attachment.id}
+										src={attachment.attachmentUrl}
+										waveform={attachment.waveform}
+										durationMs={attachment.durationMs}
+									/>
+								) : message.messageType === "VIDEO" ? (
 									<video
 										key={attachment.id}
 										src={attachment.attachmentUrl}
 										controls
-										preload="metadata"
+										preload="none"
 										className="max-h-96 w-full rounded-lg"
 									>
 										<track kind="captions" />
@@ -100,15 +164,33 @@ const Message = ({ message, currentUserId }: MessageProps) => {
 									</a>
 								),
 							)}
+							{message.MessageAttachment.map((attachment) => {
+								const source = gifCredit(attachment.attachmentUrl);
+								return (
+									source && (
+										<a
+											key={attachment.id}
+											href={source.url}
+											target="_blank"
+											rel="noreferrer"
+											className="mt-1 block text-gray-500 text-xs hover:underline dark:text-gray-400"
+										>
+											{source.label}
+										</a>
+									)
+								);
+							})}
 							{message.content && (
-								<p className="wrap-break-word whitespace-pre-wrap text-sm leading-relaxed">
+								<p
+									className={`wrap-break-word whitespace-pre-wrap ${emojiOnly ? "text-4xl leading-relaxed" : "text-sm leading-relaxed"}`}
+								>
 									{message.content}
 								</p>
 							)}
 						</>
 					)}
 					<div
-						className={`mt-1 flex items-center justify-end gap-1 text-[11px] ${isOwnMessage ? "text-emerald-100" : "text-gray-500 dark:text-gray-400"}`}
+						className={`mt-1 flex items-center justify-end gap-1 text-[11px] ${isOwnMessage && !unframed ? "text-emerald-100" : "text-gray-500 dark:text-gray-400"}`}
 					>
 						{message.editedAt && (
 							<span
@@ -126,7 +208,7 @@ const Message = ({ message, currentUserId }: MessageProps) => {
 						{isOwnMessage && (
 							<span title={status.label}>
 								<StatusIcon
-									className={status.className}
+									className={unframed ? "text-current" : status.className}
 									size={14}
 									strokeWidth={2.5}
 									aria-hidden="true"

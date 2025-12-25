@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
 import type { CreateChatParams } from "../schemas/chat.schemas";
+import { mediaLabel } from "../schemas/media.schemas";
 import CreteRepository from "./base.repository";
 
 const CreateChatRepository = (db: PrismaClient) => {
@@ -140,31 +141,59 @@ const CreateChatRepository = (db: PrismaClient) => {
 			});
 		},
 		getUserChats: async (userId: string) => {
-			const chats = await db.chat.findMany({
-				where: {
-					chatParticipants: {
-						some: { userId: userId },
+			const [chats, blocks, unreadCounts] = await Promise.all([
+				db.chat.findMany({
+					where: {
+						chatParticipants: {
+							some: { userId: userId },
+						},
 					},
-				},
-				include: {
-					chatParticipants: {
-						select: {
-							id: true,
-							userId: true,
-							removedAt: true,
-							user: {
-								select: {
-									image: true,
-									name: true,
+					include: {
+						chatParticipants: {
+							select: {
+								id: true,
+								userId: true,
+								removedAt: true,
+								user: {
+									select: {
+										image: true,
+										name: true,
+									},
 								},
 							},
 						},
 					},
-				},
-			});
-			const blocks = await db.userBlock.findMany({
-				where: { OR: [{ blockerId: userId }, { blockedId: userId }] },
-			});
+				}),
+				db.userBlock.findMany({
+					where: { OR: [{ blockerId: userId }, { blockedId: userId }] },
+				}),
+				db.message.groupBy({
+					by: ["chatId"],
+					_count: { _all: true },
+					where: {
+						chat: { chatParticipants: { some: { userId } } },
+						sender: { userId: { not: userId } },
+						deletedBy: {
+							none: {
+								OR: [
+									{ deleteType: "EVERYONE" },
+									{ deleteType: "SELF", chatParticipant: { userId } },
+								],
+							},
+						},
+						NOT: {
+							seenBy: {
+								some: {
+									chatParticipant: { userId },
+								},
+							},
+						},
+					},
+				}),
+			]);
+			const unreadByChat = new Map(
+				unreadCounts.map((row) => [row.chatId, row._count._all]),
+			);
 			const blockedByMe = new Set(
 				blocks
 					.filter((block) => block.blockerId === userId)
@@ -180,39 +209,26 @@ const CreateChatRepository = (db: PrismaClient) => {
 					(p) => p.userId !== userId,
 				);
 
-				const [unseenMessageCount, lastMessage] = await Promise.all([
-					db.message.count({
-						where: {
-							chatId: chat.id,
-							sender: { userId: { not: userId } },
-							deletedBy: {
-								none: {
-									OR: [
-										{ deleteType: "EVERYONE" },
-										{ deleteType: "SELF", chatParticipant: { userId } },
-									],
-								},
-							},
-							NOT: {
-								seenBy: {
-									some: {
-										chatParticipant: { userId },
-									},
-								},
-							},
+				const lastMessage = await db.message.findFirst({
+					where: {
+						chatId: chat.id,
+						deletedBy: {
+							none: { deleteType: "SELF", chatParticipant: { userId } },
 						},
-					}),
-					db.message.findFirst({
-						where: {
-							chatId: chat.id,
-							deletedBy: {
-								none: { deleteType: "SELF", chatParticipant: { userId } },
-							},
+					},
+					select: {
+						id: true,
+						createdAt: true,
+						senderId: true,
+						content: true,
+						messageType: true,
+						deletedBy: {
+							where: { deleteType: "EVERYONE" },
+							select: { id: true },
 						},
-						include: { deletedBy: true },
-						orderBy: { createdAt: "desc" },
-					}),
-				]);
+					},
+					orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+				});
 
 				const ownParticipant = chat.chatParticipants.find(
 					(participant) => participant.userId === userId,
@@ -231,25 +247,17 @@ const CreateChatRepository = (db: PrismaClient) => {
 						!!otherParticipant &&
 						(blockedByMe.has(otherParticipant.userId) ||
 							blockedMe.has(otherParticipant.userId)),
-					participantId:
-						chat.chatParticipants.find((p) => p.userId === userId)?.id ?? "",
+					participantId: ownParticipant?.id ?? "",
 					title: chat.title,
 					image: otherParticipant?.user.image || null,
 					name: otherParticipant?.user.name || null,
-					unseenMessageCount,
+					unseenMessageCount: unreadByChat.get(chat.id) ?? 0,
 					time: lastMessage?.createdAt?.toISOString() || null,
 					lastMessageSentBy: lastMessage?.senderId || "",
 					lastMessageId: lastMessage?.id,
-					lastMessage: lastMessage?.deletedBy.some(
-						(deleted) => deleted.deleteType === "EVERYONE",
-					)
+					lastMessage: lastMessage?.deletedBy.length
 						? "Message unsent"
-						: lastMessage?.content ||
-							(lastMessage?.messageType === "IMAGE"
-								? "Photo"
-								: lastMessage?.messageType === "VIDEO"
-									? "Video"
-									: ""),
+						: lastMessage?.content || mediaLabel(lastMessage?.messageType),
 				};
 			});
 			const chatList = await Promise.all(chatListPromises);

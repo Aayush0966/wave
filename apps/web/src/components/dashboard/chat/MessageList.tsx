@@ -1,11 +1,11 @@
 "use client";
 import type { MessageFull } from "@wave/db";
 import { useChatStore } from "@wave/state";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useChatRoom } from "../../../hooks/useChatRoom";
 import { useLoadOlderMessages } from "../../../hooks/useLoadOlderMessages";
-import GhostAnimation from "../GhostAnimation";
 import Message from "./Message";
 
 type MessageListType = {
@@ -15,6 +15,7 @@ type MessageListType = {
 	initialHasMore: boolean;
 	cursor: string | null | undefined;
 };
+const GhostAnimation = dynamic(() => import("../GhostAnimation"));
 const EMPTY_IDS: string[] = [];
 
 const MessageList = ({
@@ -28,7 +29,7 @@ const MessageList = ({
 	const followBottom = useRef(true);
 	const containerRef = useRef<HTMLDivElement>(null);
 	// 1. Seed Zustand store on mount / chat switch
-	useEffect(() => {
+	useLayoutEffect(() => {
 		useChatStore.getState().setInitialMessages(chatId, initialMessages);
 	}, [chatId, initialMessages]);
 
@@ -37,9 +38,15 @@ const MessageList = ({
 		(state) => state.chatMessages[chatId] ?? EMPTY_IDS,
 	);
 	const messagesById = useChatStore((state) => state.messagesById);
-	const messages = messageIds
-		.map((id) => messagesById[id])
-		.filter((msg): msg is MessageFull => Boolean(msg));
+	const messages = useMemo(
+		() =>
+			messageIds === EMPTY_IDS
+				? initialMessages
+				: messageIds
+						.map((id) => messagesById[id])
+						.filter((msg): msg is MessageFull => Boolean(msg)),
+		[initialMessages, messageIds, messagesById],
+	);
 
 	const focusRequest = useChatStore((state) =>
 		state.messageFocus?.chatId === chatId ? state.messageFocus : null,

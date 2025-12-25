@@ -1,7 +1,7 @@
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import type { MessageFull } from "@wave/db";
 import { useChatStore } from "@wave/state";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
 	ActivityIndicator,
 	FlatList,
@@ -10,7 +10,7 @@ import {
 	Pressable,
 	View,
 } from "react-native";
-import Animated, { ZoomIn, ZoomOut } from "react-native-reanimated";
+import Animated, { Easing, ZoomIn, ZoomOut } from "react-native-reanimated";
 import { Text } from "@/components/ui/Text";
 import { useChatRoom } from "@/hooks/useChatRoom";
 import { useLoadOlderMessages } from "@/hooks/useLoadOlderMessages";
@@ -49,6 +49,7 @@ type MessageListProps = {
 	cursor: string | null | undefined;
 	participantNames: Readonly<Record<string, string>>;
 	otherName: string;
+	selectedMessageId?: string;
 	onOpenActions: (message: MessageFull, rect: BubbleRect) => void;
 };
 
@@ -60,12 +61,13 @@ const MessageList = ({
 	cursor,
 	participantNames,
 	otherName,
+	selectedMessageId,
 	onOpenActions,
 }: MessageListProps) => {
 	const { colors } = useTheme();
 	const listRef = useRef<FlatList<MessageFull>>(null);
 	// 1. Seed the shared store on mount / chat switch, exactly like the web list.
-	useEffect(() => {
+	useLayoutEffect(() => {
 		useChatStore.getState().setInitialMessages(chatId, initialMessages);
 	}, [chatId, initialMessages]);
 
@@ -256,6 +258,7 @@ const MessageList = ({
 								? !sameDay(older.createdAt, item.createdAt)
 								: !hasMore) && <DaySeparator date={new Date(item.createdAt)} />}
 							<Message
+								showingInMenu={selectedMessageId === item.id}
 								message={item}
 								currentUserId={senderId}
 								participantNames={participantNames}
@@ -271,7 +274,7 @@ const MessageList = ({
 			/>
 			{away && (
 				<Animated.View
-					entering={ZoomIn.springify().damping(14)}
+					entering={ZoomIn.duration(180).easing(Easing.out(Easing.cubic))}
 					exiting={ZoomOut.duration(140)}
 					style={{ position: "absolute", right: 16, bottom: 14 }}
 				>

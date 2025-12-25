@@ -12,12 +12,15 @@ import { makeQueryClient } from "./query-client";
 //            will return the same client during the same request.
 export const getQueryClient = cache(makeQueryClient);
 
+export const getServerSession = cache(async () =>
+	auth.api.getSession({
+		headers: await headers(),
+	}),
+);
+
 // Create a server-side TRPC client with proper context
 const createServerTrpc = async () => {
-	const session = await auth.api.getSession({
-		headers: await headers(),
-	});
-
+	const session = await getServerSession();
 	const context = { session, repos };
 	const caller = appRouter.createCaller(context);
 

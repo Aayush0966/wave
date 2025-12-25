@@ -7,13 +7,12 @@ import Animated, {
 	runOnJS,
 	useAnimatedStyle,
 	useSharedValue,
-	withSpring,
 	withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { IconButton } from "@/components/ui/IconButton";
 import { mediaSource } from "@/lib/chat-media";
-import { springs } from "@/lib/theme";
+import { motion } from "@/lib/theme";
 
 function Video({ url }: { url: string }) {
 	const player = useVideoPlayer(mediaSource(url), (instance) =>
@@ -47,10 +46,13 @@ export default function MediaScreen() {
 			scale.value = Math.max(1, Math.min(4, savedScale.value * event.scale));
 		})
 		.onEnd(() => {
-			savedScale.value = scale.value;
 			if (scale.value <= 1.02) {
-				x.value = withSpring(0, springs.snappy);
-				y.value = withSpring(0, springs.snappy);
+				scale.value = withTiming(1, motion.quick);
+				savedScale.value = 1;
+				x.value = withTiming(0, motion.quick);
+				y.value = withTiming(0, motion.quick);
+			} else {
+				savedScale.value = scale.value;
 			}
 		});
 	const pan = Gesture.Pan()
@@ -69,13 +71,15 @@ export default function MediaScreen() {
 				y.value = withTiming(
 					Math.sign(y.value || 1) * height,
 					{ duration: 180 },
-					() => runOnJS(close)(),
+					(done) => {
+						if (done) runOnJS(close)();
+					},
 				);
 				return;
 			}
 			if (scale.value <= 1) {
-				x.value = withSpring(0, springs.snappy);
-				y.value = withSpring(0, springs.snappy);
+				x.value = withTiming(0, motion.quick);
+				y.value = withTiming(0, motion.quick);
 				dim.value = withTiming(1);
 			}
 		});
@@ -83,11 +87,11 @@ export default function MediaScreen() {
 		.numberOfTaps(2)
 		.onEnd(() => {
 			const zoomed = scale.value > 1;
-			scale.value = withSpring(zoomed ? 1 : 2.5, springs.soft);
+			scale.value = withTiming(zoomed ? 1 : 2.5, motion.standard);
 			savedScale.value = zoomed ? 1 : 2.5;
 			if (zoomed) {
-				x.value = withSpring(0, springs.soft);
-				y.value = withSpring(0, springs.soft);
+				x.value = withTiming(0, motion.standard);
+				y.value = withTiming(0, motion.standard);
 			}
 		});
 	const gestures = Gesture.Simultaneous(pinch, pan, doubleTap);

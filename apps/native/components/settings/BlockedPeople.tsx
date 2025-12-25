@@ -1,5 +1,9 @@
 import { ActivityIndicator, View } from "react-native";
-import Animated, { FadeOut, LinearTransition } from "react-native-reanimated";
+import Animated, {
+	Easing,
+	FadeOut,
+	LinearTransition,
+} from "react-native-reanimated";
 import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
@@ -60,7 +64,9 @@ export default function BlockedPeople() {
 				<Animated.View
 					key={person.id}
 					exiting={FadeOut.duration(160)}
-					layout={LinearTransition.springify()}
+					layout={LinearTransition.duration(180).easing(
+						Easing.out(Easing.cubic),
+					)}
 				>
 					<View className="flex-row items-center gap-3 py-3">
 						<Avatar name={person.name} image={person.image} size="sm" />

@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
+import type { VoiceShape } from "../schemas/voice";
 import createRepository from "./base.repository";
 
 const include = {
@@ -88,12 +89,13 @@ export const createMessageRepository = (db: PrismaClient) => ({
 		chatId: string;
 		senderId: string;
 		content: string | null;
-		messageType: "TEXT" | "IMAGE" | "VIDEO";
+		messageType: "TEXT" | "IMAGE" | "VIDEO" | "AUDIO";
 		clientMessageId: string;
 		replyToId?: string;
 		attachmentUrl?: string;
+		voice?: VoiceShape;
 	}) {
-		const { attachmentUrl, ...fields } = data;
+		const { attachmentUrl, voice, ...fields } = data;
 		const where = {
 			senderId_clientMessageId: {
 				senderId: data.senderId,
@@ -108,7 +110,7 @@ export const createMessageRepository = (db: PrismaClient) => ({
 					...fields,
 					messageStatus: "SENT",
 					...(attachmentUrl
-						? { MessageAttachment: { create: { attachmentUrl } } }
+						? { MessageAttachment: { create: { attachmentUrl, ...voice } } }
 						: {}),
 				},
 				include,

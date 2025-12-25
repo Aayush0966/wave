@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { useParams, useRouter } from "next/navigation";
 import { AlertDialog, DropdownMenu } from "radix-ui";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import type { ChatPreference } from "@/hooks/useChatPreferences";
 import { trpc } from "@/lib/trpc-client";
@@ -23,11 +23,13 @@ export default function ChatItemMenu({
 	label,
 	preference,
 	onUpdate,
+	trigger,
 }: {
 	chat: Chat;
 	label: string;
 	preference?: ChatPreference;
 	onUpdate: (change: Partial<ChatPreference>) => void;
+	trigger?: ReactNode;
 }) {
 	const router = useRouter();
 	const { chatId: activeChatId } = useParams<{ chatId?: string }>();
@@ -84,6 +86,8 @@ export default function ChatItemMenu({
 				),
 			);
 			void utils.chat.getUserChats.invalidate();
+			void utils.chat.getChatById.invalidate({ chatId: chat.id });
+			if (activeChatId === chat.id) router.refresh();
 		},
 		onError: () => toast.error("Could not update blocking. Please try again."),
 	});
@@ -94,14 +98,16 @@ export default function ChatItemMenu({
 		<>
 			<DropdownMenu.Root>
 				<DropdownMenu.Trigger asChild>
-					<button
-						type="button"
-						aria-label={`Options for ${label}`}
-						title="Conversation options"
-						className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded-md p-1.5 text-gray-400 opacity-100 outline-none hover:bg-gray-200/60 focus-visible:ring-2 focus-visible:ring-emerald-500 data-[state=open]:opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 dark:hover:bg-background-tertiary"
-					>
-						<MoreHorizontal size={17} />
-					</button>
+					{trigger ?? (
+						<button
+							type="button"
+							aria-label={`Options for ${label}`}
+							title="Conversation options"
+							className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded-md p-1.5 text-gray-400 opacity-100 outline-none hover:bg-gray-200/60 focus-visible:ring-2 focus-visible:ring-emerald-500 data-[state=open]:opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 dark:hover:bg-background-tertiary"
+						>
+							<MoreHorizontal size={17} />
+						</button>
+					)}
 				</DropdownMenu.Trigger>
 				<DropdownMenu.Portal>
 					<DropdownMenu.Content

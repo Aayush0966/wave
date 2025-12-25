@@ -1,10 +1,15 @@
 export type { StoreApi, UseBoundStore } from "zustand";
 export { create } from "zustand";
 export { devtools } from "zustand/middleware";
-export type { Chat } from "./chat.store";
-export { useChatStore } from "./chat.store";
+export { startBrowserVoiceRecording } from "./browser-voice-recording";
+export type { Chat, ChatFallback } from "./chat.store";
+export { resolveChatSummary, useChatStore } from "./chat.store";
 export { retainChatChannel } from "./chat-channels";
 export * from "./chat-preferences";
 export { deserializeMessage } from "./deserialize-message";
 export { formatChatTime } from "./format-chat-time";
 export * from "./hooks";
+export {
+	useVoiceRecording,
+	type VoiceRecording,
+} from "./hooks/useVoiceRecording";

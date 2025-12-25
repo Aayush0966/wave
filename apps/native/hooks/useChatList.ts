@@ -1,9 +1,11 @@
+import { mediaLabel } from "@wave/db/schemas/media.schemas";
 import { useSharedChatList } from "@wave/state";
 import { router } from "expo-router";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { activeChat } from "@/lib/active-chat";
 import { usePreferencesStore } from "@/lib/appearance";
 import { authClient } from "@/lib/auth-client";
+import { prefetchChat } from "@/lib/chat-prefetch";
 import { pusherClient } from "@/lib/pusher-client";
 import { toast } from "@/lib/toast";
 import { trpc } from "@/lib/trpc-client";
@@ -23,6 +25,31 @@ export function useChatList() {
 		refetchInterval: 15000,
 		staleTime: 0,
 	});
+	const prefetchIds = [...(query.data ?? EMPTY)]
+		.sort(
+			(a, b) =>
+				Number(!!preferences[b.id]?.pinned) -
+				Number(!!preferences[a.id]?.pinned),
+		)
+		.slice(0, 8)
+		.map((chat) => chat.id)
+		.join(",");
+	useEffect(() => {
+		if (!userId || !prefetchIds) return;
+		let cancelled = false;
+		const ids = prefetchIds.split(",");
+		const preload = async () => {
+			for (let i = 0; i < ids.length && !cancelled; i += 2)
+				await Promise.all(
+					ids.slice(i, i + 2).map((id) => prefetchChat(utils, id)),
+				);
+		};
+		const timer = setTimeout(() => void preload(), 200);
+		return () => {
+			cancelled = true;
+			clearTimeout(timer);
+		};
+	}, [prefetchIds, userId, utils]);
 	useSharedChatList({
 		userId,
 		chats: query.data ?? EMPTY,
@@ -39,10 +66,7 @@ export function useChatList() {
 				return;
 			toast(chat.name || chat.title || "New message", {
 				description:
-					message.content ||
-					(message.messageType === "IMAGE"
-						? "Shared a photo"
-						: "Shared a video"),
+					message.content || mediaLabel(message.messageType) || "New message",
 				action: {
 					label: "Open",
 					onPress: () =>

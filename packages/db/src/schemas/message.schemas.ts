@@ -43,6 +43,13 @@ export const MESSAGE_REACTION_EMOJIS = [
 	"🙏",
 ] as const;
 
+// Keycaps, flags and joined emoji each count as one visual symbol.
+const emojiSequence =
+	/^(?:(?:[0-9#*]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier}|[\u{E0020}-\u{E007F}])*(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})*)*)\s*)+$/u;
+export function isEmojiMessage(content?: string | null) {
+	return !!content && emojiSequence.test(content.trim());
+}
+
 export const setMessageReactionSchema = z.object({
 	messageId: z.string().min(1),
 	emoji: z.enum(MESSAGE_REACTION_EMOJIS).nullable(),

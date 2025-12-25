@@ -21,28 +21,42 @@ export default function SignUpForm() {
 			username: "",
 		},
 		onSubmit: async ({ value }) => {
-			await authClient.signUp.email(
-				{
-					email: value.email,
-					password: value.password,
-					name: value.name,
-					username: value.username,
-				},
-				{
-					onSuccess: () => {
-						router.push("/auth/signin");
-						toast.success("Sign up successful");
+			try {
+				await authClient.signUp.email(
+					{
+						email: value.email.trim(),
+						password: value.password,
+						name: value.name.trim(),
+						username: value.username.trim(),
 					},
-					onError: (error) => {
-						toast.error(error.error.message || error.error.statusText);
+					{
+						onSuccess: () => {
+							router.push("/dashboard");
+							router.refresh();
+							toast.success("Sign up successful");
+						},
+						onError: (error) => {
+							toast.error(
+								error.error.message ||
+									error.error.statusText ||
+									"Could not create your account. Please try again.",
+							);
+						},
 					},
-				},
-			);
+				);
+			} catch {
+				toast.error(
+					"Couldn't reach Wave. Check your connection and try again.",
+				);
+			}
 		},
 		validators: {
 			onSubmit: z.object({
 				name: z.string().min(2, "Name must be at least 2 characters"),
-				username: z.string().min(2, "Username must be at least 4 characters"),
+				username: z
+					.string()
+					.min(3, "Username must be at least 3 characters")
+					.max(30, "Username must be at most 30 characters"),
 				email: z.email("Invalid email address"),
 				password: z.string().min(8, "Password must be at least 8 characters"),
 			}),

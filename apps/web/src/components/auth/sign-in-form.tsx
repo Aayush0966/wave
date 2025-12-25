@@ -19,22 +19,33 @@ export default function SignInForm() {
 			password: "",
 		},
 		onSubmit: async ({ value }) => {
-			await authClient.signIn.email(
-				{
-					email: value.email,
-					password: value.password,
-				},
-				{
-					onSuccess: () => {
-						form.reset();
-						router.push("/dashboard");
-						toast.success("Sign in successful");
+			try {
+				await authClient.signIn.email(
+					{
+						email: value.email.trim(),
+						password: value.password,
 					},
-					onError: (error) => {
-						toast.error(error.error.message || error.error.statusText);
+					{
+						onSuccess: () => {
+							form.reset();
+							router.push("/dashboard");
+							router.refresh();
+							toast.success("Sign in successful");
+						},
+						onError: (error) => {
+							toast.error(
+								error.error.message ||
+									error.error.statusText ||
+									"Could not sign in. Please try again.",
+							);
+						},
 					},
-				},
-			);
+				);
+			} catch {
+				toast.error(
+					"Couldn't reach Wave. Check your connection and try again.",
+				);
+			}
 		},
 		validators: {
 			onSubmit: z.object({

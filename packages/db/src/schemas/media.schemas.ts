@@ -9,13 +9,28 @@ export const MEDIA_TYPES = {
 	"image/webp": "webp",
 	"video/mp4": "mp4",
 	"video/webm": "webm",
+	"audio/mp4": "m4a",
+	"audio/wav": "wav",
 } as const;
 
 export type MediaType = keyof typeof MEDIA_TYPES;
 
+export function mediaLabel(messageType?: string) {
+	switch (messageType) {
+		case "IMAGE":
+			return "Photo";
+		case "VIDEO":
+			return "Video";
+		case "AUDIO":
+			return "Voice message";
+		default:
+			return "";
+	}
+}
+
 export function validateMedia(file: { type: string; size: number }) {
-	if (!(file.type in MEDIA_TYPES))
-		return "Choose a JPEG, PNG, GIF, WebP, MP4, or WebM file.";
+	if (!Object.hasOwn(MEDIA_TYPES, file.type))
+		return "Choose a JPEG, PNG, GIF, WebP, MP4, WebM, M4A, or WAV file.";
 	if (file.size === 0) return "The selected file is empty.";
 	if (file.size > MAX_MEDIA_BYTES) return "Files must be 25 MB or smaller.";
 	return null;

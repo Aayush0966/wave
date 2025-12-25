@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { View } from "react-native";
 import Animated, {
 	cancelAnimation,
+	Easing,
 	FadeInDown,
 	FadeOut,
 	useAnimatedStyle,
@@ -16,24 +17,23 @@ import { useTheme } from "@/lib/theme";
 
 function Dot({ delay }: { delay: number }) {
 	const { colors } = useTheme();
-	const lift = useSharedValue(0);
+	const opacity = useSharedValue(0.35);
 	useEffect(() => {
-		lift.value = withDelay(
+		opacity.value = withDelay(
 			delay,
 			withRepeat(
 				withSequence(
-					withTiming(-4, { duration: 260 }),
-					withTiming(0, { duration: 260 }),
-					withTiming(0, { duration: 280 }),
+					withTiming(1, { duration: 300 }),
+					withTiming(0.35, { duration: 300 }),
+					withTiming(0.35, { duration: 200 }),
 				),
 				-1,
 			),
 		);
-		return () => cancelAnimation(lift);
-	}, [delay, lift]);
+		return () => cancelAnimation(opacity);
+	}, [delay, opacity]);
 	const style = useAnimatedStyle(() => ({
-		transform: [{ translateY: lift.value }],
-		opacity: 0.45 - lift.value * 0.12,
+		opacity: opacity.value,
 	}));
 	return (
 		<Animated.View
@@ -62,7 +62,7 @@ export default function TypingIndicator({
 	if (!typers.length) return null;
 	return (
 		<Animated.View
-			entering={FadeInDown.springify().damping(18)}
+			entering={FadeInDown.duration(180).easing(Easing.out(Easing.cubic))}
 			exiting={FadeOut.duration(150)}
 			accessibilityLabel={`${typers.join(", ")} typing`}
 			style={{ paddingHorizontal: 16, paddingVertical: 6 }}
