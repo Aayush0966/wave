@@ -4,7 +4,12 @@ import { Readable } from "node:stream";
 import { createContext } from "@wave/api";
 import { prisma } from "@wave/db";
 import { MEDIA_TYPES } from "@/lib/chat-media";
-import { mediaDirectory, validMediaFilename } from "@/lib/chat-media-storage";
+import {
+	fetchMediaFromCloudinary,
+	isCloudinaryConfigured,
+	mediaDirectory,
+	validMediaFilename,
+} from "@/lib/chat-media-storage";
 
 export async function GET(
 	request: Request,
@@ -34,6 +39,37 @@ export async function GET(
 		},
 	});
 	if (!attachment) return new Response(null, { status: 404 });
+	// Cloudinary mode: the GET route stays the auth gatekeeper and proxies the
+	// bytes from a signed Cloudinary URL, so media is never publicly reachable.
+	if (isCloudinaryConfigured()) {
+		const range = request.headers.get("range");
+		let upstream: Response;
+		try {
+			upstream = await fetchMediaFromCloudinary(filename, range);
+		} catch {
+			return new Response(null, { status: 502 });
+		}
+		if (upstream.status === 404) return new Response(null, { status: 404 });
+		if (![200, 206, 416].includes(upstream.status))
+			return new Response(null, { status: 502 });
+		const headers = new Headers({
+			"Content-Type":
+				Object.entries(MEDIA_TYPES).find(([, extension]) =>
+					filename.endsWith(`.${extension}`),
+				)?.[0] || "application/octet-stream",
+			"Accept-Ranges": "bytes",
+			"Cache-Control": "private, no-store",
+			"X-Content-Type-Options": "nosniff",
+		});
+		const contentLength = upstream.headers.get("content-length");
+		if (contentLength) headers.set("Content-Length", contentLength);
+		const contentRange = upstream.headers.get("content-range");
+		if (contentRange) headers.set("Content-Range", contentRange);
+		return new Response(upstream.body, {
+			status: upstream.status,
+			headers,
+		});
+	}
 	let file: FileHandle;
 	try {
 		file = await open(
