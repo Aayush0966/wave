@@ -20,7 +20,7 @@
 			},
 			"edgeToEdgeEnabled": true,
 			"predictiveBackGestureEnabled": false,
-			"package": "com.anonymous.mybettertapp",
+			"package": "com.aayush.wave",
 			"softwareKeyboardLayoutMode": "resize"
 		},
 		"web": {
