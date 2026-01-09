@@ -23,6 +23,7 @@ import { useTabBarSpace } from "@/components/ui/TabBar";
 import { Text } from "@/components/ui/Text";
 import { useChatPreferences } from "@/hooks/useChatPreferences";
 import { useNow } from "@/hooks/useNow";
+import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { authClient } from "@/lib/auth-client";
 import { prefetchChat } from "@/lib/chat-prefetch";
 import { haptics } from "@/lib/haptics";
@@ -50,6 +51,7 @@ export default function ChatsScreen() {
 	const { scrollY, onScroll } = usePageScroll();
 	const tabBarSpace = useTabBarSpace();
 
+	const refresh = usePullToRefresh(() => query.refetch());
 	const allChats = chats.length ? chats : (query.data ?? []);
 	const unreadChats = allChats.filter(
 		(chat) => chat.unseenMessageCount > 0,
@@ -153,8 +155,7 @@ export default function ChatsScreen() {
 				)}
 				refreshControl={
 					<RefreshControl
-						refreshing={query.isRefetching}
-						onRefresh={() => void query.refetch()}
+						{...refresh}
 						tintColor={colors.accent}
 						colors={[colors.accent]}
 					/>

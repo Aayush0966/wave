@@ -14,8 +14,7 @@ export default function PeopleScreen() {
 		<PageContent
 			title="People"
 			description="The people you have conversations with."
-			refreshing={query.isRefetching}
-			onRefresh={() => void query.refetch()}
+			onRefresh={() => query.refetch()}
 			action={
 				<IconButton
 					icon="person-add-outline"

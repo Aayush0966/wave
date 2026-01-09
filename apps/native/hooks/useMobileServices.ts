@@ -1,0 +1,222 @@
+import NetInfo from "@react-native-community/netinfo";
+import { TRPCClientError } from "@trpc/client";
+import { create } from "@wave/state";
+import { isRunningInExpoGo } from "expo";
+import Constants from "expo-constants";
+import type {
+	DevicePushToken,
+	NotificationPermissionsStatus,
+	NotificationResponse,
+} from "expo-notifications";
+import { router } from "expo-router";
+import { useEffect, useRef } from "react";
+import { AppState, Platform } from "react-native";
+import { activeChat } from "@/lib/active-chat";
+import { apiClient } from "@/lib/api-client";
+import { usePreferencesStore } from "@/lib/appearance";
+import { refreshLiveLocation } from "@/lib/live-location";
+import { pusherClient } from "@/lib/pusher-client";
+
+type PushStatus =
+	| "checking"
+	| "registered"
+	| "permission-required"
+	| "channel-disabled"
+	| "native-build-required"
+	| "server-update-required"
+	| "firebase-config-required"
+	| "unavailable";
+
+export const usePushStatus = create<{ status: PushStatus }>()(() => ({
+	status: "checking",
+}));
+
+// Serialize writes so an old mute list cannot replace newer settings on the server.
+let registration = Promise.resolve();
+
+export function useMobileServices(userId: string, mutedChatIds: string | null) {
+	const expoToken = useRef<string | null>(null);
+	useEffect(() => {
+		if (!userId || Platform.OS === "web" || isRunningInExpoGo()) return;
+		let connected = false;
+		const refresh = () => {
+			if (AppState.currentState === "active")
+				void refreshLiveLocation(userId).catch(() => {});
+		};
+		const network = NetInfo.addEventListener((state) => {
+			if (state.isConnected && !connected) refresh();
+			connected = !!state.isConnected;
+		});
+		const foreground = AppState.addEventListener("change", (state) => {
+			if (state === "active") refresh();
+		});
+		return () => {
+			network();
+			foreground.remove();
+		};
+	}, [userId]);
+
+	useEffect(() => {
+		if (!userId || mutedChatIds === null || Platform.OS === "web") return;
+		if (isRunningInExpoGo()) {
+			usePushStatus.setState({ status: "native-build-required" });
+			return;
+		}
+		const muted = JSON.parse(mutedChatIds) as string[];
+		let cancelled = false;
+		let cleanup: (() => void) | undefined;
+		const setStatus = (status: PushStatus) => {
+			if (!cancelled) usePushStatus.setState({ status });
+		};
+		const setup = async () => {
+			const notifications = await import("expo-notifications");
+			if (cancelled) return;
+			notifications.setNotificationHandler({
+				handleNotification: async ({ request }) => {
+					const { chatId, userId: recipientId } = request.content.data ?? {};
+					// The realtime subscription shows the in-app banner when it's connected.
+					const show =
+						recipientId === userId &&
+						typeof chatId === "string" &&
+						(AppState.currentState !== "active" ||
+							(!activeChat.isReading(chatId) &&
+								!muted.includes(chatId) &&
+								usePreferencesStore.getState().bannersEnabled &&
+								!pusherClient.channel(`presence-chat-${chatId}`)?.subscribed));
+					return {
+						shouldShowBanner: show,
+						shouldShowList: show,
+						shouldPlaySound: show,
+						shouldSetBadge: false,
+					};
+				},
+			});
+			const open = (response: NotificationResponse | null) => {
+				if (!response) return;
+				const data = response.notification.request.content.data;
+				notifications.clearLastNotificationResponse();
+				if (data?.userId === userId && typeof data.chatId === "string")
+					router.push({
+						pathname: "/chat/[chatId]",
+						params: { chatId: data.chatId },
+					});
+			};
+			const taps = notifications.addNotificationResponseReceivedListener(open);
+			open(notifications.getLastNotificationResponse());
+			const canNotify = (permission: NotificationPermissionsStatus) =>
+				permission.granted ||
+				permission.ios?.status ===
+					notifications.IosAuthorizationStatus.PROVISIONAL ||
+				permission.ios?.status ===
+					notifications.IosAuthorizationStatus.EPHEMERAL;
+			const register = async (devicePushToken?: DevicePushToken) => {
+				const channel =
+					Platform.OS === "android"
+						? await notifications.setNotificationChannelAsync("messages", {
+								name: "Messages",
+								importance: notifications.AndroidImportance.HIGH,
+								sound: "default",
+							})
+						: null;
+				let permission = await notifications.getPermissionsAsync();
+				if (permission.status === "undetermined" && !cancelled)
+					permission = await notifications.requestPermissionsAsync();
+				if (cancelled) return;
+				if (!canNotify(permission)) return setStatus("permission-required");
+				if (channel?.importance === notifications.AndroidImportance.NONE)
+					return setStatus("channel-disabled");
+				const projectId =
+					Constants.easConfig?.projectId ??
+					Constants.expoConfig?.extra?.eas?.projectId;
+				const token =
+					!devicePushToken && expoToken.current
+						? expoToken.current
+						: (
+								await notifications.getExpoPushTokenAsync({
+									projectId,
+									devicePushToken,
+								})
+							).data;
+				if (cancelled) return;
+				expoToken.current = token;
+				const write = registration.then(async () => {
+					if (!cancelled)
+						await apiClient.push.register.mutate({
+							token,
+							mutedChatIds: muted,
+						});
+				});
+				registration = write.catch(() => {});
+				await write;
+				setStatus("registered");
+			};
+			let pending = false;
+			let attempts = 0;
+			let nextDeviceToken: DevicePushToken | undefined;
+			let timer: ReturnType<typeof setTimeout> | undefined;
+			const retry = async () => {
+				if (pending || cancelled) return;
+				clearTimeout(timer);
+				pending = true;
+				const deviceToken = nextDeviceToken;
+				nextDeviceToken = undefined;
+				if (deviceToken) expoToken.current = null;
+				try {
+					await register(deviceToken);
+					attempts = 0;
+				} catch (error) {
+					if (cancelled) return;
+					if (
+						error instanceof TRPCClientError &&
+						error.data?.code === "NOT_FOUND"
+					) {
+						setStatus("server-update-required");
+					} else if (
+						Platform.OS === "android" &&
+						error instanceof Error &&
+						/FirebaseApp|Firebase options/i.test(error.message)
+					) {
+						setStatus("firebase-config-required");
+					} else {
+						setStatus("unavailable");
+						if (attempts < 3)
+							timer = setTimeout(() => void retry(), 2000 * 2 ** attempts++);
+					}
+				} finally {
+					pending = false;
+					if (nextDeviceToken && !cancelled) void retry();
+				}
+			};
+			const tokens = notifications.addPushTokenListener((devicePushToken) => {
+				expoToken.current = null;
+				nextDeviceToken = devicePushToken;
+				void retry();
+			});
+			const resume = () => {
+				attempts = 0;
+				void retry();
+			};
+			let online = false;
+			const network = NetInfo.addEventListener((state) => {
+				if (state.isConnected && !online) resume();
+				online = !!state.isConnected;
+			});
+			const foreground = AppState.addEventListener("change", (state) => {
+				if (state === "active") resume();
+			});
+			cleanup = () => {
+				clearTimeout(timer);
+				taps.remove();
+				tokens.remove();
+				network();
+				foreground.remove();
+			};
+			void retry();
+		};
+		void setup().catch(() => setStatus("unavailable"));
+		return () => {
+			cancelled = true;
+			cleanup?.();
+		};
+	}, [userId, mutedChatIds]);
+}

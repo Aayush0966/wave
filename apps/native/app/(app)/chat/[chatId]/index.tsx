@@ -2,12 +2,13 @@ import type { MessageFull } from "@wave/db";
 import { resolveChatSummary, useChatStore } from "@wave/state";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
-import { ActivityIndicator, View } from "react-native";
+import { ActivityIndicator, Platform, View } from "react-native";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import ChatHeader from "@/components/chat/ChatHeader";
 import ChatItemMenu from "@/components/chat/ChatItemMenu";
+import LiveLocationSheet from "@/components/chat/LiveLocationSheet";
 import type { BubbleRect } from "@/components/chat/Message";
 import MessageActions from "@/components/chat/MessageActions";
 import MessageComposer from "@/components/chat/MessageComposer";
@@ -18,7 +19,7 @@ import { Text } from "@/components/ui/Text";
 import { useChatPreferences } from "@/hooks/useChatPreferences";
 import { activeChat } from "@/lib/active-chat";
 import { authClient } from "@/lib/auth-client";
-import { chatMessageCache } from "@/lib/chat-prefetch";
+import { chatRoomCache } from "@/lib/chat-prefetch";
 import { deserializeMessage } from "@/lib/deserialize-message";
 import { useTheme } from "@/lib/theme";
 import { trpc } from "@/lib/trpc-client";
@@ -41,7 +42,11 @@ export default function ChatScreen() {
 	const listChat = useChatStore((state) =>
 		state.chats.find((chat) => chat.id === chatId),
 	);
+	const hasLocalMessages = useChatStore(
+		(state) => !!state.chatMessages[chatId]?.length,
+	);
 	const { preferences, update: updatePreference } = useChatPreferences(userId);
+	const [locationOpen, setLocationOpen] = useState(false);
 	const [optionsOpen, setOptionsOpen] = useState(false);
 	const [actionTarget, setActionTarget] = useState<{
 		message: MessageFull;
@@ -50,11 +55,14 @@ export default function ChatScreen() {
 	const [revealedMessageId, setRevealedMessageId] = useState<string | null>(
 		null,
 	);
-	const chat = trpc.chat.getChatById.useQuery({ chatId }, { retry: 1 });
+	const chat = trpc.chat.getChatById.useQuery(
+		{ chatId },
+		{ ...chatRoomCache, retry: 1 },
+	);
 	// Use the same key and freshness window as the inbox prefetch.
 	const firstPage = trpc.message.getMessagesByChatId.useQuery(
 		{ chatId },
-		chatMessageCache,
+		chatRoomCache,
 	);
 	const initialMessages = useMemo(
 		() => firstPage.data?.messages.map(deserializeMessage) ?? [],
@@ -74,11 +82,14 @@ export default function ChatScreen() {
 	const sender = chat.data?.chatParticipants.find(
 		(participant) => participant.user.id === userId,
 	);
+	const senderId = sender?.id ?? listChat?.participantId;
 	const name =
 		otherParticipant?.user.name ??
 		listChat?.name ??
 		(chat.data ? (session?.user.name ?? "") : "");
-	const image = otherParticipant?.user.image ?? listChat?.image ?? null;
+	const image = listChat
+		? listChat.image
+		: (otherParticipant?.user.image ?? null);
 	const participantNames = useMemo(
 		() =>
 			Object.fromEntries(
@@ -88,6 +99,18 @@ export default function ChatScreen() {
 				]),
 			),
 		[chat.data],
+	);
+	const participantPhotos = useMemo(
+		() =>
+			Object.fromEntries(
+				(chat.data?.chatParticipants ?? []).map((participant) => [
+					participant.id,
+					participant.user.id === listChat?.otherUserId
+						? image
+						: participant.user.image,
+				]),
+			),
+		[chat.data, image, listChat?.otherUserId],
 	);
 	const menuChat = useMemo(
 		() =>
@@ -109,7 +132,12 @@ export default function ChatScreen() {
 		[listChat, chat.data, sender, otherParticipant, image, name],
 	);
 
-	if (chat.error?.data?.code === "NOT_FOUND")
+	const chatUnavailable = [chat.error, firstPage.error].some((error) =>
+		["NOT_FOUND", "FORBIDDEN", "UNAUTHORIZED"].some(
+			(code) => code === error?.data?.code,
+		),
+	);
+	if (chatUnavailable)
 		return (
 			<View className="flex-1 bg-background">
 				<ChatHeader chatId={chatId} senderId={null} name="" image={null} />
@@ -124,12 +152,12 @@ export default function ChatScreen() {
 		);
 
 	const failed = chat.isError || firstPage.isError;
-	const ready = chat.data && firstPage.data && sender;
+	const ready = firstPage.data && senderId;
 	return (
 		<View className="flex-1 bg-background">
 			<ChatHeader
 				chatId={chatId}
-				senderId={sender?.id ?? null}
+				senderId={senderId ?? null}
 				name={name || "Conversation"}
 				image={image}
 				onSearch={
@@ -141,17 +169,23 @@ export default function ChatScreen() {
 								})
 						: undefined
 				}
+				onLocation={
+					Platform.OS !== "web" && otherParticipant && !menuChat?.isBlocked
+						? () => setLocationOpen(true)
+						: undefined
+				}
 				onOptions={menuChat ? () => setOptionsOpen(true) : undefined}
 			/>
-			{ready ? (
+			{senderId && (firstPage.data || hasLocalMessages) ? (
 				<MessageList
 					key={`messages:${chatId}`}
 					initialMessages={initialMessages}
-					senderId={sender.id}
+					senderId={senderId}
 					chatId={chatId}
-					initialHasMore={firstPage.data.hasMore}
-					cursor={firstPage.data.nextCursor}
+					initialHasMore={firstPage.data?.hasMore ?? false}
+					cursor={firstPage.data?.nextCursor}
 					participantNames={participantNames}
+					participantPhotos={participantPhotos}
 					otherName={name || "yourself"}
 					selectedMessageId={
 						actionTarget && actionTarget.message.id !== revealedMessageId
@@ -190,7 +224,7 @@ export default function ChatScreen() {
 					</Text>
 				</View>
 			)}
-			{ready && (
+			{sender && chat.data && (
 				<MessageComposer
 					key={`composer:${chatId}`}
 					chatId={chatId}
@@ -199,6 +233,14 @@ export default function ChatScreen() {
 				/>
 			)}
 			<KeyboardSpacer />
+			{locationOpen && !menuChat?.isBlocked && (
+				<LiveLocationSheet
+					userId={userId}
+					chatId={chatId}
+					name={name}
+					onClose={() => setLocationOpen(false)}
+				/>
+			)}
 			{sender && (
 				<MessageActions
 					target={actionTarget}

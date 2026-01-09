@@ -39,8 +39,7 @@ export type BubbleRect = {
 const STATUS = {
 	PENDING: { icon: "time-outline", label: "Sending" },
 	SENT: { icon: "checkmark", label: "Sent" },
-	DELIVERED: { icon: "checkmark-done", label: "Delivered" },
-	SEEN: { icon: "checkmark-done", label: "Seen" },
+	DELIVERED: { icon: "checkmark-circle-outline", label: "Delivered" },
 } as const;
 
 /** The bubble alone, so the long-press overlay can render an identical copy. */
@@ -66,8 +65,10 @@ export function MessageBubble({
 		(state) => !!state.hiddenMessageIds[message.replyToId ?? ""],
 	);
 	const unsent = isUnsent(message);
-	const status =
-		STATUS[message.seenBy.length > 0 ? "SEEN" : message.messageStatus];
+	const status = STATUS[message.messageStatus];
+	const seen = message.seenBy.some(
+		(receipt) => receipt.chatParticipantId !== message.senderId,
+	);
 	const big = 20;
 	const tight = 6;
 	const corners = own
@@ -81,6 +82,7 @@ export function MessageBubble({
 			};
 	const hasMedia = message.MessageAttachment.length > 0 && !unsent;
 	const isPhoto = hasMedia && message.messageType === "IMAGE";
+	const isSending = message.id.startsWith("temp-");
 	const emojiOnly = !hasMedia && !unsent && isEmojiMessage(message.content);
 	const unframed = isPhoto || emojiOnly;
 	const ownBubble = own && !unframed;
@@ -174,6 +176,8 @@ export function MessageBubble({
 				<MessageMedia
 					attachments={message.MessageAttachment}
 					kind={message.messageType}
+					pending={isSending}
+					clientMessageId={message.clientMessageId}
 					onImageLongPress={onImageLongPress}
 					alt={message.content || "Shared image"}
 					foreground={own ? colors.bubbleOwnForeground : colors.foreground}
@@ -204,19 +208,13 @@ export function MessageBubble({
 					<Text variant="meta" style={{ color: metaColor, opacity: 0.7 }}>
 						{formatTime(message.createdAt)}
 					</Text>
-					{own && (
+					{own && !seen && (
 						<Ionicons
 							name={status.icon}
 							size={14}
 							accessibilityLabel={status.label}
-							color={
-								status === STATUS.SEEN
-									? unframed
-										? colors.accentInk
-										: colors.seen
-									: metaColor
-							}
-							style={{ opacity: status === STATUS.SEEN ? 1 : 0.7 }}
+							color={metaColor}
+							style={{ opacity: 0.7 }}
 						/>
 					)}
 				</View>
@@ -409,7 +407,11 @@ const Message = ({
 						onLongPress={openActions}
 						style={{
 							maxWidth: "80%",
-							opacity: showingInMenu ? 0 : pending ? 0.75 : 1,
+							opacity: showingInMenu
+								? 0
+								: pending && message.messageType !== "IMAGE"
+									? 0.75
+									: 1,
 						}}
 					>
 						<MessageBubble

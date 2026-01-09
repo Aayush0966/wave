@@ -24,7 +24,8 @@ export const validMediaFilename = (filename: string) =>
 // Without CLOUDINARY_* credentials everything falls back to local disk, which
 // is what local dev uses.
 
-const CLOUDINARY_FOLDER = "wave/chat-media";
+const cloudinaryFolders = { chat: "wave/chat-media", avatar: "wave/avatars" };
+type MediaKind = keyof typeof cloudinaryFolders;
 
 export const isCloudinaryConfigured = () =>
 	Boolean(
@@ -57,8 +58,11 @@ export const requireMediaBackendInProduction = () => {
 		);
 };
 
-export const cloudinaryPublicId = (filename: string) =>
-	`${CLOUDINARY_FOLDER}/${filename.slice(0, filename.lastIndexOf("."))}`;
+export const cloudinaryPublicId = (
+	filename: string,
+	kind: MediaKind = "chat",
+) =>
+	`${cloudinaryFolders[kind]}/${filename.slice(0, filename.lastIndexOf("."))}`;
 
 export const cloudinaryResourceType = (filename: string): "image" | "video" =>
 	/\.(mp4|webm|m4a|wav)$/.test(filename) ? "video" : "image";
@@ -66,14 +70,18 @@ export const cloudinaryResourceType = (filename: string): "image" | "video" =>
 const cloudinaryFormat = (filename: string) =>
 	filename.slice(filename.lastIndexOf(".") + 1);
 
-export async function uploadMediaToCloudinary(bytes: Buffer, filename: string) {
+export async function uploadMediaToCloudinary(
+	bytes: Buffer,
+	filename: string,
+	kind: MediaKind = "chat",
+) {
 	configureCloudinary();
 	await new Promise<void>((resolve, reject) => {
 		const stream = cloudinary.uploader.upload_stream(
 			{
 				resource_type: "auto",
 				type: "authenticated",
-				public_id: cloudinaryPublicId(filename),
+				public_id: cloudinaryPublicId(filename, kind),
 				format: cloudinaryFormat(filename),
 				overwrite: false,
 			},
@@ -89,9 +97,10 @@ export async function uploadMediaToCloudinary(bytes: Buffer, filename: string) {
 export async function fetchMediaFromCloudinary(
 	filename: string,
 	range?: string | null,
+	kind: MediaKind = "chat",
 ) {
 	configureCloudinary();
-	const url = cloudinary.url(cloudinaryPublicId(filename), {
+	const url = cloudinary.url(cloudinaryPublicId(filename, kind), {
 		resource_type: cloudinaryResourceType(filename),
 		type: "authenticated",
 		format: cloudinaryFormat(filename),
@@ -101,10 +110,13 @@ export async function fetchMediaFromCloudinary(
 	return await fetch(url, range ? { headers: { Range: range } } : undefined);
 }
 
-export async function deleteMediaFromCloudinary(filename: string) {
+export async function deleteMediaFromCloudinary(
+	filename: string,
+	kind: MediaKind = "chat",
+) {
 	configureCloudinary();
 	await cloudinary.uploader
-		.destroy(cloudinaryPublicId(filename), {
+		.destroy(cloudinaryPublicId(filename, kind), {
 			resource_type: cloudinaryResourceType(filename),
 			type: "authenticated",
 			invalidate: true,
@@ -116,8 +128,9 @@ export async function deleteMediaFromCloudinary(filename: string) {
 
 export async function listCloudinaryMedia() {
 	configureCloudinary();
+	const folder = cloudinaryFolders.chat;
 	const result = await cloudinary.search
-		.expression(`folder:${CLOUDINARY_FOLDER}`)
+		.expression(`folder:${folder}`)
 		.sort_by("created_at", "desc")
 		.max_results(500)
 		.execute();
@@ -136,7 +149,7 @@ export async function listCloudinaryMedia() {
 	return resources
 		.filter((resource) => resource.type === "authenticated")
 		.map((resource) => ({
-			filename: `${resource.public_id.slice(CLOUDINARY_FOLDER.length + 1)}.${resource.format}`,
+			filename: `${resource.public_id.slice(folder.length + 1)}.${resource.format}`,
 			createdAt: resource.created_at,
 			bytes: resource.bytes,
 		}));

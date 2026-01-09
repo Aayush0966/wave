@@ -30,6 +30,75 @@ const EXTENSION_TYPES: Record<string, MediaType> = Object.fromEntries(
 );
 EXTENSION_TYPES.jpeg = "image/jpeg";
 
+// Leave space for the multipart envelope on Wave's production upload route.
+const hostedUploadTarget = 4 * 1024 * 1024;
+
+async function isStillPng(file: LocalFile) {
+	const handle = file.open();
+	try {
+		let offset = 8; // PNG signature
+		for (let count = 0; count < 64; count++) {
+			handle.offset = offset;
+			const bytes = await handle.readBytes(8);
+			if (bytes.length < 8) return false;
+			const chunk = String.fromCharCode(...bytes.subarray(4));
+			if (chunk === "acTL") return false;
+			if (chunk === "IDAT") return true;
+			offset +=
+				new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0) + 12;
+			if (offset >= file.size) return false;
+		}
+		return false;
+	} finally {
+		handle.close();
+	}
+}
+
+async function preparePhoto(file: LocalFile, type: MediaType) {
+	const jpeg = type === "image/jpeg" && file.size > 768 * 1024;
+	const png = type === "image/png" && file.size > hostedUploadTarget;
+	if (!jpeg && !png) return file;
+	try {
+		if (png && !(await isStillPng(file))) return file;
+		// Load only when needed so older builds without the native module can still send originals.
+		const { ImageManipulator, SaveFormat } = await import(
+			"expo-image-manipulator"
+		);
+		const limit = jpeg ? 1920 : 960;
+		const context = ImageManipulator.manipulate(file.uri, {
+			maxWidth: limit,
+			maxHeight: limit,
+		});
+		try {
+			const image = await context.renderAsync();
+			try {
+				const result = await image.saveAsync({
+					format: jpeg ? SaveFormat.JPEG : SaveFormat.PNG,
+					compress: 0.83,
+				});
+				const optimized = new LocalFile(result.uri);
+				if (optimized.size > 0 && optimized.size < file.size) return optimized;
+				discardOptimizedPhoto(optimized);
+			} finally {
+				image.release();
+			}
+		} finally {
+			context.release();
+		}
+	} catch {
+		// A failed encoder must not block a supported original file.
+	}
+	return file;
+}
+
+function discardOptimizedPhoto(file: LocalFile) {
+	try {
+		file.delete();
+	} catch {
+		// A temporary cache file may already have been removed by the OS.
+	}
+}
+
 function mediaType(asset: ImagePicker.ImagePickerAsset) {
 	if (asset.mimeType && Object.hasOwn(MEDIA_TYPES, asset.mimeType))
 		return asset.mimeType;
@@ -118,15 +187,21 @@ export async function uploadMedia({
 		return readUploadResponse(response.status, await response.text());
 	}
 	if (Platform.OS !== "web") {
-		const response = await new LocalFile(media.uri).upload(url, {
-			uploadType: UploadType.MULTIPART,
-			fieldName: "file",
-			mimeType: media.type,
-			parameters,
-			headers: { ...authHeaders(), "x-wave-client": "native" },
-			sessionType: "foreground",
-		});
-		return readUploadResponse(response.status, response.body);
+		const original = new LocalFile(media.uri);
+		const file = await preparePhoto(original, media.type);
+		try {
+			const response = await file.upload(url, {
+				uploadType: UploadType.MULTIPART,
+				fieldName: "file",
+				mimeType: media.type,
+				parameters,
+				headers: { ...authHeaders(), "x-wave-client": "native" },
+				sessionType: "foreground",
+			});
+			return readUploadResponse(response.status, response.body);
+		} finally {
+			if (file !== original) discardOptimizedPhoto(file);
+		}
 	}
 	const file = media.file;
 	const form = new FormData();
@@ -158,7 +233,12 @@ function readUploadResponse(status: number, body: string): MessageFull {
 		} catch {
 			// An upstream proxy can return an error page instead of JSON.
 		}
-		throw new Error(error || "Upload failed. Please try again.");
+		throw new Error(
+			error ||
+				(status === 413
+					? "This file is too large to upload. Choose a smaller file."
+					: "Upload failed. Please try again."),
+		);
 	}
 	return deserializeMessage(JSON.parse(body));
 }

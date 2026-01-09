@@ -14,6 +14,7 @@ export default function ChatHeader({
 	image,
 	onSearch,
 	onOptions,
+	onLocation,
 }: {
 	chatId: string;
 	senderId: string | null;
@@ -21,6 +22,7 @@ export default function ChatHeader({
 	image: string | null;
 	onSearch?: () => void;
 	onOptions?: () => void;
+	onLocation?: () => void;
 }) {
 	const insets = useSafeAreaInsets();
 	const online = useChatStore(
@@ -52,6 +54,13 @@ export default function ChatHeader({
 					) : null}
 				</View>
 			</View>
+			{onLocation && (
+				<IconButton
+					icon="location-outline"
+					label="Live location"
+					onPress={onLocation}
+				/>
+			)}
 			{onSearch && (
 				<IconButton icon="search" label="Search messages" onPress={onSearch} />
 			)}

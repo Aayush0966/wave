@@ -6,6 +6,7 @@ model Chat {
   updatedAt        DateTime          @updatedAt
   deletedAt        DateTime?
 
+  liveLocations LiveLocation[]
   messages Message[]
 }
 

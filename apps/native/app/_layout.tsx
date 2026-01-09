@@ -19,6 +19,7 @@ import { useEffect, useState } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { Toaster } from "@/components/ui/Toaster";
+import { useChatCache } from "@/hooks/useChatCache";
 import { setAndroidNavigationBar } from "@/lib/android-navigation-bar";
 import { restorePreferences } from "@/lib/appearance";
 import { authClient } from "@/lib/auth-client";
@@ -54,8 +55,13 @@ export default function RootLayout() {
 	});
 	const [preferencesReady, setPreferencesReady] = useState(false);
 	const { data: session, isPending } = authClient.useSession();
+	const chatCacheReady = useChatCache(session?.user.id ?? "");
 	const { dark, colors } = useTheme();
-	const ready = (fontsLoaded || !!fontError) && preferencesReady && !isPending;
+	const ready =
+		(fontsLoaded || !!fontError) &&
+		preferencesReady &&
+		!isPending &&
+		chatCacheReady;
 
 	useEffect(() => {
 		void restorePreferences().finally(() => setPreferencesReady(true));

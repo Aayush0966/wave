@@ -19,18 +19,20 @@ export function useLoadOlderMessages({
 	const more = useRef(initialHasMore);
 	const active = useRef(true);
 	const inFlight = useRef<Promise<boolean> | null>(null);
-	const jumpVersion = useRef(0);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: Chat changes reset pagination even if the cursor is identical.
+	const paged = useRef(false);
 	useEffect(() => {
 		active.current = true;
+		return () => {
+			active.current = false;
+		};
+	}, []);
+	useEffect(() => {
+		// A first-page refresh while looking through history must not rewind the older cursor.
+		if (paged.current || inFlight.current) return;
 		cursor.current = initialNextCursor;
 		more.current = initialHasMore;
 		setHasMore(initialHasMore);
-		return () => {
-			active.current = false;
-			jumpVersion.current++;
-		};
-	}, [chatId, initialNextCursor, initialHasMore]);
+	}, [initialNextCursor, initialHasMore]);
 	const utils = trpc.useUtils();
 	const loadMore = useCallback((): Promise<boolean> => {
 		if (inFlight.current) return inFlight.current;
@@ -45,6 +47,7 @@ export function useLoadOlderMessages({
 					limit: 50,
 				});
 				if (!active.current) return false;
+				paged.current = true;
 				useChatStore
 					.getState()
 					.prependMessages(chatId, page.messages.map(deserializeMessage));
@@ -64,9 +67,8 @@ export function useLoadOlderMessages({
 		return inFlight.current;
 	}, [chatId, utils]);
 	const loadUntilMessage = useCallback(
-		async (messageId: string) => {
-			const version = ++jumpVersion.current;
-			while (active.current && version === jumpVersion.current) {
+		async (messageId: string, signal: AbortSignal) => {
+			while (active.current && !signal.aborted) {
 				if (useChatStore.getState().chatMessages[chatId]?.includes(messageId))
 					return true;
 				if (!(await loadMore())) return false;

@@ -63,16 +63,12 @@ export default function ActivityScreen() {
 	const { colors } = useTheme();
 	const activity = trpc.chat.getActivity.useQuery();
 	const chats = trpc.chat.getUserChats.useQuery();
-	const refreshing = activity.isRefetching || chats.isRefetching;
+
 	return (
 		<PageContent
 			title="Activity"
 			description="Your messaging over the last 7 days."
-			refreshing={refreshing}
-			onRefresh={() => {
-				void activity.refetch();
-				void chats.refetch();
-			}}
+			onRefresh={() => Promise.all([activity.refetch(), chats.refetch()])}
 		>
 			{activity.isPending ? (
 				<View accessibilityRole="progressbar" className="items-center py-10">

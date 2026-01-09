@@ -8,7 +8,6 @@ import { Image } from "expo-image";
 import { useIsFocused } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
-	ActivityIndicator,
 	Pressable,
 	TextInput,
 	type TextInputInstance,
@@ -27,10 +26,15 @@ import Animated, {
 import { IconButton } from "@/components/ui/IconButton";
 import { Text } from "@/components/ui/Text";
 import { useNativeVoiceRecorder } from "@/hooks/useNativeVoiceRecorder";
-import { type PickedMedia, pickMedia, uploadMedia } from "@/lib/chat-media";
-import { deserializeMessage } from "@/lib/deserialize-message";
+import { type PickedMedia, pickMedia } from "@/lib/chat-media";
 import { haptics } from "@/lib/haptics";
 import { mediaLabel } from "@/lib/message-format";
+import {
+	discardFailure,
+	retrySubmission,
+	sendSubmission,
+	useFailedSends,
+} from "@/lib/message-outbox";
 import { motion, useTheme } from "@/lib/theme";
 import { toast } from "@/lib/toast";
 import { trpc } from "@/lib/trpc-client";
@@ -66,17 +70,13 @@ function VoiceDraft({ file }: { file: PickedMedia }) {
 
 function SendButton({
 	ready,
-	sending,
 	onPress,
 }: {
 	ready: boolean;
-	sending: boolean;
 	onPress: () => void;
 }) {
 	const { colors } = useTheme();
-	const active = useDerivedValue(() =>
-		withTiming(ready || sending ? 1 : 0, motion.quick),
-	);
+	const active = useDerivedValue(() => withTiming(ready ? 1 : 0, motion.quick));
 	// The arrow tilts and the button fills as the draft becomes sendable.
 	const style = useAnimatedStyle(() => ({
 		backgroundColor: interpolateColor(
@@ -92,8 +92,8 @@ function SendButton({
 	return (
 		<Pressable
 			accessibilityRole="button"
-			accessibilityLabel={sending ? "Sending message" : "Send message"}
-			accessibilityState={{ disabled: !ready, busy: sending }}
+			accessibilityLabel="Send message"
+			accessibilityState={{ disabled: !ready }}
 			disabled={!ready}
 			onPress={onPress}
 			hitSlop={6}
@@ -110,15 +110,11 @@ function SendButton({
 					style,
 				]}
 			>
-				{sending ? (
-					<ActivityIndicator size="small" color={colors.bubbleOwnForeground} />
-				) : (
-					<Ionicons
-						name="arrow-up"
-						size={22}
-						color={ready ? colors.bubbleOwnForeground : colors.subtle}
-					/>
-				)}
+				<Ionicons
+					name="arrow-up"
+					size={22}
+					color={ready ? colors.bubbleOwnForeground : colors.subtle}
+				/>
 			</Animated.View>
 		</Pressable>
 	);
@@ -140,14 +136,14 @@ const MessageComposer = ({
 	);
 	const reply = useChatStore((state) => state.replyDrafts[chatId]);
 	const edit = useChatStore((state) => state.editDrafts[chatId]);
-	const createMutation = trpc.message.createMessage.useMutation();
-	const editMutation = trpc.message.edit.useMutation();
+
 	const typingMutation = trpc.message.typing.useMutation();
 	const typingSend = useRef(typingMutation.mutate);
 	typingSend.current = typingMutation.mutate;
 	const lastTyping = useRef(0);
 	const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-	const sendKey = useRef<string | null>(null);
+
+	const submitted = useRef(false);
 	const normalDraft = useRef("");
 	const inputRef = useRef<TextInputInstance>(null);
 	const selection = useRef<{ start: number; end: number } | null>(null);
@@ -165,14 +161,11 @@ const MessageComposer = ({
 	);
 	const [file, setFile] = useState<PickedMedia | null>(null);
 	const [content, setContent] = useState("");
-	const [sending, setSending] = useState(false);
-	const sendingRef = useRef(false);
-	const [error, setError] = useState<string | null>(null);
+	const failed = useFailedSends(senderId);
 	const [emojiOpen, setEmojiOpen] = useState(false);
 	const selectFile = (media: PickedMedia) => {
-		sendKey.current = null;
+		submitted.current = false;
 		setFile(media);
-		setError(null);
 	};
 	const recordVoice = useNativeVoiceRecorder();
 	const voice = useVoiceRecording(recordVoice, selectFile, toast.error);
@@ -184,7 +177,7 @@ const MessageComposer = ({
 	const recording = voice.state !== "idle";
 	const changeContent = (value: string) => {
 		setContent(value);
-		sendKey.current = null;
+		submitted.current = false;
 		if (!value.trim()) {
 			stopTyping();
 			return;
@@ -215,111 +208,37 @@ const MessageComposer = ({
 			selection.current = null;
 		}
 		previousEdit.current = edit?.id ?? null;
-		sendKey.current = null;
+		submitted.current = false;
 	}, [edit]);
 	useEffect(() => {
 		if (replyId !== previousReply.current) {
-			sendKey.current = null;
+			submitted.current = false;
 			previousReply.current = replyId;
 			if (replyId) inputRef.current?.focus();
 		}
 	}, [replyId]);
 
-	const handleSubmit = async () => {
-		if (
-			blocked ||
-			recording ||
-			sendingRef.current ||
-			(!content.trim() && !file)
-		)
+	const handleSubmit = () => {
+		if (blocked || recording || submitted.current || (!content.trim() && !file))
 			return;
-		sendingRef.current = true;
-		const submittedContent = content;
-		setSending(true);
-		setError(null);
+		submitted.current = true;
+		const item = {
+			id: Crypto.randomUUID(),
+			chatId,
+			senderId,
+			text: content.trim(),
+			file,
+			reply: reply ?? null,
+			editId: edit?.id,
+		};
+		stopTyping();
 		setEmojiOpen(false);
+		setFile(null);
+		setContent("");
+		if (edit) useChatStore.getState().setEditDraft(chatId, null);
+		else if (reply) useChatStore.getState().setReplyDraft(chatId, null);
 		haptics.send();
-		const clientMessageId = sendKey.current ?? Crypto.randomUUID();
-		sendKey.current = clientMessageId;
-		const temporaryMessageId = `temp-${clientMessageId}`;
-		if (!edit) setContent("");
-		try {
-			if (edit) {
-				const saved = await editMutation.mutateAsync({
-					messageId: edit.id,
-					content: content.trim(),
-				});
-				useChatStore.getState().updateMessage(deserializeMessage(saved));
-				useChatStore.getState().setEditDraft(chatId, null);
-			} else if (file) {
-				const message = await uploadMedia({
-					media: file,
-					chatId,
-					content: content.trim(),
-					clientMessageId,
-					replyToId: reply?.id,
-				});
-				useChatStore.getState().addMessage(message);
-				useChatStore.getState().incrementUnreadCount(chatId, 0, message);
-			} else {
-				const now = new Date();
-				useChatStore.getState().sendMessage({
-					content: content.trim(),
-					chatId,
-					senderId,
-					messageType: "TEXT",
-					id: temporaryMessageId,
-					messageStatus: "PENDING",
-					createdAt: now,
-					updatedAt: now,
-					seenBy: [],
-					reacts: [],
-					deletedBy: [],
-					MessageAttachment: [],
-					clientMessageId,
-					editedAt: null,
-					replyToId: reply?.id ?? null,
-					replyTo: reply
-						? {
-								id: reply.id,
-								content: reply.content,
-								messageType: reply.messageType,
-								senderId: reply.senderId,
-								deletedBy: reply.deletedBy,
-							}
-						: null,
-				});
-				const message = deserializeMessage(
-					await createMutation.mutateAsync({
-						clientMessageId,
-						replyToId: reply?.id,
-						chatId,
-						content: content.trim(),
-						messageType: "TEXT",
-						senderId,
-						messageStatus: "SENT",
-					}),
-				);
-				useChatStore.getState().replaceMessage(message, temporaryMessageId);
-				useChatStore.getState().incrementUnreadCount(chatId, 0, message);
-			}
-			sendKey.current = null;
-			stopTyping();
-			if (!edit) useChatStore.getState().setReplyDraft(chatId, null);
-			setFile(null);
-		} catch (error) {
-			if (!edit) setContent(submittedContent);
-			useChatStore.getState().removePendingMessage(temporaryMessageId);
-			haptics.warn();
-			setError(
-				error instanceof Error
-					? error.message
-					: "Could not send. Please try again.",
-			);
-		} finally {
-			sendingRef.current = false;
-			setSending(false);
-		}
+		sendSubmission(item);
 	};
 
 	const draft = edit || reply;
@@ -362,7 +281,6 @@ const MessageComposer = ({
 							size={18}
 							tone="muted"
 							label={edit ? "Cancel edit" : "Cancel reply"}
-							disabled={sending}
 							onPress={() => {
 								if (edit) useChatStore.getState().setEditDraft(chatId, null);
 								else useChatStore.getState().setReplyDraft(chatId, null);
@@ -416,28 +334,37 @@ const MessageComposer = ({
 							size={18}
 							tone="muted"
 							label="Remove attachment"
-							disabled={sending}
 							onPress={() => {
-								sendKey.current = null;
+								submitted.current = false;
 								setFile(null);
-								setError(null);
 							}}
 						/>
 					</View>
 				</Animated.View>
 			)}
-			{error && (
-				<Animated.View entering={FadeInDown.duration(160)}>
+			{failed.map(({ draft, reason }) => (
+				<View key={draft.id} className="flex-row items-center gap-2 px-4 pt-2">
 					<Text
 						variant="caption"
 						tone="danger"
-						accessibilityRole="alert"
-						className="px-5 pt-2"
+						className="flex-1"
+						numberOfLines={2}
 					>
-						{error} Your draft is kept. Send again to retry.
+						{draft.text || draft.file?.name} · {reason}
 					</Text>
-				</Animated.View>
-			)}
+					<IconButton
+						icon="refresh"
+						label="Retry failed message"
+						disabled={blocked}
+						onPress={() => retrySubmission(draft)}
+					/>
+					<IconButton
+						icon="close"
+						label="Discard failed message"
+						onPress={() => discardFailure(draft)}
+					/>
+				</View>
+			))}
 			{emojiOpen && !blocked && !recording && (
 				<ExpressionPicker
 					onEmoji={(emoji) => {
@@ -540,7 +467,7 @@ const MessageComposer = ({
 						icon="add"
 						label="Share photo or video"
 						filled
-						disabled={sending || blocked || !!edit}
+						disabled={blocked || !!edit}
 						onPress={() =>
 							void pickMedia()
 								.then((result) => {
@@ -564,7 +491,8 @@ const MessageComposer = ({
 								selection.current = event.nativeEvent.selection;
 							}}
 							onBlur={stopTyping}
-							editable={!blocked && !sending}
+							editable={!blocked}
+							submitBehavior="newline"
 							multiline
 							maxLength={MAX_MESSAGE_LENGTH}
 							placeholder={
@@ -589,11 +517,11 @@ const MessageComposer = ({
 									: "Open emoji and GIF picker"
 							}
 							tone={emojiOpen ? "accent" : "muted"}
-							disabled={blocked || sending}
+							disabled={blocked}
 							onPress={() => setEmojiOpen(!emojiOpen)}
 						/>
 					</View>
-					{!edit && !file && !content.trim() && !sending ? (
+					{!edit && !file && !content.trim() ? (
 						<IconButton
 							icon="mic-outline"
 							label="Record voice message"
@@ -609,9 +537,8 @@ const MessageComposer = ({
 						/>
 					) : (
 						<SendButton
-							ready={!blocked && !sending && (!!content.trim() || !!file)}
-							sending={sending}
-							onPress={() => void handleSubmit()}
+							ready={!blocked && (!!content.trim() || !!file)}
+							onPress={handleSubmit}
 						/>
 					)}
 				</View>

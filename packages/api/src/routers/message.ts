@@ -9,15 +9,12 @@ import {
 	syncMessagesSchema,
 	unsendMessageSchema,
 } from "@wave/db";
+import { after } from "next/server";
 import { z } from "zod";
 import { requireChatCanSend, requireChatParticipant } from "../chat-access";
-import {
-	broadcast,
-	chatChannel,
-	notifyChatList,
-	userChannel,
-} from "../chat-events";
+import { broadcast, chatChannel, userChannel } from "../chat-events";
 import { removeMedia } from "../media-storage";
+import { announceMessage } from "../message-notifications";
 import { protectedProcedure, router } from "../trpc";
 
 export const message = router({
@@ -132,45 +129,48 @@ export const message = router({
 					code: "BAD_REQUEST",
 					message: "Message cannot be empty",
 				});
-			const existing = await ctx.repos.message.findByClientId(
-				participant.id,
-				input.clientMessageId,
-			);
-			if (existing) {
-				if (existing.chatId !== input.chatId)
-					throw new TRPCError({
-						code: "CONFLICT",
-						message: "Send identifier already used in another chat",
-					});
-				return existing;
-			}
-			if (
-				input.replyToId &&
-				!(await ctx.repos.message.validReply(
-					input.replyToId,
-					input.chatId,
+			// A retried reply still succeeds if its original target has since been hidden.
+			if (input.replyToId) {
+				const existing = await ctx.repos.message.findByClientId(
 					participant.id,
-				))
-			)
-				throw new TRPCError({
-					code: "BAD_REQUEST",
-					message: "Reply target is unavailable",
+					input.clientMessageId,
+				);
+				if (existing) {
+					if (existing.chatId !== input.chatId)
+						throw new TRPCError({
+							code: "CONFLICT",
+							message: "Send identifier already used in another chat",
+						});
+					return existing;
+				}
+				if (
+					!(await ctx.repos.message.validReply(
+						input.replyToId,
+						input.chatId,
+						participant.id,
+					))
+				)
+					throw new TRPCError({
+						code: "BAD_REQUEST",
+						message: "Reply target is unavailable",
+					});
+			}
+			const { message: saved, created } =
+				await ctx.repos.message.createIdempotent({
+					chatId: input.chatId,
+					senderId: participant.id,
+					content: input.content,
+					messageType: "TEXT",
+					clientMessageId: input.clientMessageId,
+					replyToId: input.replyToId,
 				});
-			const saved = await ctx.repos.message.createIdempotent({
-				chatId: input.chatId,
-				senderId: participant.id,
-				content: input.content,
-				messageType: "TEXT",
-				clientMessageId: input.clientMessageId,
-				replyToId: input.replyToId,
-			});
 			if (saved.chatId !== input.chatId)
 				throw new TRPCError({
 					code: "CONFLICT",
 					message: "Send identifier already used in another chat",
 				});
-			await broadcast(chatChannel(input.chatId), "new-message", saved);
-			await notifyChatList(ctx, input.chatId);
+			if (created)
+				after(() => announceMessage(ctx, saved, ctx.session.user.id));
 			return saved;
 		}),
 	getMessagesByChatId: protectedProcedure

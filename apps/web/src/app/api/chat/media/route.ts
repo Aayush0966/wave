@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createContext } from "@wave/api";
-import { broadcast, chatChannel, notifyChatList } from "@wave/api/chat-events";
 import { sweepMediaIfDue } from "@wave/api/media-cleanup";
+import { announceMessage } from "@wave/api/message-notifications";
 import { type MessageFull, prisma } from "@wave/db";
 import { commonsId, gifPath, giphyId } from "@wave/db/schemas/catalog-gif";
 import { MAX_MESSAGE_LENGTH } from "@wave/db/schemas/message.schemas";
@@ -117,15 +117,13 @@ export async function POST(request: Request) {
 			);
 		}
 	}
-	const participant = await ctx.repos.message.getParticipant(
-		chatId,
-		ctx.session.user.id,
-	);
+	const [participant, blockStatus] = await Promise.all([
+		ctx.repos.message.getParticipant(chatId, ctx.session.user.id),
+		ctx.repos.chat.getBlockStatus(chatId, ctx.session.user.id),
+	]);
 	if (!participant)
 		return Response.json({ error: "Chat not found" }, { status: 404 });
-	if (
-		(await ctx.repos.chat.getBlockStatus(chatId, ctx.session.user.id)).isBlocked
-	)
+	if (blockStatus.isBlocked)
 		return Response.json(
 			{ error: "Messaging is blocked for this conversation" },
 			{ status: 403 },
@@ -204,8 +202,9 @@ export async function POST(request: Request) {
 			await deleteMediaFromCloudinary(storedFilename);
 	};
 	let message: MessageFull;
+	let created: boolean;
 	try {
-		message = await ctx.repos.message.createIdempotent({
+		({ message, created } = await ctx.repos.message.createIdempotent({
 			chatId,
 			senderId: participant.id,
 			content: content || null,
@@ -214,7 +213,7 @@ export async function POST(request: Request) {
 			voice,
 			clientMessageId: key.data,
 			replyToId,
-		});
+		}));
 		if (
 			(localPath || storedOnCloudinary) &&
 			!message.MessageAttachment.some((a) => a.attachmentUrl === attachmentUrl)
@@ -225,14 +224,18 @@ export async function POST(request: Request) {
 		await discardStoredMedia();
 		throw error;
 	}
+	if (message.chatId !== chatId)
+		return Response.json(
+			{ error: "Send identifier already used in another chat" },
+			{ status: 409 },
+		);
 	const saved = message;
+	const senderUserId = ctx.session.user.id;
 
 	after(async () => {
 		await Promise.all([
 			sweepMediaIfDue(prisma),
-			broadcast(chatChannel(chatId), "new-message", saved).then(() =>
-				notifyChatList(ctx, chatId),
-			),
+			created && announceMessage(ctx, saved, senderUserId),
 		]);
 	});
 	return Response.json(message, { status: 201 });

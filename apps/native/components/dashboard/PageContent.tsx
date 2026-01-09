@@ -12,6 +12,7 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTabBarSpace } from "@/components/ui/TabBar";
 import { Text } from "@/components/ui/Text";
+import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useTheme } from "@/lib/theme";
 
 /** Scroll position for a page, so its large title can hand off to the compact bar. */
@@ -112,7 +113,6 @@ export default function PageContent({
 	action,
 	children,
 	keyboardAware = false,
-	refreshing,
 	onRefresh,
 }: {
 	title: string;
@@ -120,12 +120,12 @@ export default function PageContent({
 	action?: ReactNode;
 	children: ReactNode;
 	keyboardAware?: boolean;
-	refreshing?: boolean;
-	onRefresh?: () => void;
+	onRefresh?: () => Promise<unknown>;
 }) {
 	const { scrollY, onScroll } = usePageScroll();
 	const { colors } = useTheme();
 	const tabBarSpace = useTabBarSpace();
+	const refresh = usePullToRefresh(onRefresh);
 	const ScrollView = keyboardAware
 		? KeyboardAwareScrollView
 		: Animated.ScrollView;
@@ -140,8 +140,7 @@ export default function PageContent({
 				refreshControl={
 					onRefresh ? (
 						<RefreshControl
-							refreshing={!!refreshing}
-							onRefresh={onRefresh}
+							{...refresh}
 							tintColor={colors.accent}
 							colors={[colors.accent]}
 						/>
