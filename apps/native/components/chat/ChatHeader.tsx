@@ -1,10 +1,13 @@
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useChatStore } from "@wave/state";
 import { router } from "expo-router";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Avatar } from "@/components/ui/Avatar";
 import { IconButton } from "@/components/ui/IconButton";
+import { PressableScale } from "@/components/ui/PressableScale";
 import { Text } from "@/components/ui/Text";
+import { useConversationColors } from "@/lib/chat-appearance";
 import ChatPresence from "./ChatPresence";
 
 export default function ChatHeader({
@@ -13,6 +16,7 @@ export default function ChatHeader({
 	name,
 	image,
 	onSearch,
+	onSettings,
 	onOptions,
 	onLocation,
 }: {
@@ -21,10 +25,12 @@ export default function ChatHeader({
 	name: string;
 	image: string | null;
 	onSearch?: () => void;
+	onSettings?: () => void;
 	onOptions?: () => void;
 	onLocation?: () => void;
 }) {
 	const insets = useSafeAreaInsets();
+	const colors = useConversationColors();
 	const online = useChatStore(
 		(state) =>
 			!!senderId &&
@@ -43,17 +49,41 @@ export default function ChatHeader({
 					router.canGoBack() ? router.back() : router.replace("/")
 				}
 			/>
-			<View className="flex-1 flex-row items-center gap-3">
+			<PressableScale
+				accessible={!!onSettings}
+				accessibilityRole={onSettings ? "button" : undefined}
+				accessibilityLabel={
+					onSettings ? `Chat settings for ${name}` : undefined
+				}
+				disabled={!onSettings}
+				onPress={onSettings}
+				style={{
+					flex: 1,
+					flexDirection: "row",
+					alignItems: "center",
+					gap: 10,
+					minHeight: 44,
+				}}
+			>
 				<Avatar name={name} image={image} size="sm" online={online} />
 				<View className="flex-1">
-					<Text variant="heading" numberOfLines={1} accessibilityRole="header">
-						{name}
-					</Text>
+					<View className="flex-row items-center gap-1">
+						<Text variant="heading" numberOfLines={1} className="shrink">
+							{name}
+						</Text>
+						{onSettings && (
+							<Ionicons
+								name="chevron-down"
+								size={13}
+								color={colors.accentInk}
+							/>
+						)}
+					</View>
 					{senderId ? (
 						<ChatPresence chatId={chatId} senderId={senderId} />
 					) : null}
 				</View>
-			</View>
+			</PressableScale>
 			{onLocation && (
 				<IconButton
 					icon="location-outline"

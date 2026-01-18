@@ -1,4 +1,6 @@
 import Constants from "expo-constants";
+import { useFocusEffect } from "expo-router";
+import { useCallback } from "react";
 import { View } from "react-native";
 import PageContent from "@/components/dashboard/PageContent";
 import LogoutButton from "@/components/LogoutButton";
@@ -7,6 +9,7 @@ import BannerSetting from "@/components/settings/BannerSetting";
 import BiometricSetting from "@/components/settings/BiometricSetting";
 import BlockedPeople from "@/components/settings/BlockedPeople";
 import { Text } from "@/components/ui/Text";
+import { checkForNativeUpdate } from "@/lib/native-update";
 
 function Section({
 	title,
@@ -30,6 +33,12 @@ function Section({
 }
 
 export default function SettingsScreen() {
+	useFocusEffect(
+		useCallback(() => {
+			void checkForNativeUpdate();
+		}, []),
+	);
+
 	return (
 		<PageContent
 			title="Settings"

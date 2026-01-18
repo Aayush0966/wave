@@ -2,13 +2,18 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { gifOriginUrl } from "@wave/db/schemas/catalog-gif";
 import { MAX_MESSAGE_LENGTH } from "@wave/db/schemas/message.schemas";
 import { voiceTime } from "@wave/db/schemas/voice";
-import { useChatStore, useVoiceRecording } from "@wave/state";
+import {
+	type QuickEmoji,
+	quickEmojiChoices,
+	useChatStore,
+	useVoiceRecording,
+} from "@wave/state";
 import * as Crypto from "expo-crypto";
 import { Image } from "expo-image";
 import { useIsFocused } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
-	Pressable,
+	Platform,
 	TextInput,
 	type TextInputInstance,
 	View,
@@ -18,15 +23,17 @@ import Animated, {
 	FadeInDown,
 	FadeOutDown,
 	interpolateColor,
-	LinearTransition,
 	useAnimatedStyle,
 	useDerivedValue,
+	useSharedValue,
 	withTiming,
 } from "react-native-reanimated";
 import { IconButton } from "@/components/ui/IconButton";
+import { PressableScale } from "@/components/ui/PressableScale";
 import { Text } from "@/components/ui/Text";
 import { useNativeVoiceRecorder } from "@/hooks/useNativeVoiceRecorder";
-import { type PickedMedia, pickMedia } from "@/lib/chat-media";
+import { useConversationColors } from "@/lib/chat-appearance";
+import { capturePhoto, type PickedMedia, pickMedia } from "@/lib/chat-media";
 import { haptics } from "@/lib/haptics";
 import { mediaLabel } from "@/lib/message-format";
 import {
@@ -35,7 +42,7 @@ import {
 	sendSubmission,
 	useFailedSends,
 } from "@/lib/message-outbox";
-import { motion, useTheme } from "@/lib/theme";
+import { motion } from "@/lib/theme";
 import { toast } from "@/lib/toast";
 import { trpc } from "@/lib/trpc-client";
 import ExpressionPicker from "./ExpressionPicker";
@@ -45,6 +52,7 @@ type MessageComposerProps = {
 	chatId: string;
 	senderId: string;
 	initialBlocked?: boolean;
+	quickEmoji: QuickEmoji;
 };
 
 function VoiceDraft({ file }: { file: PickedMedia }) {
@@ -68,35 +76,52 @@ function VoiceDraft({ file }: { file: PickedMedia }) {
 	) : null;
 }
 
-function SendButton({
-	ready,
+function ComposerAction({
+	showSend,
+	disabled,
+	quickEmoji,
 	onPress,
 }: {
-	ready: boolean;
+	showSend: boolean;
+	disabled: boolean;
+	quickEmoji: QuickEmoji;
 	onPress: () => void;
 }) {
-	const { colors } = useTheme();
-	const active = useDerivedValue(() => withTiming(ready ? 1 : 0, motion.quick));
-	// The arrow tilts and the button fills as the draft becomes sendable.
+	const colors = useConversationColors();
+	const active = useDerivedValue(() =>
+		withTiming(showSend ? 1 : 0, motion.quick),
+	);
 	const style = useAnimatedStyle(() => ({
 		backgroundColor: interpolateColor(
 			active.value,
 			[0, 1],
-			[colors.raised, colors.bubbleOwn],
+			[colors.accentSoft, colors.bubbleOwn],
 		),
+	}));
+	const arrow = useAnimatedStyle(() => ({
+		opacity: active.value,
 		transform: [
-			{ scale: 0.92 + active.value * 0.08 },
-			{ rotate: `${(1 - active.value) * -25}deg` },
+			{ scale: 0.82 + active.value * 0.18 },
+			{ rotate: `${(1 - active.value) * -18}deg` },
 		],
 	}));
+	const emoji = useAnimatedStyle(() => ({
+		opacity: 1 - active.value,
+		transform: [{ scale: 1 - active.value * 0.18 }],
+	}));
 	return (
-		<Pressable
+		<PressableScale
 			accessibilityRole="button"
-			accessibilityLabel="Send message"
-			accessibilityState={{ disabled: !ready }}
-			disabled={!ready}
+			accessibilityLabel={
+				showSend
+					? "Send message"
+					: `Send ${quickEmojiChoices[quickEmoji].toLowerCase()} emoji`
+			}
+			accessibilityState={{ disabled }}
+			disabled={disabled}
 			onPress={onPress}
-			hitSlop={6}
+			scaleTo={0.91}
+			style={{ opacity: disabled ? 0.4 : 1 }}
 		>
 			<Animated.View
 				style={[
@@ -110,13 +135,24 @@ function SendButton({
 					style,
 				]}
 			>
-				<Ionicons
-					name="arrow-up"
-					size={22}
-					color={ready ? colors.bubbleOwnForeground : colors.subtle}
-				/>
+				<Animated.View
+					accessible={false}
+					style={[{ position: "absolute" }, arrow]}
+				>
+					<Ionicons
+						name="arrow-up"
+						size={22}
+						color={colors.bubbleOwnForeground}
+					/>
+				</Animated.View>
+				<Animated.View
+					accessible={false}
+					style={[{ position: "absolute" }, emoji]}
+				>
+					<Text style={{ fontSize: 23, lineHeight: 32 }}>{quickEmoji}</Text>
+				</Animated.View>
 			</Animated.View>
-		</Pressable>
+		</PressableScale>
 	);
 }
 
@@ -124,8 +160,9 @@ const MessageComposer = ({
 	chatId,
 	senderId,
 	initialBlocked = false,
+	quickEmoji,
 }: MessageComposerProps) => {
-	const { colors } = useTheme();
+	const colors = useConversationColors();
 	const blocked = useChatStore(
 		(state) =>
 			state.chats.find((chat) => chat.id === chatId)?.isBlocked ??
@@ -146,6 +183,14 @@ const MessageComposer = ({
 	const submitted = useRef(false);
 	const normalDraft = useRef("");
 	const inputRef = useRef<TextInputInstance>(null);
+	const inputFocus = useSharedValue(0);
+	const inputStyle = useAnimatedStyle(() => ({
+		borderColor: interpolateColor(
+			inputFocus.value,
+			[0, 1],
+			[colors.border, colors.accent],
+		),
+	}));
 	const selection = useRef<{ start: number; end: number } | null>(null);
 	const stopTyping = () => {
 		if (typingTimer.current) clearTimeout(typingTimer.current);
@@ -163,6 +208,8 @@ const MessageComposer = ({
 	const [content, setContent] = useState("");
 	const failed = useFailedSends(senderId);
 	const [emojiOpen, setEmojiOpen] = useState(false);
+	const [picking, setPicking] = useState(false);
+	const pickerRequest = useRef<symbol | null>(null);
 	const selectFile = (media: PickedMedia) => {
 		submitted.current = false;
 		setFile(media);
@@ -174,7 +221,54 @@ const MessageComposer = ({
 	useEffect(() => {
 		if (blocked || edit || !focused) cancelVoice();
 	}, [blocked, cancelVoice, edit, focused]);
+	useEffect(() => {
+		if (blocked || edit || !focused) setPicking(false);
+		return () => {
+			pickerRequest.current = null;
+		};
+	}, [blocked, edit, focused]);
 	const recording = voice.state !== "idle";
+	const openMedia = async (source: "camera" | "library" | "gif") => {
+		if (
+			blocked ||
+			edit ||
+			recording ||
+			(Platform.OS !== "web" && pickerRequest.current)
+		)
+			return;
+		const request = Symbol();
+		pickerRequest.current = request;
+		if (Platform.OS !== "web") setPicking(true);
+		inputRef.current?.blur();
+		if (source !== "gif") setEmojiOpen(false);
+		try {
+			const result = await (source === "camera"
+				? capturePhoto()
+				: pickMedia(source === "gif"));
+			if (!result || pickerRequest.current !== request) return;
+			if ("error" in result) {
+				toast.error(result.error);
+				return;
+			}
+			selectFile(result.media);
+			setEmojiOpen(false);
+		} catch {
+			if (pickerRequest.current === request) {
+				const label =
+					source === "camera"
+						? "camera"
+						: source === "gif"
+							? "GIF library"
+							: "photo library";
+				toast.error(`Could not open the ${label}.`);
+			}
+		} finally {
+			if (pickerRequest.current === request) {
+				pickerRequest.current = null;
+				setPicking(false);
+			}
+		}
+	};
 	const changeContent = (value: string) => {
 		setContent(value);
 		submitted.current = false;
@@ -218,15 +312,22 @@ const MessageComposer = ({
 		}
 	}, [replyId]);
 
+	const hasDraft = !!content.trim() || !!file;
+	const showSend = !!edit || hasDraft;
 	const handleSubmit = () => {
-		if (blocked || recording || submitted.current || (!content.trim() && !file))
+		if (
+			blocked ||
+			recording ||
+			picking ||
+			(showSend && (submitted.current || !hasDraft))
+		)
 			return;
-		submitted.current = true;
+		submitted.current = showSend;
 		const item = {
 			id: Crypto.randomUUID(),
 			chatId,
 			senderId,
-			text: content.trim(),
+			text: showSend ? content.trim() : quickEmoji,
 			file,
 			reply: reply ?? null,
 			editId: edit?.id,
@@ -243,10 +344,9 @@ const MessageComposer = ({
 
 	const draft = edit || reply;
 	return (
-		<Animated.View
-			layout={LinearTransition.duration(180).easing(Easing.out(Easing.cubic))}
+		<View
 			style={{
-				backgroundColor: colors.background,
+				backgroundColor: colors.surface,
 				borderTopWidth: 0.5,
 				borderTopColor: colors.border,
 			}}
@@ -267,9 +367,12 @@ const MessageComposer = ({
 					exiting={FadeOutDown.duration(140)}
 				>
 					<View className="mx-3 mt-2 flex-row items-center gap-3 rounded-md bg-raised py-2 pr-1 pl-3">
-						<View className="h-9 w-[3px] rounded-full bg-accent" />
+						<View
+							className="h-9 w-[3px] rounded-full"
+							style={{ backgroundColor: colors.accent }}
+						/>
 						<View className="flex-1">
-							<Text variant="meta" tone="accent">
+							<Text variant="meta" style={{ color: colors.accentInk }}>
 								{edit ? "Editing message" : "Replying to message"}
 							</Text>
 							<Text variant="caption" tone="muted" numberOfLines={1}>
@@ -366,59 +469,51 @@ const MessageComposer = ({
 				</View>
 			))}
 			{emojiOpen && !blocked && !recording && (
-				<ExpressionPicker
-					onEmoji={(emoji) => {
-						const start = Math.min(
-							content.length,
-							Math.max(0, selection.current?.start ?? content.length),
-						);
-						const end = Math.min(
-							content.length,
-							Math.max(start, selection.current?.end ?? start),
-						);
-						const next = content.slice(0, start) + emoji + content.slice(end);
-						if (next.length > MAX_MESSAGE_LENGTH) {
-							toast.error("Message is too long.");
-							return;
+				<Animated.View
+					entering={FadeInDown.duration(160).easing(Easing.out(Easing.cubic))}
+				>
+					<ExpressionPicker
+						onEmoji={(emoji) => {
+							const start = Math.min(
+								content.length,
+								Math.max(0, selection.current?.start ?? content.length),
+							);
+							const end = Math.min(
+								content.length,
+								Math.max(start, selection.current?.end ?? start),
+							);
+							const next = content.slice(0, start) + emoji + content.slice(end);
+							if (next.length > MAX_MESSAGE_LENGTH) {
+								toast.error("Message is too long.");
+								return;
+							}
+							changeContent(next);
+							const caret = start + emoji.length;
+							selection.current = { start: caret, end: caret };
+							setEmojiOpen(false);
+							requestAnimationFrame(() => {
+								inputRef.current?.focus();
+								inputRef.current?.setSelection(caret, caret);
+							});
+						}}
+						onGif={
+							edit
+								? undefined
+								: (entry) => {
+										if (!entry.gifId) return;
+										selectFile({
+											kind: "image",
+											type: "image/gif",
+											name: `${entry.name}.gif`,
+											uri: entry.preview ?? gifOriginUrl(entry.gifId),
+											gifId: entry.gifId,
+										});
+										setEmojiOpen(false);
+									}
 						}
-						changeContent(next);
-						const caret = start + emoji.length;
-						selection.current = { start: caret, end: caret };
-						setEmojiOpen(false);
-						requestAnimationFrame(() => {
-							inputRef.current?.focus();
-							inputRef.current?.setSelection(caret, caret);
-						});
-					}}
-					onGif={
-						edit
-							? undefined
-							: (entry) => {
-									if (!entry.gifId) return;
-									selectFile({
-										kind: "image",
-										type: "image/gif",
-										name: `${entry.name}.gif`,
-										uri: entry.preview ?? gifOriginUrl(entry.gifId),
-										gifId: entry.gifId,
-									});
-									setEmojiOpen(false);
-								}
-					}
-					onLibrary={() => {
-						void pickMedia(true)
-							.then((result) => {
-								if (!result) return;
-								if ("error" in result) {
-									toast.error(result.error);
-									return;
-								}
-								selectFile(result.media);
-								setEmojiOpen(false);
-							})
-							.catch(() => toast.error("Could not open the GIF library."));
-					}}
-				/>
+						onLibrary={() => void openMedia("gif")}
+					/>
+				</Animated.View>
 			)}
 			{recording ? (
 				<View className="flex-row items-center gap-2 px-3 py-2">
@@ -462,26 +557,42 @@ const MessageComposer = ({
 					/>
 				</View>
 			) : (
-				<View className="flex-row items-end gap-1 px-2.5 py-2">
-					<IconButton
-						icon="add"
-						label="Share photo or video"
-						filled
-						disabled={blocked || !!edit}
-						onPress={() =>
-							void pickMedia()
-								.then((result) => {
-									if (!result) return;
-									if ("error" in result) {
-										toast.error(result.error);
-										return;
-									}
-									selectFile(result.media);
-								})
-								.catch(() => toast.error("Could not open the photo library."))
-						}
-					/>
-					<View className="min-h-11 flex-1 flex-row items-end rounded-[22px] bg-raised pl-4">
+				<View className="flex-row items-end gap-1 px-2 py-2">
+					<View className="flex-row">
+						<IconButton
+							icon="mic-outline"
+							label="Record voice message"
+							size={21}
+							tone="muted"
+							disabled={blocked || !!edit || !!file || picking}
+							onPress={() => {
+								setEmojiOpen(false);
+								inputRef.current?.blur();
+								pausePlayingVoice();
+								void voice.start();
+							}}
+						/>
+						<IconButton
+							icon="camera-outline"
+							label="Take photo"
+							size={21}
+							tone="muted"
+							disabled={blocked || !!edit || picking}
+							onPress={() => void openMedia("camera")}
+						/>
+						<IconButton
+							icon="image-outline"
+							label="Share photo or video"
+							size={20}
+							tone="muted"
+							disabled={blocked || !!edit || picking}
+							onPress={() => void openMedia("library")}
+						/>
+					</View>
+					<Animated.View
+						className="flex-1 flex-row items-end rounded-[22px] border bg-raised pl-2.5"
+						style={inputStyle}
+					>
 						<TextInput
 							ref={inputRef}
 							accessibilityLabel="Message"
@@ -490,7 +601,14 @@ const MessageComposer = ({
 							onSelectionChange={(event) => {
 								selection.current = event.nativeEvent.selection;
 							}}
-							onBlur={stopTyping}
+							onFocus={() => {
+								inputFocus.value = withTiming(1, motion.quick);
+								setEmojiOpen(false);
+							}}
+							onBlur={() => {
+								inputFocus.value = withTiming(0, motion.quick);
+								stopTyping();
+							}}
 							editable={!blocked}
 							submitBehavior="newline"
 							multiline
@@ -507,7 +625,11 @@ const MessageComposer = ({
 							placeholderTextColor={colors.subtle}
 							selectionColor={colors.accent}
 							className="flex-1 py-2.5 font-sans text-base text-foreground"
-							style={{ maxHeight: 132 }}
+							style={{
+								minHeight: 44,
+								maxHeight: 132,
+								includeFontPadding: false,
+							}}
 						/>
 						<IconButton
 							icon={emojiOpen ? "happy" : "happy-outline"}
@@ -518,32 +640,21 @@ const MessageComposer = ({
 							}
 							tone={emojiOpen ? "accent" : "muted"}
 							disabled={blocked}
-							onPress={() => setEmojiOpen(!emojiOpen)}
-						/>
-					</View>
-					{!edit && !file && !content.trim() ? (
-						<IconButton
-							icon="mic-outline"
-							label="Record voice message"
-							tone="accent"
-							filled
-							disabled={blocked}
 							onPress={() => {
-								setEmojiOpen(false);
-								inputRef.current?.blur();
-								pausePlayingVoice();
-								void voice.start();
+								if (!emojiOpen) inputRef.current?.blur();
+								setEmojiOpen(!emojiOpen);
 							}}
 						/>
-					) : (
-						<SendButton
-							ready={!blocked && (!!content.trim() || !!file)}
-							onPress={handleSubmit}
-						/>
-					)}
+					</Animated.View>
+					<ComposerAction
+						showSend={showSend}
+						disabled={blocked || picking || (!!edit && !hasDraft)}
+						quickEmoji={quickEmoji}
+						onPress={handleSubmit}
+					/>
 				</View>
 			)}
-		</Animated.View>
+		</View>
 	);
 };
 

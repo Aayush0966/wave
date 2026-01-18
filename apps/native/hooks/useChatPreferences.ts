@@ -2,69 +2,72 @@ import {
 	type ChatPreference,
 	type ChatPreferences,
 	chatPreferenceKey,
+	create,
 	parseChatPreferences,
 } from "@wave/state";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect } from "react";
 import { storage } from "@/lib/storage";
 import { toast } from "@/lib/toast";
 
 export type { ChatPreference, ChatPreferences };
 
-const listeners = new Set<() => void>();
+const emptyPreferences: ChatPreferences = {};
+const usePreferences = create<Record<string, ChatPreferences>>()(() => ({}));
+const loads = new Map<string, Promise<void>>();
+const writes = new Map<string, Promise<unknown>>();
+
+function loadPreferences(userId: string) {
+	const pending = loads.get(userId);
+	if (pending) return pending;
+	const load = storage.get(chatPreferenceKey(userId)).then((raw) => {
+		usePreferences.setState({ [userId]: parseChatPreferences(raw) });
+		loads.delete(userId);
+	});
+	loads.set(userId, load);
+	return load;
+}
 
 export function useChatPreferences(userId: string) {
-	const [stored, setStored] = useState<{
-		userId: string;
-		preferences: ChatPreferences;
-	}>({ userId: "", preferences: {} });
-	const current = useRef<ChatPreferences>({});
+	const stored = usePreferences((state) => state[userId]);
 	useEffect(() => {
-		let active = true;
-		const read = async () => {
-			const preferences = parseChatPreferences(
-				await storage.get(chatPreferenceKey(userId)),
-			);
-			if (!active) return;
-			current.current = preferences;
-			setStored({ userId, preferences });
-		};
-		void read();
-		// Screens share one store on the device; a change on one screen refreshes the others.
-		const listener = () => void read();
-		listeners.add(listener);
-		return () => {
-			active = false;
-			listeners.delete(listener);
-		};
-	}, [userId]);
+		if (userId && !stored) void loadPreferences(userId);
+	}, [userId, stored]);
+
 	const update = useCallback(
-		(chatId: string, change: Partial<ChatPreference>) => {
+		async (chatId: string, change: Partial<ChatPreference>) => {
+			if (!userId) return;
+			if (!usePreferences.getState()[userId]) await loadPreferences(userId);
+			const current = usePreferences.getState()[userId];
 			const preferences = {
-				...current.current,
+				...current,
 				[chatId]: {
 					pinned: false,
 					muted: false,
-					...current.current[chatId],
+					...current?.[chatId],
 					...change,
 				},
 			};
-			current.current = preferences;
-			setStored({ userId, preferences });
-			void storage
-				.set(chatPreferenceKey(userId), JSON.stringify(preferences))
-				.then((saved) => {
-					if (!saved)
-						toast.error(
-							"This setting will reset when you restart; device storage is unavailable.",
-						);
-					for (const listener of listeners) listener();
-				});
+			usePreferences.setState({ [userId]: preferences });
+
+			// Preserve tap order on disk when several settings change in quick succession.
+			const write = (writes.get(userId) ?? Promise.resolve()).then(() =>
+				storage.set(chatPreferenceKey(userId), JSON.stringify(preferences)),
+			);
+			writes.set(userId, write);
+			const saved = await write;
+			if (writes.get(userId) !== write) return;
+			writes.delete(userId);
+			if (!saved)
+				toast.error(
+					"This setting will reset when you restart. Device storage is unavailable.",
+				);
 		},
 		[userId],
 	);
+
 	return {
-		ready: !!userId && stored.userId === userId,
-		preferences: stored.userId === userId ? stored.preferences : {},
+		ready: !!userId && !!stored,
+		preferences: stored ?? emptyPreferences,
 		update,
 	};
 }

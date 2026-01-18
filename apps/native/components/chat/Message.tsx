@@ -16,6 +16,7 @@ import Animated, {
 	withTiming,
 } from "react-native-reanimated";
 import { Text } from "@/components/ui/Text";
+import { useConversationColors } from "@/lib/chat-appearance";
 import { haptics } from "@/lib/haptics";
 import {
 	formatTime,
@@ -23,7 +24,7 @@ import {
 	MESSAGE_LONG_PRESS_MS,
 	mediaLabel,
 } from "@/lib/message-format";
-import { motion, useTheme } from "@/lib/theme";
+import { motion } from "@/lib/theme";
 import MessageMedia from "./MessageMedia";
 import MessageReactions from "./MessageReactions";
 
@@ -60,7 +61,7 @@ export function MessageBubble({
 	participantNames: Readonly<Record<string, string>>;
 	currentUserId: string;
 }) {
-	const { colors } = useTheme();
+	const colors = useConversationColors();
 	const replyHidden = useChatStore(
 		(state) => !!state.hiddenMessageIds[message.replyToId ?? ""],
 	);
@@ -150,7 +151,9 @@ export function MessageBubble({
 				>
 					<Text
 						variant="meta"
-						tone={ownBubble ? "onAccent" : "accent"}
+						style={{
+							color: ownBubble ? colors.bubbleOwnForeground : colors.accentInk,
+						}}
 						numberOfLines={1}
 					>
 						{message.replyTo?.senderId === currentUserId
@@ -161,9 +164,11 @@ export function MessageBubble({
 					</Text>
 					<Text
 						variant="caption"
-						tone={ownBubble ? "onAccent" : "muted"}
 						numberOfLines={2}
-						style={{ opacity: 0.85 }}
+						style={{
+							color: ownBubble ? colors.bubbleOwnForeground : colors.muted,
+							opacity: 0.85,
+						}}
 					>
 						{(!replyHidden && message.replyTo?.content) ||
 							(!replyHidden && message.replyTo
@@ -193,8 +198,10 @@ export function MessageBubble({
 				{!!message.content && (
 					<Text
 						variant="body"
-						tone={ownBubble ? "onAccent" : "default"}
-						style={emojiOnly ? { fontSize: 32, lineHeight: 43 } : undefined}
+						style={[
+							ownBubble && { color: colors.bubbleOwnForeground },
+							emojiOnly && { fontSize: 32, lineHeight: 43 },
+						]}
 					>
 						{message.content}
 					</Text>
@@ -246,7 +253,7 @@ const Message = ({
 	animateIn,
 	onOpenActions,
 }: MessageProps) => {
-	const { colors } = useTheme();
+	const colors = useConversationColors();
 	const own = message.senderId === currentUserId;
 	const unsent = isUnsent(message);
 	const pending = message.id.startsWith("temp-");
