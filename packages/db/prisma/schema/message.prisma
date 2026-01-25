@@ -5,6 +5,8 @@ model Message {
     sender      ChatParticipant @relation(fields: [senderId], references: [id])
     messageStatus MessageStatus   @default(PENDING)
     content     String?
+    callDurationSeconds Int?
+    callStatus  String?
     clientMessageId String?
     editedAt DateTime?
     replyToId String?

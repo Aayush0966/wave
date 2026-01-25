@@ -73,6 +73,7 @@
 		"react-native-screens": "catalog:native",
 		"react-native-svg": "catalog:",
 		"react-native-web": "catalog:native",
+		"react-native-webrtc": "124.0.8",
 		"react-native-worklets": "catalog:native",
 		"zod": "catalog:"
 	},

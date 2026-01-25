@@ -1,0 +1,9 @@
+model VoiceCall {
+    id          String   @id
+    chatId      String   @unique
+    callerId    String
+    createdAt   DateTime @default(now())
+    acceptedAt  DateTime?
+    startedAt   DateTime?
+    updatedAt   DateTime @updatedAt
+}

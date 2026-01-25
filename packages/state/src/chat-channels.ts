@@ -2,12 +2,11 @@ import type Pusher from "pusher-js";
 import type { PresenceChannel } from "pusher-js";
 
 const references = new WeakMap<Pusher, Map<string, number>>();
-export function retainChatChannel(client: Pusher, chatId: string) {
-	const name = `presence-chat-${chatId}`;
+function retainChannel(client: Pusher, name: string) {
 	const counts = references.get(client) ?? new Map<string, number>();
 	references.set(client, counts);
 	counts.set(name, (counts.get(name) ?? 0) + 1);
-	const channel = client.subscribe(name) as PresenceChannel;
+	const channel = client.subscribe(name);
 	let released = false;
 	return {
 		channel,
@@ -22,4 +21,13 @@ export function retainChatChannel(client: Pusher, chatId: string) {
 			}
 		},
 	};
+}
+
+export function retainChatChannel(client: Pusher, chatId: string) {
+	const retained = retainChannel(client, `presence-chat-${chatId}`);
+	return { ...retained, channel: retained.channel as PresenceChannel };
+}
+
+export function retainUserChannel(client: Pusher, userId: string) {
+	return retainChannel(client, `private-user-${userId}`);
 }

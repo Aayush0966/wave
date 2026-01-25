@@ -19,6 +19,7 @@ export default function ChatHeader({
 	onSettings,
 	onOptions,
 	onLocation,
+	onCall,
 }: {
 	chatId: string;
 	senderId: string | null;
@@ -28,6 +29,7 @@ export default function ChatHeader({
 	onSettings?: () => void;
 	onOptions?: () => void;
 	onLocation?: () => void;
+	onCall?: () => void;
 }) {
 	const insets = useSafeAreaInsets();
 	const colors = useConversationColors();
@@ -84,6 +86,13 @@ export default function ChatHeader({
 					) : null}
 				</View>
 			</PressableScale>
+			{onCall && (
+				<IconButton
+					icon="call-outline"
+					label="Start voice call"
+					onPress={onCall}
+				/>
+			)}
 			{onLocation && (
 				<IconButton
 					icon="location-outline"
