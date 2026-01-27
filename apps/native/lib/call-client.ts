@@ -28,7 +28,7 @@ export { voiceCallsSupported };
 
 // STUN-only calls may fail on strict mobile NATs. TURN relay is the follow-up.
 const iceServers = [{ urls: "stun:stun.l.google.com:19302" }];
-const rpc = apiClient.call;
+const rpc = apiClient.voiceCall;
 const state = useCallStore.getState;
 type EndMethod = "decline" | "end";
 type Session = {
