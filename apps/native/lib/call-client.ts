@@ -2,6 +2,7 @@ import { TRPCClientError } from "@trpc/client";
 import {
 	type CallInvite,
 	type CallKey,
+	type CallKind,
 	type CallSignal,
 	type CallStatus,
 	callAcceptedEventSchema,
@@ -16,15 +17,19 @@ import {
 	requestRecordingPermissionsAsync,
 } from "expo-audio";
 import { randomUUID } from "expo-crypto";
+import {
+	getCameraPermissionsAsync,
+	requestCameraPermissionsAsync,
+} from "expo-image-picker";
 import { AppState, Keyboard } from "react-native";
 import { pausePlayingVoice } from "@/components/chat/VoicePlayer";
 import { apiClient } from "./api-client";
 import { type CallPeer, useCallStore } from "./call-store";
 import { pusherClient } from "./pusher-client";
 import { toast } from "./toast";
-import { openVoicePeer, voiceCallsSupported } from "./webrtc-call";
+import { callsSupported, openCallPeer } from "./webrtc-call";
 
-export { voiceCallsSupported };
+export { callsSupported };
 
 // STUN-only calls may fail on strict mobile NATs. TURN relay is the follow-up.
 const iceServers = [{ urls: "stun:stun.l.google.com:19302" }];
@@ -33,16 +38,17 @@ const state = useCallStore.getState;
 type EndMethod = "decline" | "end";
 type Session = {
 	key: CallKey;
+	kind: CallKind;
 	userId: string;
-	peer: CallPeer;
 	abort: AbortController;
 	release: () => void;
 	ready: Promise<boolean>;
 	invitation?: Promise<{ expiresAt: number }>;
-	audio?: ReturnType<typeof openVoicePeer>;
+	connection?: ReturnType<typeof openCallPeer>;
 	timeout?: ReturnType<typeof setTimeout>;
 	heartbeat?: ReturnType<typeof setInterval>;
 	permissionPrompt?: boolean;
+	switchingCamera?: boolean;
 };
 let user: string | null = null;
 let live: Session | null = null;
@@ -109,14 +115,23 @@ function ringUntil(session: Session, expiresAt: number) {
 	);
 }
 
-async function microphone() {
+async function requestCallPermissions(kind: CallKind) {
 	let permission = await getRecordingPermissionsAsync();
 	if (!permission.granted && permission.canAskAgain)
 		permission = await requestRecordingPermissionsAsync();
 	if (!permission.granted)
 		throw new Error(
-			"Allow microphone access in Settings to make or answer voice calls.",
+			"Allow microphone access in Settings to make or answer calls.",
 		);
+	if (kind === "video") {
+		let camera = await getCameraPermissionsAsync();
+		if (!camera.granted && camera.canAskAgain)
+			camera = await requestCameraPermissionsAsync();
+		if (!camera.granted)
+			throw new Error(
+				"Allow camera access in Settings to make or answer video calls.",
+			);
+	}
 }
 
 function sendSignal(session: Session, payload: CallSignal) {
@@ -132,7 +147,8 @@ function connect(session: Session) {
 		20_000,
 	);
 	pausePlayingVoice();
-	const audio = openVoicePeer({
+	const connection = openCallPeer({
+		kind: session.kind,
 		iceServers,
 		abort: session.abort.signal,
 		send: (signal) => sendSignal(session, signal),
@@ -150,9 +166,13 @@ function connect(session: Session) {
 			}, 25_000);
 		},
 		onDisconnected: () => fail(session),
+		onLocalVideo: (localUrl) =>
+			state().setVideo(session.key.callId, { localUrl }),
+		onRemoteVideo: (remoteUrl) =>
+			state().setVideo(session.key.callId, { remoteUrl }),
 	});
-	session.audio = audio;
-	return audio;
+	session.connection = connection;
+	return connection;
 }
 
 function attach(
@@ -160,8 +180,9 @@ function attach(
 	peer: CallPeer,
 	userId: string,
 	direction: "in" | "out",
+	kind: CallKind,
 ) {
-	if (!state().start({ ...key, peer, direction })) return null;
+	if (!state().start({ ...key, peer, direction, kind })) return null;
 	Keyboard.dismiss();
 	const { channel, release } = retainChatChannel(pusherClient, key.chatId);
 	let resolveReady: (ok: boolean) => void = () => {};
@@ -175,8 +196,8 @@ function attach(
 	};
 	const session: Session = {
 		key,
+		kind,
 		userId,
-		peer,
 		ready,
 		abort: new AbortController(),
 		release: () => {
@@ -205,7 +226,7 @@ function attach(
 		)
 			return;
 		void connect(session)
-			.then((audio) => audio.offer())
+			.then((connection) => connection.offer())
 			.catch((error) => fail(session, error));
 	};
 	const ended = (data: unknown) => {
@@ -224,8 +245,8 @@ function attach(
 		if (!event.success || !matches(event.data)) return;
 		const { payload } = event.data;
 		if (payload.type === "connected" || payload.type === "heartbeat") return;
-		void session.audio
-			?.then((audio) => audio.receive(payload))
+		void session.connection
+			?.then((connection) => connection.receive(payload))
 			.catch((error) => fail(session, error));
 	};
 	live = session;
@@ -258,19 +279,20 @@ function presentInvite(event: CallInvite, userId: string) {
 		callId,
 		chatId,
 		fromUserId,
-		payload: { name, image, expiresAt },
+		payload: { name, image, expiresAt, kind },
 	} = event;
 	const session = attach(
 		{ callId, chatId },
 		{ id: fromUserId, name, image },
 		userId,
 		"in",
+		kind,
 	);
 	if (session) ringUntil(session, expiresAt);
 }
 
 export function listenForCalls(userId: string) {
-	if (!voiceCallsSupported) return;
+	if (!callsSupported) return;
 	user = userId;
 	const { channel, release } = retainUserChannel(pusherClient, userId);
 	const onInvite = (data: unknown) => {
@@ -285,38 +307,41 @@ export function listenForCalls(userId: string) {
 		const session = live;
 		if (next === "active") onReconnect();
 		if (session && next === "background" && !session.permissionPrompt)
-			endVoiceCall();
+			endCall();
 	});
 	channel.bind("call-invite", onInvite);
+	channel.bind("video-call-invite", onInvite);
 	pusherClient.connection.bind("connected", onReconnect);
 	onReconnect();
 	return () => {
-		endVoiceCall();
+		endCall();
 		user = null;
 		crossedInvite = null;
 		channel.unbind("call-invite", onInvite);
+		channel.unbind("video-call-invite", onInvite);
 		pusherClient.connection.unbind("connected", onReconnect);
 		app.remove();
 		release();
 	};
 }
 
-export async function startVoiceCall(chatId: string, peer: CallPeer) {
-	if (!voiceCallsSupported || !user || starting || live) return;
+export async function startCall(chatId: string, peer: CallPeer, kind: CallKind) {
+	if (!callsSupported || !user || starting || live) return;
 	const userId = user;
 	let session: Session | null = null;
 	starting = true;
 	try {
-		await microphone();
+		await requestCallPermissions(kind);
 		if (user !== userId || live || AppState.currentState === "background")
 			return;
-		session = attach({ chatId, callId: randomUUID() }, peer, userId, "out");
+		session = attach({ chatId, callId: randomUUID() }, peer, userId, "out", kind);
 		if (!session) return;
 		if (!(await session.ready))
 			throw new Error("Couldn’t reach Wave. Check your connection.");
 		if (session.abort.signal.aborted) return;
 		ringUntil(session, Date.now() + callRingMs);
-		session.invitation = rpc.invite.mutate(session.key);
+		const invite = kind === "video" ? rpc.inviteVideo : rpc.invite;
+		session.invitation = invite.mutate(session.key);
 		const { expiresAt } = await session.invitation;
 		ringUntil(session, expiresAt);
 	} catch (error) {
@@ -333,7 +358,7 @@ export async function startVoiceCall(chatId: string, peer: CallPeer) {
 	}
 }
 
-export async function acceptVoiceCall() {
+export async function acceptCall() {
 	const session = live;
 	if (
 		!session ||
@@ -343,7 +368,7 @@ export async function acceptVoiceCall() {
 		return;
 	session.permissionPrompt = true;
 	try {
-		await microphone();
+		await requestCallPermissions(session.kind);
 		session.permissionPrompt = false;
 		if (live !== session) return;
 		if (AppState.currentState === "background") {
@@ -366,7 +391,7 @@ export async function acceptVoiceCall() {
 	}
 }
 
-export function endVoiceCall(decline = false) {
+export function endCall(decline = false) {
 	if (!live) return;
 	const ringing = state().current?.status === "ringing";
 	clear(
@@ -379,15 +404,47 @@ export function endVoiceCall(decline = false) {
 export async function toggleCallAudio(control: "muted" | "speaker") {
 	const session = live;
 	const call = state().current;
-	if (!session?.audio || call?.status !== "active") return;
+	if (!session?.connection || call?.status !== "active") return;
 	const enabled = !call[control];
 	try {
-		const audio = await session.audio;
+		const connection = await session.connection;
 		if (live !== session) return;
-		if (control === "muted") audio.setMuted(enabled);
-		else await audio.setSpeaker(enabled);
+		if (control === "muted") connection.setMuted(enabled);
+		else await connection.setSpeaker(enabled);
 		state().setAudio(call.callId, { [control]: enabled });
 	} catch {
 		toast.error("Couldn’t change call audio.");
+	}
+}
+
+export async function changeCallCamera(control: "enabled" | "facing") {
+	const session = live;
+	if (!session?.connection) return;
+	try {
+		const connection = await session.connection;
+		const call = state().current;
+		if (
+			live !== session ||
+			session.switchingCamera ||
+			call?.status !== "active" ||
+			!call.video
+		)
+			return;
+		if (control === "enabled") {
+			const cameraEnabled = !call.video.cameraEnabled;
+			connection.setCameraEnabled(cameraEnabled);
+			state().setVideo(call.callId, { cameraEnabled });
+		} else if (call.video.cameraEnabled) {
+			session.switchingCamera = true;
+			try {
+				const facing = call.video.facing === "user" ? "environment" : "user";
+				await connection.setCameraFacing(facing);
+				state().setVideo(call.callId, { facing });
+			} finally {
+				session.switchingCamera = false;
+			}
+		}
+	} catch {
+		if (live === session) toast.error("Couldn’t change the call camera.");
 	}
 }

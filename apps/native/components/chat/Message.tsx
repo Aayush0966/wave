@@ -198,7 +198,9 @@ export function MessageBubble({
 				{message.messageType === "CALL" ? (
 					<View className="flex-row items-center gap-2">
 						<Ionicons
-							name="call-outline"
+							name={
+								message.callKind === "video" ? "videocam-outline" : "call-outline"
+							}
 							size={16}
 							color={ownBubble ? colors.bubbleOwnForeground : colors.foreground}
 						/>

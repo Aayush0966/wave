@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server";
 import { type MessageFull, prisma } from "@wave/db";
 import {
 	type CallKey,
+	type CallKind,
 	type CallStatus,
 	callKeySchema,
 	callLeaseMs,
@@ -112,7 +113,8 @@ function finish(
 					messageStatus: "SENT",
 					callStatus: status,
 					callDurationSeconds: duration,
-					content: callMessageLabel(status, duration ?? 0),
+					callKind: call.kind,
+					content: callMessageLabel(status, duration ?? 0, call.kind),
 				},
 				include: {
 					seenBy: true,
@@ -173,8 +175,8 @@ function endProcedure(decline: boolean) {
 		});
 }
 
-export const call = router({
-	invite: protectedProcedure
+function inviteProcedure(kind: CallKind) {
+	return protectedProcedure
 		.input(callKeySchema)
 		.mutation(async ({ ctx, input }) => {
 			const userId = ctx.session.user.id;
@@ -214,7 +216,12 @@ export const call = router({
 							message: "This call has already ended.",
 						});
 					const created = await tx.voiceCall.create({
-						data: { id: input.callId, chatId: input.chatId, callerId: userId },
+						data: {
+							id: input.callId,
+							chatId: input.chatId,
+							callerId: userId,
+							kind,
+						},
 					});
 					return {
 						expiresAt: created.createdAt.getTime() + callRingMs,
@@ -227,19 +234,30 @@ export const call = router({
 				},
 			);
 			await Promise.all([
-				broadcast(userChannel(peerId), "call-invite", {
-					...input,
-					fromUserId: userId,
-					payload: {
-						name: caller.name,
-						image: caller.image ?? null,
-						expiresAt,
+				broadcast(
+					userChannel(peerId),
+					// Older native clients only listen for voice invites.
+					kind === "video" ? "video-call-invite" : "call-invite",
+					{
+						...input,
+						fromUserId: userId,
+						payload: {
+							name: caller.name,
+							image: caller.image ?? null,
+							expiresAt,
+							kind,
+						},
 					},
-				}),
+				),
 				stale && publishFinished(ctx, stale, userId),
 			]);
 			return { expiresAt };
-		}),
+		});
+}
+
+export const call = router({
+	invite: inviteProcedure("voice"),
+	inviteVideo: inviteProcedure("video"),
 	accept: protectedProcedure
 		.input(callKeySchema)
 		.mutation(async ({ ctx, input }) => {
