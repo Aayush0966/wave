@@ -1,8 +1,7 @@
 name: Release
 
-# On every push to main: run checks, publish an OTA update to the
-# production channel, build the production APK on EAS, and attach it to
-# a rolling GitHub Release tagged `latest` alongside its update manifest.
+# On every push to main, run checks and publish a production OTA update.
+# Native changes also build a production APK for the rolling `latest` release.
 on:
   push:
     branches: [main]
@@ -11,6 +10,58 @@ permissions:
   contents: write
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      needs_build: ${{ steps.native.outputs.needs_build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check for native changes in the push
+        id: native
+        env:
+          BEFORE: ${{ github.event.before }}
+        shell: bash
+        run: |
+          native_paths=(
+            apps/native/app.json
+            'apps/native/app.config.*'
+            apps/native/package.json
+            apps/native/android/
+            apps/native/ios/
+            apps/native/modules/
+            apps/native/plugins/
+            apps/native/eas.json
+            eas.json
+            apps/native/google-services.json
+            apps/native/GoogleService-Info.plist
+            apps/native/assets/images/icon.png
+            'apps/native/assets/images/android-icon-*.png'
+            packages/ui/src/assets/icons/dark-logo.png
+            packages/ui/src/assets/icons/light-logo.png
+            .npmrc
+            pnpm-workspace.yaml
+            'patches/react-native-*.patch'
+          )
+
+          # Compare the whole push. A newly created branch has no previous tree.
+          base=$BEFORE
+          if [[ $base =~ ^0+$ ]]; then
+            base=$(git hash-object -w -t tree /dev/null)
+          elif ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            # A force push can leave the previous tip outside checkout's history.
+            git fetch --no-tags origin "$base"
+          fi
+
+          changed=$(git diff --name-only --no-renames "$base" "$GITHUB_SHA" -- "${native_paths[@]}")
+          needs_build=false
+          if [[ -n $changed ]]; then
+            printf '%s\n' "$changed"
+            needs_build=true
+          fi
+          printf 'needs_build=%s\n' "$needs_build" >> "$GITHUB_OUTPUT"
+
   test:
     runs-on: ubuntu-latest
     steps:
@@ -60,7 +111,8 @@ jobs:
         run: eas update --branch production --non-interactive --message "$COMMIT_MSG"
 
   build:
-    needs: test
+    needs: [test, changes]
+    if: needs.changes.outputs.needs_build == 'true'
     runs-on: ubuntu-latest
     concurrency:
       group: wave-production-apk
