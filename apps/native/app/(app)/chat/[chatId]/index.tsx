@@ -43,6 +43,8 @@ function KeyboardSpacer() {
 	const progress = useSharedValue(0);
 	const followKeyboard = (event: NativeEvent) => {
 		"worklet";
+		if (!Number.isFinite(event.height) || !Number.isFinite(event.progress))
+			return;
 		height.value = event.height;
 		progress.value = Math.max(0, Math.min(1, event.progress));
 	};
@@ -83,6 +85,13 @@ export default function ChatScreen() {
 	} | null>(null);
 	const [revealedMessageId, setRevealedMessageId] = useState<string | null>(
 		null,
+	);
+	const openMessageActions = useCallback(
+		(message: MessageFull, rect: BubbleRect) => {
+			setRevealedMessageId(null);
+			setActionTarget({ message, rect });
+		},
+		[],
 	);
 	const chat = trpc.chat.getChatById.useQuery(
 		{ chatId },
@@ -234,10 +243,7 @@ export default function ChatScreen() {
 									? actionTarget.message.id
 									: undefined
 							}
-							onOpenActions={(message, rect) => {
-								setRevealedMessageId(null);
-								setActionTarget({ message, rect });
-							}}
+							onOpenActions={openMessageActions}
 						/>
 					) : failed ? (
 						<EmptyState
@@ -273,7 +279,12 @@ export default function ChatScreen() {
 						chatId={chatId}
 						senderId={sender.id}
 						initialBlocked={chat.data.isBlocked}
-						quickEmoji={preference?.quickEmoji ?? "👍"}
+						quickEmoji={
+							preference?.hideQuickEmoji
+								? null
+								: (preference?.quickEmoji ?? "👍")
+						}
+						sendOnEnter={preference?.sendOnEnter}
 					/>
 				)}
 				<KeyboardSpacer />

@@ -19,6 +19,20 @@ test("conversation appearance round-trips alongside existing preferences", () =>
 	);
 });
 
+test("new theme and composer settings survive a device reload", () => {
+	const raw = JSON.stringify({
+		chat: {
+			pinned: false,
+			muted: false,
+			theme: "neon",
+			wallpaper: "aurora",
+			hideQuickEmoji: true,
+			sendOnEnter: true,
+		},
+	});
+	assert.deepEqual(parseChatPreferences(raw), JSON.parse(raw));
+});
+
 test("unknown appearance choices fall back without losing pin or mute settings", () => {
 	const raw = JSON.stringify({
 		chat: {

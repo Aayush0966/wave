@@ -18,6 +18,7 @@ import {
 	type TextInputInstance,
 	View,
 } from "react-native";
+import { KeyboardController } from "react-native-keyboard-controller";
 import Animated, {
 	Easing,
 	FadeInDown,
@@ -35,6 +36,7 @@ import { useNativeVoiceRecorder } from "@/hooks/useNativeVoiceRecorder";
 import { useCallStore } from "@/lib/call-store";
 import { useConversationColors } from "@/lib/chat-appearance";
 import { capturePhoto, type PickedMedia, pickMedia } from "@/lib/chat-media";
+import { createComposerSendGate } from "@/lib/composer-send-gate";
 import { haptics } from "@/lib/haptics";
 import { mediaLabel } from "@/lib/message-format";
 import {
@@ -53,7 +55,8 @@ type MessageComposerProps = {
 	chatId: string;
 	senderId: string;
 	initialBlocked?: boolean;
-	quickEmoji: QuickEmoji;
+	sendOnEnter?: boolean;
+	quickEmoji: QuickEmoji | null;
 };
 
 function VoiceDraft({ file }: { file: PickedMedia }) {
@@ -85,7 +88,7 @@ function ComposerAction({
 }: {
 	showSend: boolean;
 	disabled: boolean;
-	quickEmoji: QuickEmoji;
+	quickEmoji: QuickEmoji | null;
 	onPress: () => void;
 }) {
 	const colors = useConversationColors();
@@ -114,7 +117,7 @@ function ComposerAction({
 		<PressableScale
 			accessibilityRole="button"
 			accessibilityLabel={
-				showSend
+				showSend || !quickEmoji
 					? "Send message"
 					: `Send ${quickEmojiChoices[quickEmoji].toLowerCase()} emoji`
 			}
@@ -162,6 +165,7 @@ const MessageComposer = ({
 	senderId,
 	initialBlocked = false,
 	quickEmoji,
+	sendOnEnter = false,
 }: MessageComposerProps) => {
 	const colors = useConversationColors();
 	const blocked = useChatStore(
@@ -181,7 +185,8 @@ const MessageComposer = ({
 	const lastTyping = useRef(0);
 	const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-	const submitted = useRef(false);
+	const [sendGate] = useState(createComposerSendGate);
+	const emojiRequest = useRef(0);
 	const normalDraft = useRef("");
 	const inputRef = useRef<TextInputInstance>(null);
 	const inputFocus = useSharedValue(0);
@@ -212,7 +217,7 @@ const MessageComposer = ({
 	const [picking, setPicking] = useState(false);
 	const pickerRequest = useRef<symbol | null>(null);
 	const selectFile = (media: PickedMedia) => {
-		submitted.current = false;
+		sendGate.resetDraft();
 		setFile(media);
 	};
 	const recordVoice = useNativeVoiceRecorder();
@@ -231,6 +236,7 @@ const MessageComposer = ({
 		if (blocked || edit || !focused) setPicking(false);
 		return () => {
 			pickerRequest.current = null;
+			emojiRequest.current++;
 		};
 	}, [blocked, edit, focused]);
 	const recording = voice.state !== "idle";
@@ -244,6 +250,7 @@ const MessageComposer = ({
 			return;
 		const request = Symbol();
 		pickerRequest.current = request;
+		emojiRequest.current++;
 		if (Platform.OS !== "web") setPicking(true);
 		inputRef.current?.blur();
 		if (source !== "gif") setEmojiOpen(false);
@@ -276,8 +283,9 @@ const MessageComposer = ({
 		}
 	};
 	const changeContent = (value: string) => {
+		if (value === content) return;
 		setContent(value);
-		submitted.current = false;
+		sendGate.resetDraft();
 		if (!value.trim()) {
 			stopTyping();
 			return;
@@ -308,11 +316,10 @@ const MessageComposer = ({
 			selection.current = null;
 		}
 		previousEdit.current = edit?.id ?? null;
-		submitted.current = false;
-	}, [edit]);
+		sendGate.resetDraft();
+	}, [edit, sendGate]);
 	useEffect(() => {
 		if (replyId !== previousReply.current) {
-			submitted.current = false;
 			previousReply.current = replyId;
 			if (replyId) inputRef.current?.focus();
 		}
@@ -320,25 +327,26 @@ const MessageComposer = ({
 
 	const hasDraft = !!content.trim() || !!file;
 	const showSend = !!edit || hasDraft;
-	const handleSubmit = () => {
+	const handleSubmit = (action: "draft" | "emoji") => {
 		if (
 			blocked ||
 			recording ||
 			picking ||
-			(showSend && (submitted.current || !hasDraft))
+			(action === "draft" ? !hasDraft : showSend || !quickEmoji) ||
+			!sendGate.claim(action)
 		)
 			return;
-		submitted.current = showSend;
 		const item = {
 			id: Crypto.randomUUID(),
 			chatId,
 			senderId,
-			text: showSend ? content.trim() : quickEmoji,
+			text: action === "draft" ? content.trim() : (quickEmoji ?? ""),
 			file,
 			reply: reply ?? null,
 			editId: edit?.id,
 		};
 		stopTyping();
+		emojiRequest.current++;
 		setEmojiOpen(false);
 		setFile(null);
 		setContent("");
@@ -444,7 +452,7 @@ const MessageComposer = ({
 							tone="muted"
 							label="Remove attachment"
 							onPress={() => {
-								submitted.current = false;
+								sendGate.resetDraft();
 								setFile(null);
 							}}
 						/>
@@ -572,6 +580,7 @@ const MessageComposer = ({
 							tone="muted"
 							disabled={blocked || !!edit || !!file || picking}
 							onPress={() => {
+								emojiRequest.current++;
 								setEmojiOpen(false);
 								inputRef.current?.blur();
 								pausePlayingVoice();
@@ -601,6 +610,7 @@ const MessageComposer = ({
 					>
 						<TextInput
 							ref={inputRef}
+							nativeID={`message-input:${chatId}`}
 							accessibilityLabel="Message"
 							value={content}
 							onChangeText={changeContent}
@@ -608,6 +618,7 @@ const MessageComposer = ({
 								selection.current = event.nativeEvent.selection;
 							}}
 							onFocus={() => {
+								emojiRequest.current++;
 								inputFocus.value = withTiming(1, motion.quick);
 								setEmojiOpen(false);
 							}}
@@ -616,7 +627,11 @@ const MessageComposer = ({
 								stopTyping();
 							}}
 							editable={!blocked}
-							submitBehavior="newline"
+							submitBehavior={sendOnEnter ? "submit" : "newline"}
+							returnKeyType={sendOnEnter ? "send" : "default"}
+							onSubmitEditing={
+								sendOnEnter ? () => handleSubmit("draft") : undefined
+							}
 							multiline
 							maxLength={MAX_MESSAGE_LENGTH}
 							placeholder={
@@ -647,16 +662,29 @@ const MessageComposer = ({
 							tone={emojiOpen ? "accent" : "muted"}
 							disabled={blocked}
 							onPress={() => {
-								if (!emojiOpen) inputRef.current?.blur();
-								setEmojiOpen(!emojiOpen);
+								const request = ++emojiRequest.current;
+								if (emojiOpen) {
+									setEmojiOpen(false);
+									return;
+								}
+								if (Platform.OS !== "web" && KeyboardController.isVisible()) {
+									void KeyboardController.dismiss().then(() => {
+										if (request === emojiRequest.current) setEmojiOpen(true);
+									});
+								} else {
+									inputRef.current?.blur();
+									setEmojiOpen(true);
+								}
 							}}
 						/>
 					</Animated.View>
 					<ComposerAction
-						showSend={showSend}
-						disabled={blocked || picking || (!!edit && !hasDraft)}
+						showSend={showSend || !quickEmoji}
+						disabled={
+							blocked || picking || ((!!edit || !quickEmoji) && !hasDraft)
+						}
 						quickEmoji={quickEmoji}
-						onPress={handleSubmit}
+						onPress={() => handleSubmit(showSend ? "draft" : "emoji")}
 					/>
 				</View>
 			)}
