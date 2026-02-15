@@ -1,0 +1,14 @@
+# 07 — Settings tab: sections load, appearance toggles and restores.
+# Taps Dark, then back to System, so the theme is left as it was.
+# Prerequisite: signed in.
+appId: host.exp.exponent
+---
+- runFlow:
+    file: _open-app.yaml
+- tapOn: "Settings"
+- assertVisible: "Appearance"
+- assertVisible: "Blocked people"
+- assertVisible: "Account"
+- tapOn: "Dark"
+- tapOn: "System"
+- assertVisible: "Appearance"

@@ -1,0 +1,26 @@
+# Shared opener: get Wave on screen in Expo Go, whatever state it is in.
+# Run by flows 02-08 via runFlow. Handles three states:
+#  - Wave already open: openLink brings it forward, waits pass through.
+#  - Expo Go sitting on its home screen: openLink does not navigate
+#    (verified 2026-12-02), so tap the Wave card under Development servers.
+#  - A modal left open by a previous run: close it with the X.
+# Needs env var: MAESTRO_EXPO_URL (exp://<laptop-lan-ip>:8081)
+# NOTE: Maestro requires an appId in every flow file, helpers included.
+# NOTE: `when` only gates runFlow/repeat, not tapOn — single optional
+# taps use `optional: true` instead.
+appId: host.exp.exponent
+---
+- launchApp
+- openLink: ${MAESTRO_EXPO_URL}
+- tapOn:
+    text: "Wave"
+    optional: true
+- tapOn:
+    text: "Close"
+    optional: true
+- tapOn:
+    text: "Close"
+    optional: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 90000

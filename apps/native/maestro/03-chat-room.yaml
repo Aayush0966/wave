@@ -1,0 +1,47 @@
+# 03 — Chat room: open a conversation via People, send a message,
+# open the emoji/GIF picker, and search inside the chat.
+# Prerequisite: signed in, and a second account exists.
+# Needs env var: MAESTRO_PEER_USERNAME (display name / username of the other account)
+appId: host.exp.exponent
+---
+- runFlow:
+    file: _open-app.yaml
+- tapOn: "People"
+- assertVisible: "Search people"
+- tapOn: "Search people"
+- inputText: ${MAESTRO_PEER_USERNAME}
+- extendedWaitUntil:
+    visible: ${MAESTRO_PEER_USERNAME}
+    timeout: 30000
+- tapOn: ${MAESTRO_PEER_USERNAME}
+# The chat room opens automatically from People search.
+- extendedWaitUntil:
+    visible: "Message"
+    timeout: 30000
+- tapOn: "Message"
+- inputText: "Maestro test hello"
+- tapOn: "Send message"
+# Type again immediately. A blur or a disabled composer loses this input.
+- inputText: "Maestro follow up"
+- tapOn: "Send message"
+- assertVisible: "Maestro follow up"
+- assertVisible: "Maestro test hello"
+# Emoji + GIF picker opens and closes.
+- tapOn: "Open emoji and GIF picker"
+- tapOn: "Close emoji and GIF picker"
+# In-chat search, from the chat settings sheet.
+- tapOn: "Chat settings for ${MAESTRO_PEER_USERNAME}"
+- tapOn: "Search messages"
+- assertVisible: "Search this conversation"
+- tapOn: "Search this conversation"
+- inputText: "hello"
+- extendedWaitUntil:
+    visible: "Maestro test hello"
+    timeout: 30000
+- tapOn: "Maestro test hello"
+- assertNotVisible: "Search this conversation"
+- assertVisible: "Message"
+- assertVisible: "Maestro test hello"
+# A single Back now leaves the original chat. Search must not add another chat route.
+- back
+- assertVisible: "Chats"
