@@ -15,25 +15,31 @@ import {
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import * as SystemUI from "expo-system-ui";
-import { useEffect, useState } from "react";
-import { Platform } from "react-native";
+import * as Updates from "expo-updates";
+import { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Platform, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import CallOverlay from "@/components/chat/CallOverlay";
 import NativeUpdatePrompt from "@/components/settings/NativeUpdatePrompt";
+import { Button } from "@/components/ui/Button";
+import { Text } from "@/components/ui/Text";
 import { Toaster } from "@/components/ui/Toaster";
 import { useChatCache } from "@/hooks/useChatCache";
 import { setAndroidNavigationBar } from "@/lib/android-navigation-bar";
 import { restorePreferences } from "@/lib/appearance";
 import { authClient } from "@/lib/auth-client";
 import { callsSupported, listenForCalls } from "@/lib/call-client";
+import { initLogger, logError, logInfo } from "@/lib/logger";
 import { palette, useTheme } from "@/lib/theme";
 import { TRPCProvider } from "@/lib/trpc-client";
-import { initLogger, logError, logInfo } from "@/lib/logger";
 
 void SplashScreen.preventAutoHideAsync();
 
 void initLogger();
+
+/** How long to wait for startup before showing the "taking too long" state. */
+const STARTUP_TIMEOUT_MS = 10_000;
 
 const navigationTheme = (dark: boolean): Theme => {
 	const base = dark ? DarkTheme : DefaultTheme;
@@ -61,6 +67,17 @@ export default function RootLayout() {
 		Sora_700Bold,
 	});
 	const [preferencesReady, setPreferencesReady] = useState(false);
+	const [timedOut, setTimedOut] = useState(false);
+	const reloading = useRef(false);
+	const [checkSavedSession] = useState(() => {
+		// Native requests use SecureStore cookies. A fresh install can show sign-in right away.
+		if (Platform.OS === "web") return true;
+		try {
+			return !!authClient.getCookie();
+		} catch {
+			return true;
+		}
+	});
 	const { data: session, isPending } = authClient.useSession();
 	const userId = session?.user.id;
 	const chatCacheReady = useChatCache(session?.user.id ?? "");
@@ -68,7 +85,7 @@ export default function RootLayout() {
 	const ready =
 		(fontsLoaded || !!fontError) &&
 		preferencesReady &&
-		!isPending &&
+		(!checkSavedSession || !isPending) &&
 		chatCacheReady;
 
 	useEffect(() => {
@@ -83,6 +100,19 @@ export default function RootLayout() {
 		if (fontError)
 			logError("app", "App font failed to load", String(fontError));
 	}, [fontError]);
+	// Never hang on a black screen: if startup takes too long, show a retry state.
+	useEffect(() => {
+		if (ready || timedOut) return;
+		const timer = setTimeout(() => {
+			logError(
+				"app",
+				"Startup timed out",
+				`App did not become ready within ${STARTUP_TIMEOUT_MS / 1000}s`,
+			);
+			setTimedOut(true);
+		}, STARTUP_TIMEOUT_MS);
+		return () => clearTimeout(timer);
+	}, [ready, timedOut]);
 	useEffect(() => {
 		if (ready) {
 			logInfo("app", "App ready — splash hidden");
@@ -96,34 +126,69 @@ export default function RootLayout() {
 		logInfo("auth", userId ? "Session active" : "No signed-in session");
 	}, [userId]);
 
-	if (!ready) return null;
+	const retryStartup = async () => {
+		if (reloading.current) return;
+		reloading.current = true;
+		logInfo("app", "Retrying startup — reloading app");
+		try {
+			await Updates.reloadAsync();
+		} catch (cause) {
+			reloading.current = false;
+			logError(
+				"app",
+				"Startup retry failed",
+				cause instanceof Error ? cause.message : String(cause),
+			);
+			// Reload unavailable — keep waiting and restart the timeout.
+			setTimedOut(false);
+		}
+	};
+
 	return (
 		<GestureHandlerRootView
 			style={{ flex: 1, backgroundColor: colors.background }}
+			onLayout={SplashScreen.hide}
 		>
-			<KeyboardProvider>
-				<TRPCProvider>
-					<ThemeProvider value={navigationTheme(dark)}>
-						<StatusBar style={dark ? "light" : "dark"} />
-						<Stack
-							screenOptions={{
-								headerShown: false,
-								contentStyle: { backgroundColor: colors.background },
-							}}
-						>
-							<Stack.Protected guard={!!session}>
-								<Stack.Screen name="(app)" />
-							</Stack.Protected>
-							<Stack.Protected guard={!session}>
-								<Stack.Screen name="(auth)" options={{ animation: "fade" }} />
-							</Stack.Protected>
-						</Stack>
-						<Toaster />
-						{Platform.OS === "android" && <NativeUpdatePrompt />}
-						{callsSupported && <CallOverlay />}
-					</ThemeProvider>
-				</TRPCProvider>
-			</KeyboardProvider>
+			<StatusBar style={dark ? "light" : "dark"} />
+			{ready ? (
+				<KeyboardProvider>
+					<TRPCProvider>
+						<ThemeProvider value={navigationTheme(dark)}>
+							<Stack
+								screenOptions={{
+									headerShown: false,
+									contentStyle: { backgroundColor: colors.background },
+								}}
+							>
+								<Stack.Protected guard={!!session}>
+									<Stack.Screen name="(app)" />
+								</Stack.Protected>
+								<Stack.Protected guard={!session}>
+									<Stack.Screen name="(auth)" options={{ animation: "fade" }} />
+								</Stack.Protected>
+							</Stack>
+							<Toaster />
+							{Platform.OS === "android" && <NativeUpdatePrompt />}
+							{callsSupported && <CallOverlay />}
+						</ThemeProvider>
+					</TRPCProvider>
+				</KeyboardProvider>
+			) : timedOut ? (
+				<View className="flex-1 items-center justify-center gap-3 px-8">
+					<Text variant="title">Wave is taking too long to start</Text>
+					<Text variant="body" tone="muted" className="text-center">
+						Check your connection and try again.
+					</Text>
+					<Button label="Retry" onPress={() => void retryStartup()} />
+				</View>
+			) : (
+				<View className="flex-1 items-center justify-center">
+					<ActivityIndicator
+						accessibilityLabel="Opening Wave"
+						color={colors.accent}
+					/>
+				</View>
+			)}
 		</GestureHandlerRootView>
 	);
 }
