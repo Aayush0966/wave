@@ -224,7 +224,7 @@ export async function initLogger() {
 		logInfo(
 			"app",
 			"Wave started",
-			`version ${Constants.expoConfig?.version ?? "?"} (build ${Application.nativeBuildVersion ?? "?"}), runtime ${String(Updates.runtimeVersion ?? "?")}, channel ${Updates.channel ?? "?"}, updates ${Updates.isEnabled ? "enabled" : "disabled"}, embedded launch ${Updates.isEmbeddedLaunch ? "yes" : "no"}`,
+			`version ${Constants.expoConfig?.version ?? "?"} (build ${Application.nativeBuildVersion ?? "?"}), runtime ${String(Updates.runtimeVersion ?? "?")}, channel ${Updates.channel ?? "?"}, updates ${Updates.isEnabled ? "enabled" : "disabled"}, embedded launch ${Updates.isEmbeddedLaunch ? "yes" : "no"}, update ${Updates.updateId ? Updates.updateId.slice(0, 8) : "none"}`,
 		);
 	} catch {
 		logInfo("app", "Wave started");
