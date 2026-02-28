@@ -17,6 +17,7 @@ import {
 	userChannel,
 } from "../chat-events";
 import type { Context } from "../context";
+import { sendCallPush } from "../message-notifications";
 import { protectedProcedure, router } from "../trpc";
 
 type Call = NonNullable<
@@ -249,6 +250,7 @@ function inviteProcedure(kind: CallKind) {
 						},
 					},
 				),
+				sendCallPush(peerId, input.chatId, caller.name, kind).catch(() => {}),
 				stale && publishFinished(ctx, stale, userId),
 			]);
 			return { expiresAt };

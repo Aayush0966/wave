@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { distanceMiles, mapHeight, mapViewport } from "../lib/location-map.ts";
+import {
+	distanceMiles,
+	formatDistance,
+	formatRelativeTime,
+	mapHeight,
+	mapViewport,
+} from "../lib/location-map.ts";
 
 const point = (latitude, longitude) => ({ latitude, longitude });
 
@@ -33,5 +39,40 @@ test("map fits widely separated locations and supports a single pin", () => {
 	assert.ok(viewport.tilePixels < 256);
 	assert.ok(viewport.pins.every(({ y }) => y > 0 && y < mapHeight - 20));
 	const single = mapViewport([point(0, 0)], 320);
-	assert.deepEqual(single.pins, [{ x: 160, y: 102 }]);
+	assert.deepEqual(single.pins, [
+		{ x: 160, y: Math.round((mapHeight - 20) / 2) },
+	]);
+});
+
+test("map supports interactive zoom and pan overrides", () => {
+	const base = mapViewport([point(27.7172, 85.324)], 320);
+	const zoomed = mapViewport([point(27.7172, 85.324)], 320, {
+		zoomDelta: 1,
+		panX: 40,
+		panY: -20,
+	});
+	assert.equal(base.zoom, 16);
+	assert.equal(zoomed.zoom, 17);
+	assert.equal(zoomed.pins[0].x, base.pins[0].x + 40);
+	assert.equal(zoomed.pins[0].y, base.pins[0].y - 20);
+});
+
+test("distance and relative time formatting are readable", () => {
+	assert.deepEqual(formatDistance(0.1), {
+		primary: "161 m apart",
+		secondary: "0.1 mi",
+	});
+	assert.deepEqual(formatDistance(1), {
+		primary: "1.6 km apart",
+		secondary: "1 mi",
+	});
+	const now = Date.UTC(2026, 0, 1, 12, 0, 0);
+	assert.equal(
+		formatRelativeTime(new Date(now - 5_000).toISOString(), now),
+		"Just now",
+	);
+	assert.equal(
+		formatRelativeTime(new Date(now - 180_000).toISOString(), now),
+		"3m ago",
+	);
 });

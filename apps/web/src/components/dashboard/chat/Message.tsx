@@ -35,10 +35,12 @@ const Message = ({ message, currentUserId }: MessageProps) => {
 	const touch = useRef<{ x: number; y: number; id: number } | null>(null);
 	const createdAt = new Date(message.createdAt);
 	const isOwnMessage = message.senderId === currentUserId;
-	type ExtendedStatus = MessageStatus | "SEEN";
+	const seen = message.seenBy.some(
+		(receipt) => receipt.chatParticipantId !== message.senderId,
+	);
 
 	const STATUS_CONFIG: Record<
-		ExtendedStatus,
+		MessageStatus,
 		{
 			label: string;
 			icon: typeof Check;
@@ -52,13 +54,9 @@ const Message = ({ message, currentUserId }: MessageProps) => {
 			icon: CheckCheck,
 			className: "text-emerald-100",
 		},
-		SEEN: { label: "Seen", icon: CheckCheck, className: "text-blue-300" },
 	};
 
-	const currentStatusKey: ExtendedStatus =
-		(message.seenBy?.length ?? 0) > 0 ? "SEEN" : message.messageStatus;
-
-	const status = STATUS_CONFIG[currentStatusKey];
+	const status = STATUS_CONFIG[message.messageStatus];
 	const StatusIcon = status.icon;
 	return (
 		<div
@@ -205,7 +203,7 @@ const Message = ({ message, currentUserId }: MessageProps) => {
 								minute: "2-digit",
 							})}
 						</time>
-						{isOwnMessage && (
+						{isOwnMessage && !seen && (
 							<span title={status.label}>
 								<StatusIcon
 									className={unframed ? "text-current" : status.className}

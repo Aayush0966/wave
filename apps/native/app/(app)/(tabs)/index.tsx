@@ -27,6 +27,7 @@ import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { authClient } from "@/lib/auth-client";
 import { prefetchChat } from "@/lib/chat-prefetch";
 import { haptics } from "@/lib/haptics";
+import { openChat, pushOnce } from "@/lib/navigation";
 import { useTheme } from "@/lib/theme";
 import { trpc } from "@/lib/trpc-client";
 import { getVisibleChats } from "@/lib/visible-chats";
@@ -84,7 +85,9 @@ export default function ChatsScreen() {
 						label="New message"
 						filled
 						tone="accent"
-						onPress={() => router.push("/new-message")}
+						onPress={() =>
+							pushOnce("new-message", () => router.push("/new-message"))
+						}
 					/>
 				}
 			/>
@@ -180,12 +183,7 @@ export default function ChatsScreen() {
 								setMenuOpen(true);
 							}}
 							onPressIn={() => void prefetchChat(utils, chat.id)}
-							onPress={() =>
-								router.push({
-									pathname: "/chat/[chatId]",
-									params: { chatId: chat.id },
-								})
-							}
+							onPress={() => openChat(chat.id)}
 							onLongPress={() => {
 								haptics.lift();
 								setMenuChat(chat);
@@ -232,7 +230,9 @@ export default function ChatsScreen() {
 								<Button
 									label="New message"
 									compact
-									onPress={() => router.push("/new-message")}
+									onPress={() =>
+										pushOnce("new-message", () => router.push("/new-message"))
+									}
 								/>
 							) : null}
 						</EmptyState>

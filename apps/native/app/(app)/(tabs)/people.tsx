@@ -5,6 +5,7 @@ import PageContent from "@/components/dashboard/PageContent";
 import PeopleList from "@/components/dashboard/PeopleList";
 import { IconButton } from "@/components/ui/IconButton";
 import { ChatRowSkeleton } from "@/components/ui/Skeleton";
+import { pushOnce } from "@/lib/navigation";
 import { trpc } from "@/lib/trpc-client";
 
 export default function PeopleScreen() {
@@ -21,7 +22,9 @@ export default function PeopleScreen() {
 					label="New message"
 					filled
 					tone="accent"
-					onPress={() => router.push("/new-message")}
+					onPress={() =>
+						pushOnce("new-message", () => router.push("/new-message"))
+					}
 				/>
 			}
 		>

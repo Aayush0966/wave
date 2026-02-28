@@ -103,6 +103,12 @@ export function useSharedChatRoom(options: SharedChatRoomOptions) {
 					})),
 				),
 			);
+		const onDelivered = (data: { chatId: string; messageIds: string[] }) =>
+			apply(() =>
+				useChatStore
+					.getState()
+					.markMessagesDelivered(data.chatId, data.messageIds),
+			);
 		const onReact = (update: MessageReactionUpdate) =>
 			apply(() => useChatStore.getState().applyMessageReaction(update));
 		const onUnsent = (message: MessageFull) =>
@@ -131,6 +137,7 @@ export function useSharedChatRoom(options: SharedChatRoomOptions) {
 		channel.bind("pusher:member_removed", presence);
 		channel.bind("new-message", onNew);
 		channel.bind("messages-seen", onSeen);
+		channel.bind("messages-delivered", onDelivered);
 		channel.bind("message-reaction", onReact);
 		channel.bind("message-unsent", onUnsent);
 		channel.bind("message-edited", onEdited);
@@ -155,6 +162,7 @@ export function useSharedChatRoom(options: SharedChatRoomOptions) {
 			channel.unbind("pusher:member_removed", presence);
 			channel.unbind("new-message", onNew);
 			channel.unbind("messages-seen", onSeen);
+			channel.unbind("messages-delivered", onDelivered);
 			channel.unbind("message-reaction", onReact);
 			channel.unbind("message-unsent", onUnsent);
 			channel.unbind("message-edited", onEdited);

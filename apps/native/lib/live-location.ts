@@ -12,6 +12,13 @@ const keyOptions = {
 	keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
 };
 
+export type LocationSample = {
+	latitude: number;
+	longitude: number;
+	sampledAt: string;
+	accuracy?: number | null;
+};
+
 async function loadCredential(): Promise<{
 	userId: string;
 	uploadKey: string;
@@ -19,7 +26,8 @@ async function loadCredential(): Promise<{
 	const value = await SecureStore.getItemAsync(storageKey);
 	return value ? JSON.parse(value) : null;
 }
-const accuracy = Location.Accuracy.Balanced;
+
+const accuracy = Location.Accuracy.High;
 let operations = Promise.resolve();
 
 // A reconnect, OS callback, and a tap on Stop can arrive together.
@@ -40,6 +48,88 @@ function sample(location: Location.LocationObject) {
 	};
 }
 
+export function pickBestLocation(
+	locations: Location.LocationObject[] | undefined,
+): Location.LocationObject | undefined {
+	if (!locations?.length) return undefined;
+	const valid = locations
+		.filter(
+			(item) =>
+				Number.isFinite(item.coords.latitude) &&
+				Number.isFinite(item.coords.longitude),
+		)
+		.sort((a, b) => b.timestamp - a.timestamp);
+	if (!valid.length) return undefined;
+	const precise = valid.find(
+		(item) => item.coords.accuracy != null && item.coords.accuracy <= 100,
+	);
+	if (precise) return precise;
+	const usable = valid.find(
+		(item) => item.coords.accuracy != null && item.coords.accuracy <= 500,
+	);
+	return usable ?? valid[0];
+}
+
+export function hasPreciseLocationPermission(
+	permission: Location.LocationPermissionResponse,
+) {
+	return permission.granted && permission.android?.accuracy !== "coarse";
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string) {
+	return new Promise<T>((resolve, reject) => {
+		const timer = setTimeout(() => reject(new Error(label)), ms);
+		promise.then(
+			(value) => {
+				clearTimeout(timer);
+				resolve(value);
+			},
+			(error) => {
+				clearTimeout(timer);
+				reject(error);
+			},
+		);
+	});
+}
+
+/** Fetches a fresh GPS-grade fix, falling back to Balanced or a recent high-accuracy cache only if needed. */
+export async function getAccurateCurrentPosition(): Promise<LocationSample> {
+	let fix: Location.LocationObject | null = null;
+	try {
+		fix = await withTimeout(
+			Location.getCurrentPositionAsync({
+				accuracy: Location.Accuracy.High,
+			}),
+			9000,
+			"High-accuracy GPS timed out",
+		);
+	} catch {
+		try {
+			fix = await withTimeout(
+				Location.getCurrentPositionAsync({
+					accuracy: Location.Accuracy.Balanced,
+				}),
+				6000,
+				"Location lookup timed out",
+			);
+		} catch {
+			fix = await Location.getLastKnownPositionAsync({
+				maxAge: 30_000,
+				requiredAccuracy: 150,
+			});
+		}
+	}
+	if (!fix) {
+		throw new Error(
+			"Couldn’t get your current GPS position. Make sure Location is turned on.",
+		);
+	}
+	return {
+		...sample(fix),
+		accuracy: fix.coords.accuracy,
+	};
+}
+
 async function stopTracking() {
 	if (await Location.hasStartedLocationUpdatesAsync(task))
 		await Location.stopLocationUpdatesAsync(task);
@@ -49,8 +139,8 @@ async function startTracking() {
 	if (!(await Location.hasStartedLocationUpdatesAsync(task))) {
 		await Location.startLocationUpdatesAsync(task, {
 			accuracy,
-			distanceInterval: 25,
-			timeInterval: 15000,
+			distanceInterval: 15,
+			timeInterval: 10000,
 			showsBackgroundLocationIndicator: true,
 			foregroundService: {
 				notificationTitle: "Wave is sharing your location",
@@ -64,7 +154,7 @@ if (Platform.OS !== "web") {
 	TaskManager.defineTask<{ locations: Location.LocationObject[] }>(
 		task,
 		async ({ data, error }) => {
-			const latest = data?.locations?.at(-1);
+			const latest = pickBestLocation(data?.locations);
 			if (error || !latest) return;
 			await serialize(async () => {
 				const credential = await loadCredential();
@@ -92,12 +182,12 @@ async function reconcile(userId: string, refresh: boolean) {
 		return stopTracking();
 	await startTracking();
 	if (refresh) {
-		const fix =
-			(await Location.getLastKnownPositionAsync({ maxAge: 15000 })) ??
-			(await Location.getCurrentPositionAsync({ accuracy }));
+		const fix = await getAccurateCurrentPosition();
 		await locationUploader.location.publish.mutate({
 			uploadKey,
-			...sample(fix),
+			latitude: fix.latitude,
+			longitude: fix.longitude,
+			sampledAt: fix.sampledAt,
 		});
 	}
 }
@@ -124,14 +214,20 @@ export function shareLiveLocation(
 	return serialize(async () => {
 		if (isRunningInExpoGo() || !(await TaskManager.isAvailableAsync()))
 			throw new Error("Background location requires a native Wave build.");
-		if (
-			!(await Location.requestForegroundPermissionsAsync()).granted ||
-			!(await Location.requestBackgroundPermissionsAsync()).granted
-		)
+		const foreground = await Location.requestForegroundPermissionsAsync();
+		if (!foreground.granted)
+			throw new Error(
+				"Allow location access in device settings to share your location.",
+			);
+		if (!hasPreciseLocationPermission(foreground))
+			throw new Error(
+				"Please enable Precise location for Wave in device settings so your exact position can be shared.",
+			);
+		if (!(await Location.requestBackgroundPermissionsAsync()).granted)
 			throw new Error(
 				"Allow background location in device settings to share your location.",
 			);
-		const fix = await Location.getCurrentPositionAsync({ accuracy });
+		const fix = await getAccurateCurrentPosition();
 		const credential = await loadCredential();
 		const uploadKey =
 			credential?.userId === userId
@@ -149,7 +245,9 @@ export function shareLiveLocation(
 				chatId,
 				duration,
 				uploadKey,
-				...sample(fix),
+				latitude: fix.latitude,
+				longitude: fix.longitude,
+				sampledAt: fix.sampledAt,
 			});
 		} catch (error) {
 			await reconcile(userId, false).catch(() => {});
