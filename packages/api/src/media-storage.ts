@@ -24,7 +24,11 @@ export const validMediaFilename = (filename: string) =>
 // Without CLOUDINARY_* credentials everything falls back to local disk, which
 // is what local dev uses.
 
-const cloudinaryFolders = { chat: "wave/chat-media", avatar: "wave/avatars" };
+const cloudinaryFolders = {
+	chat: "wave/chat-media",
+	avatar: "wave/avatars",
+	sticker: "wave/stickers",
+};
 type MediaKind = keyof typeof cloudinaryFolders;
 
 export const isCloudinaryConfigured = () =>

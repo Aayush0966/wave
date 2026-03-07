@@ -28,6 +28,7 @@
 		"radix-ui": "catalog:",
 		"react": "catalog:",
 		"react-dom": "catalog:",
+		"sharp": "catalog:",
 		"sonner": "catalog:",
 		"tailwind-merge": "catalog:",
 		"tw-animate-css": "catalog:",

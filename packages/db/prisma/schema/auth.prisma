@@ -16,6 +16,15 @@ model User {
   accounts         Account[]
   biometricCredentials BiometricCredential[]
   chatParticipants ChatParticipant[]
+  lastSeenAt       DateTime?
+  lastActiveAt     DateTime?
+  activeState      String?
+  lastClient       String?
+  timeZone         String?
+  showLastSeen     Boolean           @default(true)
+  nicknames        Nickname[]        @relation("NicknameOwner")
+  nicknamedBy      Nickname[]        @relation("NicknameTarget")
+  stickers         Sticker[]
 
   @@unique([email, username], name: "email_username")
   @@map("user")

@@ -4,6 +4,8 @@ import {
 	createMessageSchema,
 	editMessageSchema,
 	getMessagesByChatIdSchema,
+	MAX_PINS_PER_CHAT,
+	pinMessageSchema,
 	searchMessagesSchema,
 	setMessageReactionSchema,
 	syncMessagesSchema,
@@ -13,11 +15,57 @@ import { after } from "next/server";
 import { z } from "zod";
 import { requireChatCanSend, requireChatParticipant } from "../chat-access";
 import { broadcast, chatChannel, userChannel } from "../chat-events";
+import type { Context } from "../context";
 import { removeMedia } from "../media-storage";
 import { announceMessage } from "../message-notifications";
+import { releaseDueMessages, runAnnouncements } from "../scheduled-messages";
 import { protectedProcedure, router } from "../trpc";
 
+/** Sends anything scheduled in this chat whose time has come, so a reader never waits on the background job. */
+async function releaseForChat(ctx: Context, chatId: string) {
+	const announcements = await releaseDueMessages(ctx, { chatIds: [chatId] });
+	if (announcements.length) after(() => runAnnouncements(announcements));
+}
+
 export const message = router({
+	getPins: protectedProcedure
+		.input(z.object({ chatId: z.string().min(1) }))
+		.query(async ({ input, ctx }) => {
+			const participant = await requireChatParticipant(ctx, input.chatId);
+			return ctx.repos.message.getPins(input.chatId, participant.id);
+		}),
+	pin: protectedProcedure
+		.input(pinMessageSchema)
+		.mutation(async ({ input, ctx }) => {
+			const context = await ctx.repos.message.getReactionContext(
+				input.messageId,
+				ctx.session.user.id,
+			);
+			const participant = context?.chat.chatParticipants[0];
+			if (!context || !participant)
+				throw new TRPCError({
+					code: "NOT_FOUND",
+					message: "Message not found",
+				});
+			const result = await ctx.repos.message.setPin(
+				input.messageId,
+				context.chatId,
+				participant.id,
+				input.pinned,
+			);
+			if (result === "limit")
+				throw new TRPCError({
+					code: "BAD_REQUEST",
+					message: `You can pin up to ${MAX_PINS_PER_CHAT} messages. Unpin one first.`,
+				});
+			await broadcast(chatChannel(context.chatId), "pins-updated", {
+				chatId: context.chatId,
+				messageId: input.messageId,
+				pinned: input.pinned,
+				byParticipantId: participant.id,
+			});
+			return { chatId: context.chatId, pinned: result === "pinned" };
+		}),
 	unsend: protectedProcedure
 		.input(unsendMessageSchema)
 		.mutation(async ({ input, ctx }) => {
@@ -177,6 +225,7 @@ export const message = router({
 		.input(getMessagesByChatIdSchema)
 		.query(async ({ input, ctx }) => {
 			const participant = await requireChatParticipant(ctx, input.chatId);
+			await releaseForChat(ctx, input.chatId);
 			return ctx.repos.message.getMessagesByChatId(
 				input.chatId,
 				participant.id,
@@ -188,6 +237,7 @@ export const message = router({
 		.input(syncMessagesSchema)
 		.query(async ({ input, ctx }) => {
 			const participant = await requireChatParticipant(ctx, input.chatId);
+			await releaseForChat(ctx, input.chatId);
 			return ctx.repos.message.sync(
 				input.chatId,
 				participant.id,
@@ -224,6 +274,7 @@ export const message = router({
 				ctx.session.user.id,
 			);
 			if (!delivered.length) return { count: 0 };
+			const deliveredAt = new Date().toISOString();
 			const byChat = new Map<string, string[]>();
 			for (const item of delivered) {
 				const list = byChat.get(item.chatId) ?? [];
@@ -236,6 +287,7 @@ export const message = router({
 						await broadcast(chatChannel(chatId), "messages-delivered", {
 							chatId,
 							messageIds: messageIds.slice(offset, offset + 80),
+							deliveredAt,
 						});
 					}
 				}),
