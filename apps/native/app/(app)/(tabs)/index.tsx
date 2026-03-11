@@ -9,6 +9,7 @@ import Animated, {
 } from "react-native-reanimated";
 import ChatBox, { chatLabel } from "@/components/chat/ChatBox";
 import ChatItemMenu from "@/components/chat/ChatItemMenu";
+import MemoriesRail from "@/components/chat/MemoriesRail";
 import {
 	CompactBar,
 	PageHeader,
@@ -137,6 +138,7 @@ export default function ChatsScreen() {
 					/>
 				</View>
 			)}
+			{!term && !unreadOnly && <MemoriesRail />}
 			{loading && <ChatRowSkeleton />}
 		</View>
 	);

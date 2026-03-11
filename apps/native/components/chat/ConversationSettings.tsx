@@ -26,6 +26,7 @@ import { haptics } from "@/lib/haptics";
 import { useTheme } from "@/lib/theme";
 import ConversationWallpaper from "./ConversationWallpaper";
 import type { LocationMode } from "./LiveLocationSheet";
+import PeerAbout from "./PeerAbout";
 import { useChatMenuActions } from "./useChatMenuActions";
 
 function Swatch({
@@ -112,7 +113,17 @@ export default function ConversationSettings({
 	onLocation,
 	onUpdate,
 	onClose,
+	peerUserId,
+	nickname,
+	onNickname,
+	onMoments,
+	onScheduled,
 }: {
+	peerUserId?: string;
+	nickname?: string | null;
+	onNickname?: () => void;
+	onMoments?: () => void;
+	onScheduled?: () => void;
 	visible: boolean;
 	name: string;
 	image: string | null;
@@ -150,6 +161,35 @@ export default function ConversationSettings({
 						label: "Search messages",
 						icon: "search" as const,
 						onPress: () => runAfterClose(onSearch),
+					},
+				]
+			: []),
+	];
+	const togetherActions: SheetAction[] = [
+		...(onNickname
+			? [
+					{
+						label: nickname ? `Nickname · ${nickname}` : "Set a nickname",
+						icon: "pricetag-outline" as const,
+						onPress: () => runAfterClose(onNickname),
+					},
+				]
+			: []),
+		...(onMoments
+			? [
+					{
+						label: "Anniversary and countdowns",
+						icon: "heart-outline" as const,
+						onPress: () => runAfterClose(onMoments),
+					},
+				]
+			: []),
+		...(onScheduled
+			? [
+					{
+						label: "Scheduled messages",
+						icon: "time-outline" as const,
+						onPress: () => runAfterClose(onScheduled),
 					},
 				]
 			: []),
@@ -205,6 +245,24 @@ export default function ConversationSettings({
 							onPress={onClose}
 						/>
 					</View>
+					{peerUserId && <PeerAbout userId={peerUserId} name={name} />}
+					{togetherActions.length > 0 && (
+						<View className="gap-2">
+							<Text variant="label" accessibilityRole="header">
+								Together
+							</Text>
+							<View className="overflow-hidden rounded-2xl bg-raised">
+								{togetherActions.map((action, index) => (
+									<SettingRow
+										key={action.label}
+										action={action}
+										divided={index > 0}
+										onPress={action.onPress}
+									/>
+								))}
+							</View>
+						</View>
+					)}
 					{quickActions.length > 0 && (
 						<View className="gap-2">
 							<Text variant="label" accessibilityRole="header">

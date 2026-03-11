@@ -1,7 +1,7 @@
 import { mediaLabel } from "@wave/db/schemas/media.schemas";
-import { useSharedChatList } from "@wave/state";
+import { useChatStore, useSharedChatList } from "@wave/state";
 import { useEffect, useRef } from "react";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 import { activeChat } from "@/lib/active-chat";
 import { apiClient } from "@/lib/api-client";
 import { usePreferencesStore } from "@/lib/appearance";
@@ -13,6 +13,7 @@ import { toast } from "@/lib/toast";
 import { trpc } from "@/lib/trpc-client";
 import { useChatPreferences } from "./useChatPreferences";
 import { useMobileServices } from "./useMobileServices";
+import { usePresenceHeartbeat } from "./usePresence";
 
 /** Keeps every conversation live while signed in, and announces messages that arrive elsewhere. */
 export function useChatList() {
@@ -23,6 +24,7 @@ export function useChatList() {
 		.filter((id) => preferences[id]?.muted)
 		.sort();
 	useMobileServices(userId, ready ? JSON.stringify(mutedChats) : null);
+	usePresenceHeartbeat(userId);
 	const preferencesRef = useRef(preferences);
 	preferencesRef.current = preferences;
 	const utils = trpc.useUtils();
@@ -72,6 +74,9 @@ export function useChatList() {
 		onListChanged: () => {
 			void utils.chat.getUserChats.invalidate();
 		},
+		onScheduledChanged: (chatId) => {
+			void utils.schedule.list.invalidate({ chatId });
+		},
 		onDelivered: (chatIds) => {
 			for (const id of chatIds) deliveredQueue.current.add(id);
 			if (deliveredTimer.current) return;
@@ -102,7 +107,26 @@ export function useChatList() {
 			});
 		},
 	});
+	useAppBadge(mutedChats.join(","));
 	return query;
+}
+
+/** Mirrors unread messages, outside muted conversations, as the dot on the app icon. */
+function useAppBadge(mutedKey: string) {
+	const unread = useChatStore((state) => {
+		const muted = new Set(mutedKey ? mutedKey.split(",") : []);
+		return state.chats.reduce(
+			(total, chat) =>
+				muted.has(chat.id) ? total : total + (chat.unseenMessageCount ?? 0),
+			0,
+		);
+	});
+	useEffect(() => {
+		if (Platform.OS === "web") return;
+		void import("expo-notifications")
+			.then((notifications) => notifications.setBadgeCountAsync(unread))
+			.catch(() => {});
+	}, [unread]);
 }
 
 const EMPTY: never[] = [];
