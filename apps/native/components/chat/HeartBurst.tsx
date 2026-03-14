@@ -100,12 +100,7 @@ export default function HeartBurst({
 			}}
 		>
 			{Array.from({ length: SPARKS }, (_, index) => (
-				<Spark
-					// biome-ignore lint/suspicious/noArrayIndexKey: The ring is fixed decoration.
-					key={index}
-					index={index}
-					progress={sparks}
-				/>
+				<Spark key={index} index={index} progress={sparks} />
 			))}
 			<Animated.View
 				style={[

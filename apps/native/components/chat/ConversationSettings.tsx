@@ -9,7 +9,13 @@ import {
 } from "@wave/state";
 import type { ReactNode } from "react";
 import { useRef } from "react";
-import { ScrollView, Switch, useWindowDimensions, View } from "react-native";
+import {
+	Platform,
+	ScrollView,
+	Switch,
+	useWindowDimensions,
+	View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Avatar } from "@/components/ui/Avatar";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -24,10 +30,19 @@ import {
 } from "@/lib/chat-appearance";
 import { haptics } from "@/lib/haptics";
 import { useTheme } from "@/lib/theme";
+import { toast } from "@/lib/toast";
+import { deleteWallpaperPhoto, pickWallpaperPhoto } from "@/lib/wallpaper";
 import ConversationWallpaper from "./ConversationWallpaper";
 import type { LocationMode } from "./LiveLocationSheet";
 import PeerAbout from "./PeerAbout";
 import { useChatMenuActions } from "./useChatMenuActions";
+
+const DEFAULT_DIM = 0.2;
+const DIM_LEVELS = [
+	{ label: "Clear", value: 0 },
+	{ label: "Soft", value: DEFAULT_DIM },
+	{ label: "Dim", value: 0.45 },
+];
 
 function Swatch({
 	label,
@@ -194,6 +209,21 @@ export default function ConversationSettings({
 				]
 			: []),
 	];
+	const choosePhoto = async () => {
+		try {
+			const picked = await pickWallpaperPhoto();
+			if (!picked) return;
+			if ("error" in picked) {
+				toast.error(picked.error);
+				return;
+			}
+			const previous = preference?.wallpaperImage;
+			select({ wallpaper: "photo", wallpaperImage: picked.uri });
+			if (previous && previous !== picked.uri) deleteWallpaperPhoto(previous);
+		} catch {
+			toast.error("Could not use this photo.");
+		}
+	};
 	const select = (change: Partial<ChatPreference>) => {
 		haptics.tap();
 		onUpdate(change);
@@ -323,7 +353,12 @@ export default function ConversationSettings({
 						accessibilityElementsHidden
 						importantForAccessibility="no-hide-descendants"
 					>
-						<ConversationWallpaper wallpaper={wallpaper} animate />
+						<ConversationWallpaper
+							wallpaper={wallpaper}
+							image={preference?.wallpaperImage}
+							dim={preference?.wallpaperDim}
+							animate
+						/>
 						<View className="self-start rounded-2xl rounded-bl-sm bg-raised px-3 py-1">
 							<Text variant="caption">Hey!</Text>
 						</View>
@@ -371,17 +406,75 @@ export default function ConversationSettings({
 							Background
 						</Text>
 						<View className="flex-row flex-wrap justify-between gap-y-3">
-							{chatWallpapers.map((choice) => (
-								<Swatch
-									key={choice}
-									label={wallpaperNames[choice]}
-									selected={choice === wallpaper}
-									onPress={() => select({ wallpaper: choice })}
-								>
-									<ConversationWallpaper wallpaper={choice} />
-								</Swatch>
-							))}
+							{chatWallpapers
+								.filter((choice) => choice !== "photo" || Platform.OS !== "web")
+								.map((choice) => (
+									<Swatch
+										key={choice}
+										label={wallpaperNames[choice]}
+										selected={choice === wallpaper}
+										onPress={() =>
+											choice === "photo" && !preference?.wallpaperImage
+												? void choosePhoto()
+												: select({ wallpaper: choice })
+										}
+									>
+										<ConversationWallpaper
+											wallpaper={choice}
+											image={preference?.wallpaperImage}
+											dim={preference?.wallpaperDim}
+										/>
+									</Swatch>
+								))}
 						</View>
+						{wallpaper === "photo" && preference?.wallpaperImage && (
+							<View className="flex-row items-center gap-2">
+								<PressableScale
+									accessibilityRole="button"
+									onPress={() => void choosePhoto()}
+									style={{
+										height: 34,
+										paddingHorizontal: 12,
+										borderRadius: 17,
+										justifyContent: "center",
+										backgroundColor: colors.raised,
+									}}
+								>
+									<Text variant="label">Change photo</Text>
+								</PressableScale>
+								<View className="flex-1" />
+								{DIM_LEVELS.map((level) => {
+									const selected =
+										Math.abs(
+											(preference.wallpaperDim ?? DEFAULT_DIM) - level.value,
+										) < 0.01;
+									return (
+										<PressableScale
+											key={level.label}
+											accessibilityRole="radio"
+											accessibilityLabel={`${level.label} dimming`}
+											accessibilityState={{ selected }}
+											onPress={() => select({ wallpaperDim: level.value })}
+											style={{
+												height: 34,
+												paddingHorizontal: 10,
+												borderRadius: 17,
+												justifyContent: "center",
+												borderWidth: 1,
+												borderColor: selected ? colors.accent : colors.border,
+												backgroundColor: selected
+													? colors.accentSoft
+													: "transparent",
+											}}
+										>
+											<Text variant="meta" tone={selected ? "accent" : "muted"}>
+												{level.label}
+											</Text>
+										</PressableScale>
+									);
+								})}
+							</View>
+						)}
 					</View>
 					<View className="gap-2">
 						<Text variant="label" accessibilityRole="header">

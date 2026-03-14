@@ -397,7 +397,7 @@ export default function ConversationWallpaper({
 					<View
 						style={[
 							StyleSheet.absoluteFill,
-							{ backgroundColor: `rgba(0,0,0,${dim ?? (dark ? 0.35 : 0.12)})` },
+							{ backgroundColor: `rgba(0,0,0,${dim ?? 0.2})` },
 						]}
 					/>
 				</>
