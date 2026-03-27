@@ -2,10 +2,11 @@
 import type { MessageStatus } from "@prisma/client";
 import type { MessageFull } from "@wave/db";
 import { gifCredit } from "@wave/db/schemas/catalog-gif";
+import { parseLocationUri } from "@wave/db/schemas/location.schemas";
 import { mediaLabel } from "@wave/db/schemas/media.schemas";
 import { isEmojiMessage } from "@wave/db/schemas/message.schemas";
 import { useChatStore } from "@wave/state";
-import { Check, CheckCheck, Clock3 } from "lucide-react";
+import { Check, CheckCheck, Clock3, MapPin } from "lucide-react";
 import { useRef } from "react";
 import MessageActions from "./MessageActions";
 import MessageReactions from "./MessageReactions";
@@ -31,7 +32,11 @@ const Message = ({ message, currentUserId }: MessageProps) => {
 		!isUnsent &&
 		message.messageType === "TEXT" &&
 		isEmojiMessage(message.content);
-	const unframed = isPhoto || emojiOnly;
+	const isSticker =
+		!isUnsent &&
+		message.messageType === "STICKER" &&
+		message.MessageAttachment.length > 0;
+	const unframed = isPhoto || emojiOnly || isSticker;
 	const touch = useRef<{ x: number; y: number; id: number } | null>(null);
 	const createdAt = new Date(message.createdAt);
 	const isOwnMessage = message.senderId === currentUserId;
@@ -128,13 +133,56 @@ const Message = ({ message, currentUserId }: MessageProps) => {
 											: "Original message unavailable")}
 								</blockquote>
 							)}
+							{message.MessageAttachment.map((attachment) => {
+								if (message.messageType !== "LOCATION") return null;
+								const pin = parseLocationUri(attachment.attachmentUrl);
+								if (!pin)
+									return (
+										<p key={attachment.id} className="text-sm opacity-70">
+											Location unavailable
+										</p>
+									);
+								return (
+									<a
+										key={attachment.id}
+										href={`https://www.openstreetmap.org/?mlat=${pin.latitude}&mlon=${pin.longitude}#map=17/${pin.latitude}/${pin.longitude}`}
+										target="_blank"
+										rel="noreferrer"
+										className="flex min-w-52 items-center gap-3 rounded-lg bg-black/5 p-3 hover:bg-black/10"
+									>
+										<MapPin size={22} aria-hidden="true" />
+										<span className="text-sm">
+											<span className="block font-medium">
+												{message.content || "Shared location"}
+											</span>
+											<span className="block text-xs opacity-70">
+												{pin.latitude.toFixed(5)}, {pin.longitude.toFixed(5)}
+												{pin.accuracy != null
+													? ` · ±${Math.round(pin.accuracy)} m`
+													: ""}
+											</span>
+										</span>
+									</a>
+								);
+							})}
 							{message.MessageAttachment.map((attachment) =>
-								message.messageType === "AUDIO" ? (
+								message.messageType ===
+								"LOCATION" ? null : message.messageType === "AUDIO" ? (
 									<VoicePlayer
 										key={attachment.id}
 										src={attachment.attachmentUrl}
 										waveform={attachment.waveform}
 										durationMs={attachment.durationMs}
+									/>
+								) : isSticker ? (
+									<img
+										key={attachment.id}
+										src={attachment.attachmentUrl}
+										alt="Sticker"
+										loading="lazy"
+										width={148}
+										height={148}
+										className="h-[148px] w-[148px] object-contain drop-shadow-sm"
 									/>
 								) : message.messageType === "VIDEO" ? (
 									<video
@@ -178,7 +226,7 @@ const Message = ({ message, currentUserId }: MessageProps) => {
 									)
 								);
 							})}
-							{message.content && (
+							{message.content && message.messageType !== "LOCATION" && (
 								<p
 									className={`wrap-break-word whitespace-pre-wrap ${emojiOnly ? "text-4xl leading-relaxed" : "text-sm leading-relaxed"}`}
 								>

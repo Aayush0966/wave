@@ -42,6 +42,10 @@ export default function AppLayout() {
 			/>
 			<Stack.Screen name="new-message" options={{ presentation: "modal" }} />
 			<Stack.Screen
+				name="memories"
+				options={{ presentation: "fullScreenModal", animation: "fade" }}
+			/>
+			<Stack.Screen
 				name="media"
 				options={{
 					presentation: "transparentModal",

@@ -13,6 +13,7 @@ import { Image } from "expo-image";
 import { useIsFocused } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
+	Keyboard,
 	Platform,
 	Pressable,
 	TextInput,
@@ -37,6 +38,7 @@ import { IconButton } from "@/components/ui/IconButton";
 import { PressableScale } from "@/components/ui/PressableScale";
 import { Text } from "@/components/ui/Text";
 import { useNativeVoiceRecorder } from "@/hooks/useNativeVoiceRecorder";
+import { useChatActivity } from "@/hooks/usePresence";
 import { useCallStore } from "@/lib/call-store";
 import { useConversationColors } from "@/lib/chat-appearance";
 import { capturePhoto, type PickedMedia, pickMedia } from "@/lib/chat-media";
@@ -49,10 +51,13 @@ import {
 	sendSubmission,
 	useFailedSends,
 } from "@/lib/message-outbox";
+import { sendSticker } from "@/lib/stickers";
 import { motion } from "@/lib/theme";
 import { toast } from "@/lib/toast";
 import { trpc } from "@/lib/trpc-client";
 import ExpressionPicker from "./ExpressionPicker";
+import { ScheduledList, SchedulePicker, scheduleLabel } from "./ScheduleSheet";
+import StickerMaker from "./StickerMaker";
 import VoicePlayer, { pausePlayingVoice, WaveBars } from "./VoicePlayer";
 
 type MessageComposerProps = {
@@ -89,11 +94,13 @@ function ComposerAction({
 	disabled,
 	quickEmoji,
 	onPress,
+	onLongPress,
 }: {
 	showSend: boolean;
 	disabled: boolean;
 	quickEmoji: QuickEmoji | null;
 	onPress: () => void;
+	onLongPress?: () => void;
 }) {
 	const colors = useConversationColors();
 	const active = useDerivedValue(() =>
@@ -125,9 +132,20 @@ function ComposerAction({
 					? "Send message"
 					: `Send ${quickEmojiChoices[quickEmoji].toLowerCase()} emoji`
 			}
+			accessibilityHint={
+				onLongPress ? "Long press to choose when it sends" : undefined
+			}
+			accessibilityActions={
+				onLongPress ? [{ name: "longpress", label: "Schedule" }] : undefined
+			}
+			onAccessibilityAction={(event) => {
+				if (event.nativeEvent.actionName === "longpress") onLongPress?.();
+			}}
 			accessibilityState={{ disabled }}
 			disabled={disabled}
 			onPress={onPress}
+			onLongPress={onLongPress}
+			delayLongPress={380}
 			scaleTo={0.91}
 			style={{ opacity: disabled ? 0.4 : 1 }}
 		>
@@ -220,6 +238,31 @@ const MessageComposer = ({
 	const [isMultiline, setIsMultiline] = useState(false);
 	const failed = useFailedSends(senderId);
 	const [emojiOpen, setEmojiOpen] = useState(false);
+	const [makingSticker, setMakingSticker] = useState(false);
+	const [scheduleDraft, setScheduleDraft] = useState<string | null>(null);
+	const [scheduledOpen, setScheduledOpen] = useState(false);
+	const utils = trpc.useUtils();
+	const scheduled = trpc.schedule.list.useQuery(
+		{ chatId },
+		{ staleTime: 60_000 },
+	);
+	const scheduledCount = scheduled.data?.length ?? 0;
+	const scheduleMessage = trpc.schedule.create.useMutation({
+		onSuccess: (saved, input) => {
+			haptics.send();
+			if (contentRef.current.trim() === input.content) {
+				setContent("");
+				setIsMultiline(false);
+				stopTyping();
+			}
+			setScheduleDraft(null);
+			void utils.schedule.list.invalidate({ chatId });
+			toast.success("Scheduled", {
+				description: scheduleLabel(new Date(saved.sendAt)),
+			});
+		},
+		onError: (error) => toast.error(error.message),
+	});
 	const [picking, setPicking] = useState(false);
 	const pickerRequest = useRef<symbol | null>(null);
 	const selectFile = (media: PickedMedia) => {
@@ -246,6 +289,7 @@ const MessageComposer = ({
 		};
 	}, [blocked, edit, focused]);
 	const recording = voice.state !== "idle";
+	useChatActivity(chatId, focused, voice.state === "recording");
 	const openMedia = async (source: "camera" | "library" | "gif") => {
 		if (
 			blocked ||
@@ -366,6 +410,8 @@ const MessageComposer = ({
 		sendSubmission(item);
 	};
 
+	const canSchedule =
+		!blocked && !edit && !file && !recording && !!content.trim();
 	const draft = edit || reply;
 	return (
 		<View
@@ -383,6 +429,41 @@ const MessageComposer = ({
 							: "Messaging is unavailable for this conversation."}
 					</Text>
 				</View>
+			)}
+			{scheduledCount > 0 && !blocked && !edit && (
+				<Animated.View
+					entering={FadeInDown.duration(180).easing(Easing.out(Easing.cubic))}
+					exiting={FadeOutDown.duration(140)}
+					className="flex-row px-3 pt-2"
+				>
+					<PressableScale
+						accessibilityRole="button"
+						accessibilityLabel={`${scheduledCount} scheduled ${scheduledCount === 1 ? "message" : "messages"}`}
+						onPress={() => {
+							haptics.tap();
+							setScheduledOpen(true);
+						}}
+						style={{
+							flexDirection: "row",
+							alignItems: "center",
+							gap: 6,
+							height: 30,
+							paddingHorizontal: 12,
+							borderRadius: 15,
+							backgroundColor: colors.accentSoft,
+						}}
+					>
+						<Ionicons name="time-outline" size={14} color={colors.accentInk} />
+						<Text variant="meta" style={{ color: colors.accentInk }}>
+							{scheduledCount} scheduled
+						</Text>
+						<Ionicons
+							name="chevron-forward"
+							size={12}
+							color={colors.accentInk}
+						/>
+					</PressableScale>
+				</Animated.View>
 			)}
 			{draft && (
 				<Animated.View
@@ -536,6 +617,21 @@ const MessageComposer = ({
 									}
 						}
 						onLibrary={() => void openMedia("gif")}
+						onSticker={
+							edit
+								? undefined
+								: (sticker) => {
+										if (blocked) return;
+										setEmojiOpen(false);
+										void sendSticker({
+											chatId,
+											senderId,
+											sticker,
+											reply: reply ?? null,
+										});
+									}
+						}
+						onNewSticker={edit ? undefined : () => setMakingSticker(true)}
 					/>
 				</Animated.View>
 			)}
@@ -746,10 +842,44 @@ const MessageComposer = ({
 							}
 							quickEmoji={quickEmoji}
 							onPress={() => handleSubmit(showSend ? "draft" : "emoji")}
+							onLongPress={
+								canSchedule
+									? () => {
+											haptics.lift();
+											Keyboard.dismiss();
+											setScheduleDraft(content.trim());
+										}
+									: undefined
+							}
 						/>
 					</View>
 				</Animated.View>
 			)}
+			<StickerMaker
+				visible={makingSticker}
+				onClose={() => setMakingSticker(false)}
+			/>
+			<SchedulePicker
+				visible={scheduleDraft !== null}
+				title="Send later"
+				pending={scheduleMessage.isPending}
+				confirmLabel={(date) => `Schedule for ${scheduleLabel(date)}`}
+				onConfirm={(date) => {
+					if (!scheduleDraft || scheduleMessage.isPending) return;
+					scheduleMessage.mutate({
+						chatId,
+						clientMessageId: Crypto.randomUUID(),
+						content: scheduleDraft,
+						sendAt: date.toISOString(),
+					});
+				}}
+				onClose={() => setScheduleDraft(null)}
+			/>
+			<ScheduledList
+				chatId={chatId}
+				visible={scheduledOpen}
+				onClose={() => setScheduledOpen(false)}
+			/>
 		</View>
 	);
 };

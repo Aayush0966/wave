@@ -80,6 +80,7 @@ export function sendSubmission(item: Submission) {
 							? "IMAGE"
 							: "TEXT",
 			messageStatus: "PENDING",
+			deliveredAt: null,
 			createdAt: now,
 			updatedAt: now,
 			seenBy: [],

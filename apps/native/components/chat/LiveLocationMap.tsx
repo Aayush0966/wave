@@ -25,6 +25,18 @@ export type MapPinPoint = Coordinates & {
 	person: keyof typeof locationColors;
 	name: string;
 	image?: string | null;
+	/** Meters of uncertainty; drawn as a soft circle around the pin. */
+	accuracy?: number | null;
+	/** Direction of travel in degrees, shown only while moving. */
+	heading?: number | null;
+	speed?: number | null;
+};
+
+export type MapPlace = Coordinates & {
+	id: string;
+	name: string;
+	emoji: string;
+	radius: number;
 };
 
 function MapControl({
@@ -54,7 +66,15 @@ function MapControl({
 	);
 }
 
-export function LiveLocationMap({ points }: { points: MapPinPoint[] }) {
+export function LiveLocationMap({
+	points,
+	places = [],
+	height = mapHeight,
+}: {
+	points: MapPinPoint[];
+	places?: MapPlace[];
+	height?: number;
+}) {
 	const { colors } = useTheme();
 	const [width, setWidth] = useState(0);
 	const [failedTile, setFailedTile] = useState<string>();
@@ -74,6 +94,7 @@ export function LiveLocationMap({ points }: { points: MapPinPoint[] }) {
 		zoomDelta,
 		panX: pan.x,
 		panY: pan.y,
+		height,
 	});
 	const [start, end] = viewport?.pins ?? [];
 	const dx = start && end ? end.x - start.x : 0;
@@ -119,7 +140,7 @@ export function LiveLocationMap({ points }: { points: MapPinPoint[] }) {
 		<GestureDetector gesture={gestures}>
 			<View
 				className="overflow-hidden rounded-2xl border border-border bg-raised"
-				style={{ height: mapHeight }}
+				style={{ height }}
 				onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
 			>
 				{viewport?.tiles.map((tile) => (
@@ -144,6 +165,81 @@ export function LiveLocationMap({ points }: { points: MapPinPoint[] }) {
 						}}
 					/>
 				))}
+				{viewport &&
+					places.map((place) => {
+						const center = viewport.toPixel(place);
+						const radius = Math.max(
+							10,
+							viewport.metersToPixels(place.radius, place.latitude),
+						);
+						if (
+							center.x + radius < 0 ||
+							center.x - radius > width ||
+							center.y + radius < 0 ||
+							center.y - radius > height
+						)
+							return null;
+						return (
+							<View
+								key={place.id}
+								pointerEvents="none"
+								style={{
+									position: "absolute",
+									left: center.x - radius,
+									top: center.y - radius,
+									width: radius * 2,
+									height: radius * 2,
+									borderRadius: radius,
+									borderWidth: 1.5,
+									borderStyle: "dashed",
+									borderColor: colors.accent,
+									backgroundColor: `${colors.accent}14`,
+									alignItems: "center",
+									justifyContent: "center",
+								}}
+							>
+								<Text style={{ fontSize: 16, lineHeight: 20 }}>
+									{place.emoji}
+								</Text>
+								{radius > 34 && (
+									<Text
+										variant="meta"
+										numberOfLines={1}
+										style={{ color: colors.accentInk }}
+									>
+										{place.name}
+									</Text>
+								)}
+							</View>
+						);
+					})}
+				{viewport?.pins.map(({ x, y }, index) => {
+					const point = points[index];
+					if (!point?.accuracy || point.accuracy < 4) return null;
+					const radius = viewport.metersToPixels(
+						point.accuracy,
+						point.latitude,
+					);
+					if (radius < 14) return null;
+					const color = locationColors[point.person];
+					return (
+						<View
+							key={`accuracy-${point.person}`}
+							pointerEvents="none"
+							style={{
+								position: "absolute",
+								left: x - radius,
+								top: y - radius,
+								width: radius * 2,
+								height: radius * 2,
+								borderRadius: radius,
+								backgroundColor: `${color}22`,
+								borderWidth: 1,
+								borderColor: `${color}66`,
+							}}
+						/>
+					);
+				})}
 				{start && end && length > 0 && (
 					<View
 						pointerEvents="none"
@@ -182,6 +278,21 @@ export function LiveLocationMap({ points }: { points: MapPinPoint[] }) {
 								zIndex: point.person === "own" ? 2 : 1,
 							}}
 						>
+							{point.heading != null && (point.speed ?? 0) > 0.7 && (
+								<View
+									style={{
+										position: "absolute",
+										top: -6,
+										left: 0,
+										width: 56,
+										height: 52,
+										alignItems: "center",
+										transform: [{ rotate: `${point.heading}deg` }],
+									}}
+								>
+									<Ionicons name="caret-up" size={14} color={color} />
+								</View>
+							)}
 							<View
 								style={{
 									padding: 2.5,

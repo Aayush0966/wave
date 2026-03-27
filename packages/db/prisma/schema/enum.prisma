@@ -1,18 +1,25 @@
 enum MessageType {
-    TEXT
-    ATTACHMENT
-    IMAGE
-    VIDEO
-    AUDIO
-    CALL
+  TEXT
+  ATTACHMENT
+  IMAGE
+  VIDEO
+  AUDIO
+  CALL
+  STICKER
+  LOCATION
 }
 
 enum ChatParticipantRole {
-    ADMIN
-    MEMBER
+  ADMIN
+  MEMBER
 }
 
 enum MessageDeleteType {
-    EVERYONE
-    SELF
+  EVERYONE
+  SELF
+}
+
+enum MomentKind {
+  anniversary
+  countdown
 }

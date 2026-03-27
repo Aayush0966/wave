@@ -16,7 +16,9 @@ export default function ChatHeader({
 	image,
 	onSettings,
 	onCall,
+	peerUserId,
 }: {
+	peerUserId?: string;
 	chatId: string;
 	senderId: string | null;
 	name: string;
@@ -69,7 +71,11 @@ export default function ChatHeader({
 						{name}
 					</Text>
 					{senderId ? (
-						<ChatPresence chatId={chatId} senderId={senderId} />
+						<ChatPresence
+							chatId={chatId}
+							senderId={senderId}
+							peerUserId={peerUserId}
+						/>
 					) : null}
 				</View>
 			</PressableScale>

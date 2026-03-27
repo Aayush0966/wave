@@ -30,6 +30,7 @@
 		"next": "catalog:",
 		"pusher": "^5.3.4",
 		"pusher-js": "^8.6.0",
+		"sharp": "catalog:",
 		"zod": "catalog:"
 	}
 }

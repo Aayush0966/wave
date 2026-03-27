@@ -25,6 +25,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { IconName } from "@/components/ui/IconButton";
 import { Text } from "@/components/ui/Text";
 import { deserializeMessage } from "@/lib/deserialize-message";
+import { haptics } from "@/lib/haptics";
 import { isUnsent } from "@/lib/message-format";
 import { motion, useTheme } from "@/lib/theme";
 import { toast } from "@/lib/toast";
@@ -84,12 +85,14 @@ function Overlay({
 	currentUserId,
 	participantNames,
 	onRevealMessage,
+	onInfo,
 	onClose,
 }: {
 	target: Target;
 	currentUserId: string;
 	participantNames: Readonly<Record<string, string>>;
 	onRevealMessage?: () => void;
+	onInfo?: (message: MessageFull) => void;
 	onClose: () => void;
 }) {
 	const { dark } = useTheme();
@@ -120,7 +123,7 @@ function Overlay({
 	const [layout] = useState(() => {
 		const initiallyUnsent = isUnsent(target.message);
 		const initiallyOwn = target.message.senderId === currentUserId;
-		const maxItems = initiallyUnsent ? 2 : initiallyOwn ? 4 : 3;
+		const maxItems = initiallyUnsent ? 2 : initiallyOwn ? 6 : 5;
 		const maxMenuHeight = maxItems * ITEM_HEIGHT + 44;
 		const showBar = !initiallyUnsent;
 		const minTop = insets.top + 12 + (showBar ? BAR_HEIGHT + GAP : 0);
@@ -179,6 +182,32 @@ function Overlay({
 			setError("Could not delete this message for everyone. Please try again."),
 	});
 	const busy = hide.isPending || remove.isPending;
+	const confirmed = !message.id.startsWith("temp-");
+	const pins = trpc.message.getPins.useQuery(
+		{ chatId: message.chatId },
+		{ staleTime: 60_000, enabled: confirmed && !unsent },
+	);
+	const pinned = !!pins.data?.some((pin) => pin.messageId === message.id);
+	const pin = trpc.message.pin.useMutation({
+		onSuccess: ({ pinned: nowPinned }) => {
+			haptics.lift();
+			void utils.message.getPins.invalidate({ chatId: message.chatId });
+			toast.success(nowPinned ? "Pinned" : "Unpinned");
+			close();
+		},
+		onError: (pinError) => setError(pinError.message),
+	});
+	const sticker = message.messageType === "STICKER";
+	const stickerUrl = message.MessageAttachment[0]?.attachmentUrl;
+	const saveSticker = trpc.sticker.saveFromMessage.useMutation({
+		onSuccess: () => {
+			haptics.send();
+			void utils.sticker.list.invalidate();
+			toast.success("Added to your stickers");
+			close();
+		},
+		onError: (saveError) => setError(saveError.message),
+	});
 
 	useEffect(() => {
 		progress.value = withTiming(1, { duration: 200 });
@@ -354,14 +383,51 @@ function Overlay({
 									}}
 								/>
 							)}
+							{!unsent && sticker && !own && stickerUrl ? (
+								<MenuItem
+									label="Save sticker"
+									icon="happy-outline"
+									pending={saveSticker.isPending}
+									disabled={!confirmed || saveSticker.isPending}
+									onPress={() => {
+										setError(null);
+										saveSticker.mutate({ messageId: message.id });
+									}}
+								/>
+							) : (
+								!unsent &&
+								!sticker && (
+									<MenuItem
+										label="Copy"
+										icon="copy-outline"
+										disabled={!message.content}
+										onPress={() => {
+											void Clipboard.setStringAsync(message.content ?? "");
+											toast.success("Copied to clipboard");
+											close();
+										}}
+									/>
+								)
+							)}
 							{!unsent && (
 								<MenuItem
-									label="Copy"
-									icon="copy-outline"
-									disabled={!message.content}
+									label={pinned ? "Unpin" : "Pin"}
+									icon={pinned ? "pin" : "pin-outline"}
+									pending={pin.isPending}
+									disabled={!confirmed || pin.isPending || pins.isLoading}
 									onPress={() => {
-										void Clipboard.setStringAsync(message.content ?? "");
-										toast.success("Copied to clipboard");
+										setError(null);
+										pin.mutate({ messageId: message.id, pinned: !pinned });
+									}}
+								/>
+							)}
+							{!unsent && onInfo && (
+								<MenuItem
+									label="Info"
+									icon="information-circle-outline"
+									disabled={!confirmed}
+									onPress={() => {
+										onInfo(message);
 										close();
 									}}
 								/>
@@ -373,6 +439,16 @@ function Overlay({
 								destructive
 								onPress={() => setMode("delete")}
 							/>
+							{error && (
+								<View
+									accessibilityRole="alert"
+									className="border-border border-t px-4 py-3"
+								>
+									<Text variant="caption" tone="danger">
+										{error}
+									</Text>
+								</View>
+							)}
 						</Animated.View>
 					) : (
 						<Animated.View key="delete" entering={FadeIn.duration(140)}>
@@ -428,12 +504,14 @@ export default function MessageActions({
 	currentUserId,
 	participantNames,
 	onRevealMessage,
+	onInfo,
 	onClose,
 }: {
 	target: Target | null;
 	currentUserId: string;
 	participantNames: Readonly<Record<string, string>>;
 	onRevealMessage?: () => void;
+	onInfo?: (message: MessageFull) => void;
 	onClose: () => void;
 }) {
 	if (!target) return null;
@@ -444,6 +522,7 @@ export default function MessageActions({
 			currentUserId={currentUserId}
 			participantNames={participantNames}
 			onRevealMessage={onRevealMessage}
+			onInfo={onInfo}
 			onClose={onClose}
 		/>
 	);
