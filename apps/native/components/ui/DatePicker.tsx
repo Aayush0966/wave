@@ -1,6 +1,6 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useMemo, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, TextInput, View } from "react-native";
 import Animated, { Easing, FadeIn } from "react-native-reanimated";
 import { haptics } from "@/lib/haptics";
 import { useTheme } from "@/lib/theme";
@@ -17,17 +17,23 @@ export function DatePicker({
 	min,
 	max,
 	withTime = false,
+	jumpToMonth = false,
+	hasSelection = true,
 }: {
 	value: Date;
 	onChange: (date: Date) => void;
 	min?: Date;
 	max?: Date;
 	withTime?: boolean;
+	jumpToMonth?: boolean;
+	hasSelection?: boolean;
 }) {
 	const { colors } = useTheme();
 	const [month, setMonth] = useState(
 		() => new Date(value.getFullYear(), value.getMonth(), 1),
 	);
+	const [choosingMonth, setChoosingMonth] = useState(false);
+	const [yearInput, setYearInput] = useState("");
 	const days = useMemo(() => {
 		const first = month.getDay();
 		const count = new Date(
@@ -70,6 +76,65 @@ export function DatePicker({
 		onChange(next);
 	};
 
+	if (choosingMonth) {
+		const year = Number(yearInput);
+		const validYear = yearInput.length === 4 && year >= 1000;
+		return (
+			<View className="gap-2">
+				<Text variant="label" tone="muted">
+					Enter a year, then choose a month
+				</Text>
+				<TextInput
+					accessibilityLabel="Year"
+					value={yearInput}
+					onChangeText={(text) => setYearInput(text.replace(/[^0-9]/g, ""))}
+					keyboardType="number-pad"
+					maxLength={4}
+					selectTextOnFocus
+					className="h-10 rounded-md border border-border px-3 font-sans text-foreground"
+				/>
+				<View className="flex-row flex-wrap">
+					{Array.from({ length: 12 }, (_, index) => {
+						const firstDay = new Date(year, index, 1);
+						const lastDay = new Date(year, index + 1, 0);
+						const enabled =
+							validYear &&
+							(!minDay || lastDay >= minDay) &&
+							(!maxDay || firstDay <= maxDay);
+						return (
+							<Pressable
+								key={index}
+								accessibilityRole="button"
+								disabled={!enabled}
+								accessibilityState={{ disabled: !enabled }}
+								onPress={() => {
+									haptics.tap();
+									setMonth(firstDay);
+									setChoosingMonth(false);
+								}}
+								className="w-1/3 items-center rounded-md py-2 active:bg-raised"
+								style={{ opacity: enabled ? 1 : 0.3 }}
+							>
+								<Text variant="label">
+									{firstDay.toLocaleDateString([], { month: "short" })}
+								</Text>
+							</Pressable>
+						);
+					})}
+				</View>
+				<Pressable
+					accessibilityRole="button"
+					onPress={() => setChoosingMonth(false)}
+					className="items-center py-2"
+				>
+					<Text variant="label" tone="accent">
+						Back to calendar
+					</Text>
+				</Pressable>
+			</View>
+		);
+	}
+
 	return (
 		<View className="gap-2">
 			<View className="flex-row items-center justify-between">
@@ -87,9 +152,34 @@ export function DatePicker({
 					key={month.toISOString()}
 					entering={FadeIn.duration(160)}
 				>
-					<Text variant="heading" accessibilityRole="header">
-						{month.toLocaleDateString([], { month: "long", year: "numeric" })}
-					</Text>
+					{jumpToMonth ? (
+						<Pressable
+							accessibilityRole="button"
+							accessibilityHint="Choose a month and year"
+							onPress={() => {
+								haptics.tap();
+								setYearInput(String(month.getFullYear()));
+								setChoosingMonth(true);
+							}}
+							className="flex-row items-center gap-2 py-2"
+						>
+							<Text variant="heading">
+								{month.toLocaleDateString([], {
+									month: "long",
+									year: "numeric",
+								})}
+							</Text>
+							<Ionicons
+								name="chevron-down"
+								size={16}
+								color={colors.foreground}
+							/>
+						</Pressable>
+					) : (
+						<Text variant="heading" accessibilityRole="header">
+							{month.toLocaleDateString([], { month: "long", year: "numeric" })}
+						</Text>
+					)}
 				</Animated.View>
 				<Pressable
 					accessibilityRole="button"
@@ -131,7 +221,8 @@ export function DatePicker({
 								style={{ width: "14.28%", height: 42 }}
 							/>
 						);
-					const selected = startOfDay(value).getTime() === day.getTime();
+					const selected =
+						hasSelection && startOfDay(value).getTime() === day.getTime();
 					const isToday = today.getTime() === day.getTime();
 					const enabled = allowed(day);
 					return (

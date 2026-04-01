@@ -22,4 +22,5 @@ enum MessageDeleteType {
 enum MomentKind {
   anniversary
   countdown
+  birthday
 }
