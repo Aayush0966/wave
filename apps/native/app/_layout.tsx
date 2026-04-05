@@ -162,7 +162,7 @@ export default function RootLayout() {
 		>
 			<StatusBar style={dark ? "light" : "dark"} />
 			{ready ? (
-				<KeyboardProvider>
+				<KeyboardProvider statusBarTranslucent navigationBarTranslucent>
 					<TRPCProvider>
 						<ThemeProvider value={navigationTheme(dark)}>
 							<Stack
