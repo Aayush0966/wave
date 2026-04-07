@@ -44,9 +44,13 @@ function KeyboardSpacer() {
 	const { colors } = useTheme();
 	const { height, progress } = useReanimatedKeyboardAnimation();
 	const bottomInset = insets.bottom;
-	const style = useAnimatedStyle(() => ({
-		height: height.value + bottomInset * (1 - progress.value),
-	}));
+	// The library reports height as a negative translateY (0 → -keyboardHeight),
+	// so flip it into a positive spacer height.
+	const style = useAnimatedStyle(() => {
+		const keyboard = Math.abs(height.value);
+		const p = Math.max(0, Math.min(1, progress.value));
+		return { height: keyboard + bottomInset * (1 - p) };
+	});
 	return <Animated.View style={[{ backgroundColor: colors.surface }, style]} />;
 }
 
