@@ -56,6 +56,17 @@ const messageKey = (message: MessageFull) =>
 		? `${message.senderId}:${message.clientMessageId}`
 		: message.id;
 
+/** "Aayush changed the theme to Ocean": a quiet line, not a bubble. */
+function SystemNotice({ text }: { text: string }) {
+	return (
+		<View className="items-center px-8 py-2" accessibilityRole="text">
+			<Text variant="caption" tone="muted" className="text-center">
+				{text}
+			</Text>
+		</View>
+	);
+}
+
 function DaySeparator({ date }: { date: Date }) {
 	return (
 		<View className="items-center pt-5 pb-2" accessibilityRole="header">
@@ -151,11 +162,19 @@ const MessageList = ({
 		if (newestKey === previousNewest.current) return;
 		previousNewest.current = newestKey;
 		if (!newest || jumping) return;
-		if (newest.senderId === senderId) {
-			// Sending always brings the conversation back to the newest message.
-			if (offset.current > 80)
+		// Sending always brings the conversation back to the newest message; an incoming
+		// one does too unless you've scrolled up to read history. Don't rely on
+		// maintainVisibleContentPosition's autoscroll: it's unreliable on inverted
+		// Android lists and leaves the new bubble just below the fold.
+		if (newest.senderId === senderId || offset.current <= AWAY_OFFSET) {
+			const follow = () =>
 				listRef.current?.scrollToOffset({ offset: 0, animated: true });
-		} else if (offset.current > AWAY_OFFSET) setMissed((count) => count + 1);
+			// Once now, and again after the new row (and any media) has laid out.
+			requestAnimationFrame(follow);
+			const settle = setTimeout(follow, 180);
+			return () => clearTimeout(settle);
+		}
+		setMissed((count) => count + 1);
 	}, [jumping, newestKey, newest, senderId]);
 
 	const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -248,17 +267,21 @@ const MessageList = ({
 							{(older
 								? !sameDay(older.createdAt, item.createdAt)
 								: !hasMore) && <DaySeparator date={new Date(item.createdAt)} />}
-							<Message
-								showingInMenu={selectedMessageId === item.id}
-								message={item}
-								currentUserId={senderId}
-								participantNames={participantNames}
-								groupedWithOlder={groupsWith(older, item)}
-								groupedWithNewer={groupsWith(item, newer)}
-								highlighted={highlightedId === item.id}
-								animateIn={fresh}
-								onOpenActions={onOpenActions}
-							/>
+							{item.messageType === "SYSTEM" ? (
+								<SystemNotice text={item.content ?? ""} />
+							) : (
+								<Message
+									showingInMenu={selectedMessageId === item.id}
+									message={item}
+									currentUserId={senderId}
+									participantNames={participantNames}
+									groupedWithOlder={groupsWith(older, item)}
+									groupedWithNewer={groupsWith(item, newer)}
+									highlighted={highlightedId === item.id}
+									animateIn={fresh}
+									onOpenActions={onOpenActions}
+								/>
+							)}
 							{readers && (
 								<View className="mt-1 flex-row justify-end gap-1 px-3">
 									{readers.map((readerId) => {

@@ -10,6 +10,7 @@ import {
 	profilePhotoUrl,
 	writeProfilePhoto,
 } from "../profile-photo";
+import { postSystemNotice } from "../system-notices";
 import { protectedProcedure, router } from "../trpc";
 
 export const user = router({
@@ -101,6 +102,33 @@ export const user = router({
 				"chat-list-updated",
 				{},
 			);
+			// Nicknames are visible to both people: leave a notice in your 1:1 chat with them.
+			const shared = await ctx.repos.chat
+				.getSharedChat(ctx.session.user.id, input.userId)
+				.catch(() => null);
+			const mine = shared?.chatParticipants.find(
+				(participant) => participant.userId === ctx.session.user.id,
+			);
+			const target = shared?.chatParticipants.find(
+				(participant) => participant.userId === input.userId,
+			);
+			if (shared && mine) {
+				const name = ctx.session.user.name?.trim() || "Someone";
+				const targetName =
+					(await prisma.user
+						.findUnique({ where: { id: input.userId }, select: { name: true } })
+						.then((user) => user?.name?.trim())) || "them";
+				await postSystemNotice(ctx, {
+					chatId: shared.id,
+					participantId: mine.id,
+					userId: ctx.session.user.id,
+					content: nickname
+						? `${name} set ${targetName}'s nickname to ${nickname}`
+						: `${name} cleared ${targetName}'s nickname`,
+				}).catch(() => {});
+				if (target)
+					await broadcast(userChannel(input.userId), "chat-list-updated", {});
+			}
 			return { userId: input.userId, nickname };
 		}),
 	getByUsername: protectedProcedure

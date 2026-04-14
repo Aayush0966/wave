@@ -17,6 +17,7 @@ import {
 	userChannel,
 } from "../chat-events";
 import type { Context } from "../context";
+import { callIceServers } from "../ice-servers";
 import { sendCallPush } from "../message-notifications";
 import { protectedProcedure, router } from "../trpc";
 
@@ -258,6 +259,8 @@ function inviteProcedure(kind: CallKind) {
 }
 
 export const call = router({
+	/** STUN plus TURN relay credentials, fetched fresh for each call. */
+	iceServers: protectedProcedure.query(() => callIceServers()),
 	invite: inviteProcedure("voice"),
 	inviteVideo: inviteProcedure("video"),
 	accept: protectedProcedure

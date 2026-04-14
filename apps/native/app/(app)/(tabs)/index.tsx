@@ -10,6 +10,7 @@ import Animated, {
 import ChatBox, { chatLabel } from "@/components/chat/ChatBox";
 import ChatItemMenu from "@/components/chat/ChatItemMenu";
 import MemoriesRail from "@/components/chat/MemoriesRail";
+import NotificationsOffBanner from "@/components/dashboard/NotificationsOffBanner";
 import {
 	CompactBar,
 	PageHeader,
@@ -138,6 +139,7 @@ export default function ChatsScreen() {
 					/>
 				</View>
 			)}
+			<NotificationsOffBanner />
 			{!term && !unreadOnly && <MemoriesRail />}
 			{loading && <ChatRowSkeleton />}
 		</View>

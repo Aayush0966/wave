@@ -11,7 +11,7 @@ import {
 import * as Crypto from "expo-crypto";
 import { Image } from "expo-image";
 import { useIsFocused } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
 	Keyboard,
 	Platform,
@@ -351,6 +351,20 @@ const MessageComposer = ({
 	};
 	const contentRef = useRef(content);
 	contentRef.current = content;
+	/**
+	 * Focus the input *and* bring up the keyboard. Android won't show the IME for an
+	 * input that's already focused, nor while the message-actions sheet still owns the
+	 * window, so wait for that sheet to close and re-focus from scratch.
+	 */
+	const raiseKeyboard = useCallback(() => {
+		const timer = setTimeout(() => {
+			const input = inputRef.current;
+			if (!input) return;
+			if (input.isFocused()) input.blur();
+			requestAnimationFrame(() => inputRef.current?.focus());
+		}, 220);
+		return () => clearTimeout(timer);
+	}, []);
 	const previousEdit = useRef<string | null>(null);
 	const previousReply = useRef(reply?.id);
 	const replyId = reply?.id;
@@ -361,7 +375,7 @@ const MessageComposer = ({
 			setFile(null);
 			setEmojiOpen(false);
 			selection.current = null;
-			inputRef.current?.focus();
+			raiseKeyboard();
 		} else if (previousEdit.current) {
 			setContent(normalDraft.current);
 			normalDraft.current = "";
@@ -369,13 +383,13 @@ const MessageComposer = ({
 		}
 		previousEdit.current = edit?.id ?? null;
 		sendGate.resetDraft();
-	}, [edit, sendGate]);
+	}, [edit, sendGate, raiseKeyboard]);
 	useEffect(() => {
 		if (replyId !== previousReply.current) {
 			previousReply.current = replyId;
-			if (replyId) inputRef.current?.focus();
+			if (replyId) return raiseKeyboard();
 		}
-	}, [replyId]);
+	}, [replyId, raiseKeyboard]);
 
 	const hasDraft = !!content.trim() || !!file;
 	const showSend = !!edit || hasDraft;

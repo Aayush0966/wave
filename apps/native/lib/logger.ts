@@ -13,10 +13,10 @@ export type LogEntry = {
 };
 
 /** On-device ring buffer size; older entries are dropped first. */
-export const MAX_LOG_ENTRIES = 1000;
+export const MAX_LOG_ENTRIES = 3000;
 const STORAGE_KEY = "wave:logs:v1";
 const MAX_MESSAGE_LENGTH = 500;
-const MAX_DETAILS_LENGTH = 1000;
+const MAX_DETAILS_LENGTH = 2000;
 const SAVE_DEBOUNCE_MS = 750;
 
 type LogStore = {
@@ -106,11 +106,33 @@ function safeText(value: unknown): string {
 	if (typeof value === "string") return value;
 	if (value instanceof Error) return `${value.name}: ${value.message}`;
 	try {
-		const text = JSON.stringify(value);
+		const seen = new WeakSet<object>();
+		const text = JSON.stringify(value, (_key, item: unknown) => {
+			if (item instanceof Error)
+				return { name: item.name, message: item.message };
+			if (item && typeof item === "object") {
+				if (seen.has(item)) return "[circular]";
+				seen.add(item);
+			}
+			return item;
+		});
 		return text ?? String(value);
 	} catch {
 		return String(value);
 	}
+}
+
+/**
+ * Readable text for anything thrown or emitted as an error: Error objects, tRPC errors,
+ * and plain objects like Pusher's `{ type, error: { data: { code, message } } }`, which
+ * would otherwise log as "[object Object]".
+ */
+export function describeError(value: unknown): string {
+	if (value instanceof Error) {
+		const code = (value as { data?: { code?: string } }).data?.code;
+		return code ? `${value.message} (${code})` : value.message;
+	}
+	return safeText(value);
 }
 
 function errorText(error: unknown): string {
@@ -152,9 +174,38 @@ type ErrorUtilsLike = {
 };
 let errorHandlerInstalled = false;
 
+/** Promises that reject with nobody catching them would otherwise vanish silently. */
+function installRejectionTracker() {
+	try {
+		const hermes = (
+			globalThis as {
+				HermesInternal?: {
+					enablePromiseRejectionTracker?: (options: {
+						allRejections: boolean;
+						onUnhandled: (id: number, error: unknown) => void;
+					}) => void;
+				};
+			}
+		).HermesInternal;
+		hermes?.enablePromiseRejectionTracker?.({
+			allRejections: true,
+			onUnhandled: (_id, error) => {
+				try {
+					logError("app", "Unhandled promise rejection", errorText(error));
+				} catch {
+					// Never break the error path.
+				}
+			},
+		});
+	} catch {
+		// Not running on Hermes.
+	}
+}
+
 function installGlobalErrorHandler() {
 	if (errorHandlerInstalled) return;
 	errorHandlerInstalled = true;
+	installRejectionTracker();
 	try {
 		const utils = (globalThis as { ErrorUtils?: ErrorUtilsLike }).ErrorUtils;
 		if (!utils) return;
@@ -204,8 +255,7 @@ export async function initLogger() {
 				const current = useLogStore.getState().entries;
 				useLogStore.getState().setEntries([...stored, ...current]);
 				if (stored.length > 0) {
-					nextId =
-						Math.max(nextId, ...stored.map((entry) => entry.id)) + 1;
+					nextId = Math.max(nextId, ...stored.map((entry) => entry.id)) + 1;
 				}
 				await saveLogs();
 			} else {
@@ -258,7 +308,10 @@ export async function uploadLogs(): Promise<UploadResult> {
 	try {
 		serverUrl = (await import("./env")).env.serverUrl;
 	} catch {
-		return { ok: false, message: "Server URL is not configured in this build." };
+		return {
+			ok: false,
+			message: "Server URL is not configured in this build.",
+		};
 	}
 	const controller = new AbortController();
 	const timeout = setTimeout(() => controller.abort(), 15_000);
@@ -276,7 +329,10 @@ export async function uploadLogs(): Promise<UploadResult> {
 		});
 		if (!response.ok)
 			return { ok: false, message: `Server answered ${response.status}.` };
-		return { ok: true, message: `Sent ${entries.length} log entries to the server.` };
+		return {
+			ok: true,
+			message: `Sent ${entries.length} log entries to the server.`,
+		};
 	} catch (error) {
 		return {
 			ok: false,

@@ -130,12 +130,15 @@ export default function ConversationSettings({
 	onClose,
 	peerUserId,
 	nickname,
+	theirNickname,
 	onNickname,
 	onMoments,
 	onScheduled,
 }: {
 	peerUserId?: string;
 	nickname?: string | null;
+	/** What they call you; nicknames are visible to both people. */
+	theirNickname?: string | null;
 	onNickname?: () => void;
 	onMoments?: () => void;
 	onScheduled?: () => void;
@@ -188,6 +191,15 @@ export default function ConversationSettings({
 						icon: "pricetag-outline" as const,
 						onPress: () => runAfterClose(onNickname),
 					},
+					...(theirNickname
+						? [
+								{
+									label: `${name.split(" ")[0] || name} calls you “${theirNickname}”`,
+									icon: "heart-circle-outline" as const,
+									onPress: () => runAfterClose(onNickname),
+								},
+							]
+						: []),
 				]
 			: []),
 		...(onMoments

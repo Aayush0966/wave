@@ -5,6 +5,7 @@ import * as SecureStore from "expo-secure-store";
 import * as TaskManager from "expo-task-manager";
 import { Platform } from "react-native";
 import { apiClient, locationUploader } from "./api-client";
+import { describeError, logInfo, logWarn } from "./logger";
 
 const task = "wave-live-location";
 const storageKey = "wave.location.upload";
@@ -32,7 +33,7 @@ async function loadCredential(): Promise<{
 /** Background tracking: GPS-grade without the extra sensor fusion of navigation mode. */
 const accuracy = Location.Accuracy.Highest;
 /** Bumped whenever tracking options change, so running shares restart with the new ones. */
-const trackingVersion = "2";
+const trackingVersion = "3";
 const trackingKey = "wave.location.tracking";
 let operations = Promise.resolve();
 
@@ -231,8 +232,11 @@ async function startTracking() {
 	if (!running || version !== trackingVersion) {
 		await Location.startLocationUpdatesAsync(task, {
 			accuracy,
-			distanceInterval: 10,
-			timeInterval: 5000,
+			// No distance filter: a phone lying still must keep reporting, or the other
+			// person sees a stale or "not updating" pin. Android only filters by distance
+			// when it's set, so time alone paces updates.
+			distanceInterval: 0,
+			timeInterval: 15_000,
 			// iOS would otherwise pause updates when it thinks you're stationary, and miss you leaving.
 			pausesUpdatesAutomatically: false,
 			activityType: Location.ActivityType.Other,
@@ -248,23 +252,85 @@ async function startTracking() {
 	}
 }
 
+/** Beyond this a background fix is cell-tower grade; try for GPS/Wi-Fi before sending it. */
+const COARSE_METERS = 100;
+/** A fix that couldn't be uploaded (offline), sent as soon as the network is back. */
+let pending: LocationSample | null = null;
+let sharpening = false;
+
+/** Background fixes can be cell-only (±1–3 km). Ask the GPS for a few seconds for better. */
+async function sharpen(fix: LocationSample): Promise<LocationSample> {
+	if (sharpening || fix.accuracy == null || fix.accuracy <= COARSE_METERS)
+		return fix;
+	sharpening = true;
+	try {
+		const better = await getAccurateCurrentPosition({
+			target: 30,
+			timeoutMs: 8_000,
+		});
+		return better.accuracy != null && better.accuracy < fix.accuracy
+			? better
+			: fix;
+	} catch {
+		return fix;
+	} finally {
+		sharpening = false;
+	}
+}
+
+async function upload(fix: LocationSample) {
+	const credential = await loadCredential();
+	const uploadKey = credential?.uploadKey;
+	if (!uploadKey) {
+		pending = null;
+		return stopTracking();
+	}
+	try {
+		const active = await locationUploader.location.publish.mutate({
+			uploadKey,
+			...fix,
+		});
+		pending = null;
+		logInfo(
+			"location",
+			"Shared location updated",
+			fix.accuracy == null
+				? "accuracy unknown"
+				: `±${Math.round(fix.accuracy)} m`,
+		);
+		if (!active) {
+			logInfo("location", "Sharing ended; stopping background tracking");
+			await stopTracking();
+		}
+	} catch (error) {
+		logWarn(
+			"location",
+			"Location upload failed; will retry",
+			describeError(error),
+		);
+		// Keep the newest unsent fix; flushPendingLocation sends it on reconnect.
+		if (!pending || pending.sampledAt < fix.sampledAt) pending = fix;
+		throw error;
+	}
+}
+
+/** Sends the fix that failed while offline. Safe to call in the background. */
+export const flushPendingLocation = () =>
+	serialize(async () => {
+		if (pending) await upload(pending);
+	});
+
 if (Platform.OS !== "web") {
 	TaskManager.defineTask<{ locations: Location.LocationObject[] }>(
 		task,
 		async ({ data, error }) => {
 			const latest = pickBestLocation(data?.locations);
+			if (error)
+				logWarn("location", "Background location error", describeError(error));
 			if (error || !latest) return;
-			await serialize(async () => {
-				const credential = await loadCredential();
-				const uploadKey = credential?.uploadKey;
-				if (!uploadKey) return stopTracking();
-				const active = await locationUploader.location.publish.mutate({
-					uploadKey,
-					...sample(latest),
-				});
-				if (!active) await stopTracking();
-			}).catch(() => {
-				/* The next fix or reconnect will retry. */
+			const fix = await sharpen(sample(latest));
+			await serialize(() => upload(fix)).catch(() => {
+				/* Kept as pending; the next fix or reconnect will retry. */
 			});
 		},
 	);

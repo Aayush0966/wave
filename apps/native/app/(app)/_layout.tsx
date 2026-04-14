@@ -1,7 +1,7 @@
 import { Stack } from "expo-router";
 import { useEffect } from "react";
 import { useChatList } from "@/hooks/useChatList";
-import { logError, logInfo } from "@/lib/logger";
+import { describeError, logError, logInfo } from "@/lib/logger";
 import { pusherClient } from "@/lib/pusher-client";
 
 export default function AppLayout() {
@@ -14,11 +14,7 @@ export default function AppLayout() {
 		const onStateChange = (states: { previous: string; current: string }) =>
 			logInfo("realtime", `Realtime ${states.previous} → ${states.current}`);
 		const onError = (error: unknown) =>
-			logError(
-				"realtime",
-				"Realtime connection error",
-				error instanceof Error ? error.message : String(error),
-			);
+			logError("realtime", "Realtime connection error", describeError(error));
 		connection.bind("state_change", onStateChange);
 		connection.bind("error", onError);
 		return () => {
@@ -32,7 +28,7 @@ export default function AppLayout() {
 			<Stack.Screen name="logs" />
 			<Stack.Screen
 				name="chat/[chatId]/index"
-				getId={({ params }) =>
+				dangerouslySingular={(_name, params) =>
 					typeof params?.chatId === "string" ? params.chatId : undefined
 				}
 			/>

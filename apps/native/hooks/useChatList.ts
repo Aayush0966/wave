@@ -123,9 +123,16 @@ function useAppBadge(mutedKey: string) {
 	});
 	useEffect(() => {
 		if (Platform.OS === "web") return;
-		void import("expo-notifications")
-			.then((notifications) => notifications.setBadgeCountAsync(unread))
-			.catch(() => {});
+		const apply = () =>
+			void import("expo-notifications")
+				.then((notifications) => notifications.setBadgeCountAsync(unread))
+				.catch(() => {});
+		apply();
+		// Some launchers drop a count set while Wave was in front; set it again on leaving.
+		const subscription = AppState.addEventListener("change", (state) => {
+			if (state === "background") apply();
+		});
+		return () => subscription.remove();
 	}, [unread]);
 }
 

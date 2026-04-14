@@ -13,8 +13,8 @@ import { AppState, Platform } from "react-native";
 import { activeChat } from "@/lib/active-chat";
 import { apiClient } from "@/lib/api-client";
 import { usePreferencesStore } from "@/lib/appearance";
-import { refreshLiveLocation } from "@/lib/live-location";
-import { logError, logInfo } from "@/lib/logger";
+import { flushPendingLocation, refreshLiveLocation } from "@/lib/live-location";
+import { logError, logInfo, logWarn } from "@/lib/logger";
 import { openChat } from "@/lib/navigation";
 import { pusherClient } from "@/lib/pusher-client";
 
@@ -28,9 +28,27 @@ type PushStatus =
 	| "firebase-config-required"
 	| "unavailable";
 
-export const usePushStatus = create<{ status: PushStatus }>()(() => ({
+export const usePushStatus = create<{
+	status: PushStatus;
+	canAskAgain: boolean;
+}>()(() => ({
 	status: "checking",
+	canAskAgain: true,
 }));
+
+let askedThisLaunch = false;
+
+/** "Turn on" from the banner: ask if Android still lets us, otherwise open Wave's settings. */
+export async function enableNotifications() {
+	const notifications = await import("expo-notifications");
+	const current = await notifications.getPermissionsAsync();
+	if (!current.granted && current.canAskAgain) {
+		const result = await notifications.requestPermissionsAsync();
+		if (result.granted) return;
+	}
+	const { Linking } = await import("react-native");
+	await Linking.openSettings();
+}
 
 // Serialize writes so an old mute list cannot replace newer settings on the server.
 let registration = Promise.resolve();
@@ -45,7 +63,12 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 				void refreshLiveLocation(userId).catch(() => {});
 		};
 		const network = NetInfo.addEventListener((state) => {
-			if (state.isConnected && !connected) refresh();
+			if (state.isConnected && !connected) {
+				// Back online (Wi-Fi or data): push the fix we couldn't send, even with Wave
+				// in the background, then take a fresh one if Wave is open.
+				void flushPendingLocation().catch(() => {});
+				refresh();
+			}
 			connected = !!state.isConnected;
 		});
 		const foreground = AppState.addEventListener("change", (state) => {
@@ -88,18 +111,36 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 						shouldShowBanner: show,
 						shouldShowList: show,
 						shouldPlaySound: show,
-						shouldSetBadge: false,
+						// Lets the server's unread total land on the app icon too.
+						shouldSetBadge: true,
 					};
 				},
 			});
 			const open = (response: NotificationResponse | null) => {
 				if (!response) return;
 				const data = response.notification.request.content.data;
+				logInfo(
+					"push",
+					"Notification tapped",
+					typeof data?.type === "string" ? data.type : "message",
+				);
 				notifications.clearLastNotificationResponse();
 				if (data?.userId === userId && typeof data.chatId === "string")
 					openChat(data.chatId);
 			};
 			const taps = notifications.addNotificationResponseReceivedListener(open);
+			const received = notifications.addNotificationReceivedListener(
+				(notification) =>
+					logInfo(
+						"push",
+						"Notification received",
+						`${AppState.currentState}, ${
+							typeof notification.request.content.data?.type === "string"
+								? notification.request.content.data.type
+								: "message"
+						}`,
+					),
+			);
 			open(notifications.getLastNotificationResponse());
 			const canNotify = (permission: NotificationPermissionsStatus) =>
 				permission.granted ||
@@ -122,11 +163,25 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 							})
 						: null;
 				let permission = await notifications.getPermissionsAsync();
-				if (permission.status === "undetermined" && !cancelled)
+				// Ask again whenever Android still allows it (not just the first time), once
+				// per launch; a "denied" here otherwise means no notifications outside Wave, ever.
+				if (
+					!canNotify(permission) &&
+					permission.canAskAgain &&
+					!askedThisLaunch &&
+					!cancelled
+				) {
+					askedThisLaunch = true;
 					permission = await notifications.requestPermissionsAsync();
+				}
 				if (cancelled) return;
 				if (!canNotify(permission)) {
-					logInfo("push", "Push permission not granted", permission.status);
+					logWarn(
+						"push",
+						"Notifications are off for Wave — nothing will arrive outside the app",
+						`${permission.status}, can ask again: ${permission.canAskAgain}`,
+					);
+					usePushStatus.setState({ canAskAgain: permission.canAskAgain });
 					return setStatus("permission-required");
 				}
 				if (channel?.importance === notifications.AndroidImportance.NONE) {
@@ -221,6 +276,7 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 			cleanup = () => {
 				clearTimeout(timer);
 				taps.remove();
+				received.remove();
 				tokens.remove();
 				network();
 				foreground.remove();

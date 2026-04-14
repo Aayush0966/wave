@@ -1,16 +1,10 @@
-import { formatLastSeen, useChatStore } from "@wave/state";
+import { useChatStore } from "@wave/state";
 import { View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { Text } from "@/components/ui/Text";
 import { useNow } from "@/hooks/useNow";
-import { usePeerPresence } from "@/hooks/usePresence";
+import { describePresence, usePeerPresence } from "@/hooks/usePresence";
 import { useTypers } from "@/hooks/useTypers";
-
-const clientNames: Record<string, string> = {
-	ios: "on iPhone",
-	android: "on phone",
-	web: "on the web",
-};
 
 /** The most specific thing we know: typing, recording, reading, open, away or last seen. */
 export default function ChatPresence({
@@ -23,9 +17,6 @@ export default function ChatPresence({
 	peerUserId?: string;
 }) {
 	const now = useNow(15_000);
-	const online = useChatStore(
-		(state) => !!state.presenceByChat[chatId]?.some((id) => id !== senderId),
-	);
 	const activity = useChatStore((state) => {
 		const people = state.activityByChat[chatId] ?? {};
 		let recording = false;
@@ -41,8 +32,7 @@ export default function ChatPresence({
 	const sync = useChatStore((state) => state.syncState[chatId]);
 	const typers = useTypers(chatId, senderId);
 	const peer = usePeerPresence(peerUserId);
-	const state = peer?.state;
-	const away = online && state === "background";
+	const status = describePresence(peer, new Date(now));
 
 	const [label, live] =
 		connection !== "connected"
@@ -55,21 +45,9 @@ export default function ChatPresence({
 						? ["Recording a voice message…", true]
 						: activity === "viewing"
 							? ["In this chat", true]
-							: online && !away
-								? [
-										peer?.client && clientNames[peer.client]
-											? `Online ${clientNames[peer.client]}`
-											: "Online",
-										true,
-									]
-								: away
-									? ["Away · Wave is in the background", false]
-									: peer?.lastSeenAt && !peer.hidden
-										? [
-												`Last seen ${formatLastSeen(peer.lastSeenAt, new Date(now))}`,
-												false,
-											]
-										: ["Offline", false];
+							: status
+								? [status.label, status.live]
+								: ["", false];
 	return (
 		<View style={{ height: 16 }} accessibilityLiveRegion="polite">
 			{/* Keyed by label so each status change crossfades instead of snapping. */}

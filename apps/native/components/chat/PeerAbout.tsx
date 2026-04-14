@@ -1,18 +1,12 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { formatLastSeen, formatReplyTime, localTimeIn } from "@wave/state";
+import { formatReplyTime, localTimeIn } from "@wave/state";
 import { View } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
 import type { IconName } from "@/components/ui/IconButton";
 import { Text } from "@/components/ui/Text";
 import { useNow } from "@/hooks/useNow";
-import { usePeerPresence } from "@/hooks/usePresence";
+import { describePresence, usePeerPresence } from "@/hooks/usePresence";
 import { useTheme } from "@/lib/theme";
-
-const clientNames: Record<string, string> = {
-	ios: "iPhone",
-	android: "Android phone",
-	web: "the web",
-};
 
 const partOfDay = (hour: number) =>
 	hour < 5
@@ -39,40 +33,28 @@ export default function PeerAbout({
 	if (!peer) return null;
 	const local = localTimeIn(peer.timeZone, now);
 	const first = name.split(" ")[0] || name;
+	const described = describePresence(peer, now, first);
 	const status: {
 		icon: IconName;
 		label: string;
 		value: string;
 		live?: boolean;
-	} = peer.hidden
-		? {
-				icon: "eye-off-outline",
-				label: "Status",
-				value:
-					peer.hiddenBy === "yours"
-						? "Hidden because you turned off last seen"
-						: `${first} keeps last seen private`,
-			}
-		: peer.state === "active"
-			? {
-					icon: "radio-button-on",
-					label: "Status",
-					value: `Online${peer.client && clientNames[peer.client] ? ` on ${clientNames[peer.client]}` : ""}`,
-					live: true,
-				}
-			: peer.state === "background"
-				? {
-						icon: "moon-outline",
-						label: "Status",
-						value: "Away · Wave is in the background",
-					}
-				: {
-						icon: "time-outline",
-						label: "Last seen",
-						value: peer.lastSeenAt
-							? `${formatLastSeen(peer.lastSeenAt, now)}${peer.client && clientNames[peer.client] ? ` on ${clientNames[peer.client]}` : ""}`
-							: "A while ago",
-					};
+	} = {
+		icon:
+			described?.kind === "hidden"
+				? "eye-off-outline"
+				: described?.kind === "online"
+					? "radio-button-on"
+					: described?.kind === "background"
+						? "moon-outline"
+						: "time-outline",
+		label: described?.kind === "offline" ? "Last seen" : "Status",
+		value:
+			described?.kind === "offline"
+				? described.detail.replace(/^Last seen /, "")
+				: (described?.detail ?? ""),
+		live: described?.live,
+	};
 	const rows = [
 		status,
 		...(local

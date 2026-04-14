@@ -145,6 +145,8 @@ export async function sendExpoPush(
 }
 
 async function sendPush(message: MessageFull, senderId: string) {
+	// Theme and nickname notices show in the chat, not as a buzz on the phone.
+	if (message.messageType === "SYSTEM") return;
 	const [devices, sender] = await Promise.all([
 		prisma.pushDevice.findMany({
 			where: {

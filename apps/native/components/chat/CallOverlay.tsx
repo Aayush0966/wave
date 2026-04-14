@@ -37,7 +37,13 @@ function IncomingRinger() {
 	return null;
 }
 
-function Duration({ startedAt, compact }: { startedAt: number; compact: boolean }) {
+function Duration({
+	startedAt,
+	compact,
+}: {
+	startedAt: number;
+	compact: boolean;
+}) {
 	const now = useNow(1_000);
 	return (
 		<Text
@@ -238,7 +244,9 @@ export default function CallOverlay() {
 						<>
 							<CallControl
 								icon={
-									video.cameraEnabled ? "videocam-outline" : "videocam-off-outline"
+									video.cameraEnabled
+										? "videocam-outline"
+										: "videocam-off-outline"
 								}
 								label={video.cameraEnabled ? "Camera off" : "Camera on"}
 								selected={!video.cameraEnabled}
