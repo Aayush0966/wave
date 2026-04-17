@@ -1,5 +1,4 @@
 import { create } from "@wave/state";
-import * as LocalAuthentication from "expo-local-authentication";
 import { AppState, Platform } from "react-native";
 import { describeError, logInfo, logWarn } from "./logger";
 import { storage } from "./storage";
@@ -23,10 +22,30 @@ export const useAppLock = create<AppLock>()(() => ({
 
 export type LockMethod = { available: boolean; label: string };
 
+/**
+ * expo-local-authentication is a native module, so an over-the-air update can
+ * ship this file but cannot add the native part to an installed app. On a
+ * build that predates the module the static import throws at load time and
+ * blanks the whole app (versionCode 16, Dec 6 2026), so load it lazily and
+ * treat a missing module as "lock unavailable" instead of crashing. The lock
+ * simply stays off until the app is rebuilt with the native module.
+ */
+type LocalAuthenticationModule = typeof import("expo-local-authentication");
+let localAuthPromise: Promise<LocalAuthenticationModule | null> | null = null;
+function getLocalAuthentication(): Promise<LocalAuthenticationModule | null> {
+	if (!localAuthPromise) {
+		localAuthPromise = import("expo-local-authentication").catch(() => null);
+	}
+	return localAuthPromise;
+}
+
 /** "Face unlock", "Fingerprint", etc. for this phone, or why it can't be used. */
 export async function lockMethod(): Promise<LockMethod> {
 	if (Platform.OS === "web")
 		return { available: false, label: "Not on the web" };
+	const LocalAuthentication = await getLocalAuthentication();
+	if (!LocalAuthentication)
+		return { available: false, label: "App lock" };
 	const [hardware, enrolled, types] = await Promise.all([
 		LocalAuthentication.hasHardwareAsync(),
 		LocalAuthentication.isEnrolledAsync(),
@@ -56,6 +75,11 @@ export async function lockMethod(): Promise<LockMethod> {
 }
 
 export async function authenticate(reason = "Unlock Wave") {
+	const LocalAuthentication = await getLocalAuthentication();
+	if (!LocalAuthentication) {
+		logWarn("lock", "App lock is not available on this build");
+		return false;
+	}
 	if (useAppLock.getState().authenticating) return false;
 	useAppLock.setState({ authenticating: true });
 	try {
