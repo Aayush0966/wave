@@ -100,6 +100,34 @@ export default function ChatsScreen() {
 					value={search}
 					onChangeText={setSearch}
 				/>
+				<View className="flex-row flex-wrap gap-2">
+					<Button
+						label="Search messages"
+						compact
+						variant="secondary"
+						onPress={() =>
+							pushOnce("search-messages", () =>
+								router.push({
+									pathname: "/message-library",
+									params: { view: "search" },
+								}),
+							)
+						}
+					/>
+					<Button
+						label="Saved messages"
+						compact
+						variant="secondary"
+						onPress={() =>
+							pushOnce("saved-messages", () =>
+								router.push({
+									pathname: "/message-library",
+									params: { view: "saved" },
+								}),
+							)
+						}
+					/>
+				</View>
 				<View className="flex-row gap-2" accessibilityRole="tablist">
 					{[false, true].map((unread) => {
 						const selected = unreadOnly === unread;

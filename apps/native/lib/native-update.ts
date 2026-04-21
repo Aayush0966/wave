@@ -3,37 +3,25 @@ import { requireOptionalNativeModule } from "expo";
 import { File, Paths } from "expo-file-system";
 import { getContentUriAsync } from "expo-file-system/legacy";
 import { Platform } from "react-native";
-import { z } from "zod";
-import { isNewerVersionCode } from "./native-update-version";
 import { logError, logInfo, logWarn } from "./logger";
+import {
+	apkName,
+	fetchNativeUpdate,
+	type NativeUpdate,
+} from "./native-update-release";
+import { isNewerVersionCode } from "./native-update-version";
 import { storage } from "./storage";
+import type { UpdateCheck } from "./update-status";
 
-const repo = "Aayush0966/wave";
-const releaseUrl = `https://api.github.com/repos/${repo}/releases/tags/latest`;
-const assetBase = `https://github.com/${repo}/releases/download/latest/`;
 const promptKey = "wave:native-update:last-offered";
-const apkName = "wave-production.apk";
 
-const releaseSchema = z.object({
-	assets: z.array(
-		z.object({ name: z.string(), browser_download_url: z.string() }),
-	),
-});
-const updateSchema = z.object({
-	version: z.string().trim().min(1).max(40),
-	versionCode: z.number().int().positive(),
-	apkUrl: z.string(),
-	publishedAt: z.iso.datetime(),
-});
-
-export type NativeUpdate = z.infer<typeof updateSchema>;
 export const useNativeUpdate = create<{ offer: NativeUpdate | null }>()(() => ({
 	offer: null,
 }));
 
-let checking = false;
+let checking: Promise<NativeUpdate | "unsupported" | "current"> | undefined;
 let lastOffered = 0;
-let cleanedCache = false;
+let clearedOldDownload = false;
 
 const cacheFile = () => new File(Paths.cache, apkName);
 
@@ -45,102 +33,68 @@ function removeCachedApk(file: File) {
 	}
 }
 
-async function fetchNativeUpdate() {
+async function findNativeUpdate() {
+	const { channel } = await import("expo-updates");
+	if (channel !== "production") return "unsupported" as const;
+	const { nativeBuildVersion } = await import("expo-application");
+	if (
+		!nativeBuildVersion ||
+		!Number.isSafeInteger(Number(nativeBuildVersion)) ||
+		!/^\d+$/.test(nativeBuildVersion) ||
+		Number(nativeBuildVersion) < 1
+	)
+		throw new Error("Installed Android build number is unavailable");
+	if (!clearedOldDownload) {
+		removeCachedApk(cacheFile());
+		clearedOldDownload = true;
+	}
 	const controller = new AbortController();
 	const timeout = setTimeout(() => controller.abort(), 10_000);
 	try {
-		const releaseResponse = await fetch(releaseUrl, {
-			headers: { Accept: "application/vnd.github+json" },
-			signal: controller.signal,
-		});
-		if (!releaseResponse.ok) return;
-		const { assets } = releaseSchema.parse(await releaseResponse.json());
-		const assetUrl = (name: string) => {
-			const url = assets.find(
-				(asset) => asset.name === name,
-			)?.browser_download_url;
-			return url?.toLowerCase() === (assetBase + name).toLowerCase()
-				? url
-				: undefined;
-		};
-		const manifestUrl = assetUrl("latest.json");
-		const apkUrl = assetUrl(apkName);
-		if (!manifestUrl || !apkUrl) return;
-
-		const manifestResponse = await fetch(manifestUrl, {
-			signal: controller.signal,
-		});
-		if (!manifestResponse.ok) return;
-		const update = updateSchema.parse(await manifestResponse.json());
-		if (update.apkUrl.toLowerCase() === apkUrl.toLowerCase())
-			return { ...update, apkUrl };
+		const update = await fetchNativeUpdate(fetch, controller.signal);
+		return isNewerVersionCode(update.versionCode, nativeBuildVersion)
+			? update
+			: ("current" as const);
 	} finally {
 		clearTimeout(timeout);
 	}
 }
 
-export async function checkForNativeUpdate(options?: { manual?: boolean }) {
-	if (Platform.OS !== "android" || checking || useNativeUpdate.getState().offer)
-		return;
-	checking = true;
+export async function checkForNativeUpdate(options?: {
+	manual?: boolean;
+}): Promise<UpdateCheck> {
+	if (Platform.OS !== "android" || __DEV__) return { status: "unsupported" };
+	if (useNativeUpdate.getState().offer) return { status: "available" };
 	try {
-		const { channel } = await import("expo-updates");
-		if (channel !== "production") {
-			logInfo(
-				"updates",
-				"Native update check skipped — not the production channel",
-			);
-			return;
-		}
-		if (!cleanedCache) {
-			removeCachedApk(cacheFile());
-			cleanedCache = true;
-		}
-		const { nativeBuildVersion } = await import("expo-application");
-		const update = await fetchNativeUpdate();
-		if (!update) {
-			logInfo("updates", "Native update check: no release found");
-			return;
-		}
-		if (!isNewerVersionCode(update.versionCode, nativeBuildVersion)) {
-			logInfo(
-				"updates",
-				`Native update check: already on the newest build (code ${update.versionCode})`,
-			);
-			return;
-		}
+		checking ??= findNativeUpdate().finally(() => {
+			checking = undefined;
+		});
+		const update = await checking;
+		if (typeof update === "string") return { status: update };
 		const remembered = Number(await storage.get(promptKey)) || 0;
-		// A manual check (Settings → Check for updates) re-offers a build
-		// dismissed earlier instead of staying silent about it.
 		if (
 			!options?.manual &&
 			update.versionCode <= Math.max(lastOffered, remembered)
-		) {
-			logInfo(
-				"updates",
-				`Native update v${update.version} already offered — not showing again`,
-			);
-			return;
-		}
-
-		// Record the offer before showing it so Later, Back, and relaunch all work the same way.
+		)
+			return { status: "available" };
 		lastOffered = update.versionCode;
-		await storage.set(promptKey, String(update.versionCode));
 		useNativeUpdate.setState({ offer: update });
-		logInfo(
-			"updates",
-			`Native update available: v${update.version} (code ${update.versionCode})`,
-		);
+		void storage.set(promptKey, String(update.versionCode));
+		return { status: "available" };
 	} catch (error) {
 		logWarn(
 			"updates",
 			"Native update check failed",
 			error instanceof Error ? error.message : String(error),
 		);
-	} finally {
-		checking = false;
+		return {
+			status: "failed",
+			message: "Couldn’t check for an Android update. Try again in a moment.",
+		};
 	}
 }
+
+export class UpdateDownloadError extends Error {}
 
 type InstallPermission = "allowed" | "denied" | "unavailable";
 
@@ -167,12 +121,15 @@ export async function downloadAndInstallUpdate(
 	onInstalling: () => void,
 ) {
 	const file = cacheFile();
+	const controller = new AbortController();
+	const timeout = setTimeout(() => controller.abort(), 10 * 60_000);
 	logInfo("updates", `Downloading native update v${update.version}…`);
-	const { startActivityAsync } = await import("expo-intent-launcher");
 	try {
+		const { startActivityAsync } = await import("expo-intent-launcher");
 		removeCachedApk(file);
 		try {
 			const task = File.createDownloadTask(update.apkUrl, file, {
+				signal: controller.signal,
 				onProgress: ({ bytesWritten, totalBytes }) =>
 					onProgress(
 						totalBytes > 0
@@ -181,27 +138,42 @@ export async function downloadAndInstallUpdate(
 					),
 			});
 			const downloaded = await task.downloadAsync();
-			if (!downloaded?.size) throw new Error("Empty APK");
+			if (
+				!downloaded?.size ||
+				(update.apkSize && downloaded.size !== update.apkSize)
+			)
+				throw new Error(
+					"The APK is incomplete or no longer matches this release",
+				);
 		} catch (error) {
 			logError(
 				"updates",
 				"Native APK download failed",
 				error instanceof Error ? error.message : String(error),
 			);
-			throw new Error(
-				"The APK download failed. Check your connection and available storage, then try again.",
+			throw new UpdateDownloadError(
+				controller.signal.aborted
+					? "The Android update download timed out. Try again on a stable connection."
+					: "Couldn’t download the Android update. Check your connection and available storage, then try again.",
 			);
 		}
+		clearTimeout(timeout);
 		onInstalling();
 		logInfo("updates", "Opening the installer for the native update");
 		const data = await getContentUriAsync(file.uri);
 		// Keep Android's own failure dialog for installer errors, including signing conflicts.
-		await startActivityAsync("android.intent.action.VIEW", {
-			data,
-			type: "application/vnd.android.package-archive",
-			flags: 1, // FLAG_GRANT_READ_URI_PERMISSION
-		});
+		return (
+			(
+				await startActivityAsync("android.intent.action.INSTALL_PACKAGE", {
+					data,
+					type: "application/vnd.android.package-archive",
+					flags: 1, // FLAG_GRANT_READ_URI_PERMISSION
+					extra: { "android.intent.extra.RETURN_RESULT": true },
+				})
+			).resultCode === -1
+		);
 	} finally {
+		clearTimeout(timeout);
 		removeCachedApk(file);
 	}
 }

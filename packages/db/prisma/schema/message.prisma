@@ -24,6 +24,7 @@ model Message {
     updatedAt         DateTime            @updatedAt
     MessageAttachment MessageAttachment[]
     pin PinnedMessage?
+    savedBy SavedMessage[]
 
     @@index([chatId, createdAt, id])
     @@unique([senderId, clientMessageId])
@@ -104,4 +105,16 @@ model ScheduledMessage {
 
   @@index([sendAt])
   @@index([chatId, senderId])
+}
+
+
+model SavedMessage {
+  userId    String
+  messageId String
+  savedAt   DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@id([userId, messageId])
+  @@index([messageId])
 }

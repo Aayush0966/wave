@@ -27,6 +27,7 @@ model PushDevice {
   token        String   @id
   sessionId    String
   mutedChatIds String[] @default([])
+  quietHours   Json?
   session      Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([sessionId])

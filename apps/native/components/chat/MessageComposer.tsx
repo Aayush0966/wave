@@ -41,6 +41,7 @@ import { useNativeVoiceRecorder } from "@/hooks/useNativeVoiceRecorder";
 import { useChatActivity } from "@/hooks/usePresence";
 import { useCallStore } from "@/lib/call-store";
 import { useConversationColors } from "@/lib/chat-appearance";
+import { setChatDraft, useChatDrafts } from "@/lib/chat-drafts";
 import { capturePhoto, type PickedMedia, pickMedia } from "@/lib/chat-media";
 import { createComposerSendGate } from "@/lib/composer-send-gate";
 import { haptics } from "@/lib/haptics";
@@ -61,6 +62,7 @@ import StickerMaker from "./StickerMaker";
 import VoicePlayer, { pausePlayingVoice, WaveBars } from "./VoicePlayer";
 
 type MessageComposerProps = {
+	userId: string;
 	chatId: string;
 	senderId: string;
 	initialBlocked?: boolean;
@@ -183,6 +185,7 @@ function ComposerAction({
 }
 
 const MessageComposer = ({
+	userId,
 	chatId,
 	senderId,
 	initialBlocked = false,
@@ -233,7 +236,20 @@ const MessageComposer = ({
 		[chatId],
 	);
 	const [file, setFile] = useState<PickedMedia | null>(null);
-	const [content, setContent] = useState("");
+	const savedDraft = useChatDrafts((state) =>
+		state.userId === userId && state.ready
+			? (state.drafts[chatId] ?? "")
+			: undefined,
+	);
+	const [content, setContent] = useState(savedDraft ?? "");
+	const restoredDraft = useRef(savedDraft !== undefined);
+	const savingSubmission = useRef(false);
+	useEffect(() => {
+		if (savedDraft === undefined || restoredDraft.current) return;
+		restoredDraft.current = true;
+		if (edit) normalDraft.current = savedDraft;
+		else setContent(savedDraft);
+	}, [savedDraft, edit]);
 	const [showTools, setShowTools] = useState(false);
 	const [isMultiline, setIsMultiline] = useState(false);
 	const failed = useFailedSends(senderId);
@@ -251,6 +267,7 @@ const MessageComposer = ({
 		onSuccess: (saved, input) => {
 			haptics.send();
 			if (contentRef.current.trim() === input.content) {
+				setChatDraft(userId, chatId, "");
 				setContent("");
 				setIsMultiline(false);
 				stopTyping();
@@ -334,6 +351,8 @@ const MessageComposer = ({
 	};
 	const changeContent = (value: string) => {
 		if (value === content) return;
+		restoredDraft.current = true;
+		if (!edit) setChatDraft(userId, chatId, value);
 		setContent(value);
 		if (!value.length) setIsMultiline(false);
 		if (showTools) setShowTools(false);
@@ -393,8 +412,9 @@ const MessageComposer = ({
 
 	const hasDraft = !!content.trim() || !!file;
 	const showSend = !!edit || hasDraft;
-	const handleSubmit = (action: "draft" | "emoji") => {
+	const handleSubmit = async (action: "draft" | "emoji") => {
 		if (
+			savingSubmission.current ||
 			blocked ||
 			recording ||
 			picking ||
@@ -411,17 +431,33 @@ const MessageComposer = ({
 			reply: reply ?? null,
 			editId: edit?.id,
 		};
-		stopTyping();
-		emojiRequest.current++;
-		setEmojiOpen(false);
-		setFile(null);
-		setContent("");
-		setShowTools(false);
-		setIsMultiline(false);
-		if (edit) useChatStore.getState().setEditDraft(chatId, null);
-		else if (reply) useChatStore.getState().setReplyDraft(chatId, null);
-		haptics.send();
-		sendSubmission(item);
+		savingSubmission.current = true;
+		try {
+			await sendSubmission(item);
+			stopTyping();
+			emojiRequest.current++;
+			setEmojiOpen(false);
+			setFile((current) => (current === file ? null : current));
+			if (contentRef.current === content && action === "draft") {
+				if (!edit) setChatDraft(userId, chatId, "");
+				setContent("");
+				setIsMultiline(false);
+			}
+			setShowTools(false);
+			const current = useChatStore.getState();
+			if (edit && current.editDrafts[chatId]?.id === edit.id)
+				current.setEditDraft(chatId, null);
+			else if (reply && current.replyDrafts[chatId]?.id === reply.id)
+				current.setReplyDraft(chatId, null);
+			haptics.send();
+		} catch {
+			toast.error(
+				"Couldn’t save the message to the outbox. Free up storage and try again.",
+			);
+			sendGate.resetDraft();
+		} finally {
+			savingSubmission.current = false;
+		}
 	};
 
 	const canSchedule =
@@ -583,7 +619,7 @@ const MessageComposer = ({
 					<IconButton
 						icon="close"
 						label="Discard failed message"
-						onPress={() => discardFailure(draft)}
+						onPress={() => void discardFailure(draft)}
 					/>
 				</View>
 			))}
@@ -793,7 +829,7 @@ const MessageComposer = ({
 							submitBehavior={sendOnEnter ? "submit" : "newline"}
 							returnKeyType={sendOnEnter ? "send" : "default"}
 							onSubmitEditing={
-								sendOnEnter ? () => handleSubmit("draft") : undefined
+								sendOnEnter ? () => void handleSubmit("draft") : undefined
 							}
 							multiline
 							maxLength={MAX_MESSAGE_LENGTH}
@@ -855,7 +891,7 @@ const MessageComposer = ({
 								blocked || picking || ((!!edit || !quickEmoji) && !hasDraft)
 							}
 							quickEmoji={quickEmoji}
-							onPress={() => handleSubmit(showSend ? "draft" : "emoji")}
+							onPress={() => void handleSubmit(showSend ? "draft" : "emoji")}
 							onLongPress={
 								canSchedule
 									? () => {

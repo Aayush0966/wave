@@ -71,3 +71,16 @@ export const searchMessagesSchema = z.object({
 	query: z.string().trim().min(1).max(200),
 	cursor: z.string().optional(),
 });
+
+export const browseMessagesSchema = z
+	.object({
+		view: z.enum(["search", "saved", "shared"]),
+		chatId: z.string().min(1).optional(),
+		query: z.string().trim().max(200).optional(),
+		personId: z.string().min(1).optional(),
+		from: z.iso.datetime().optional(),
+		before: z.iso.datetime().optional(),
+		kind: z.enum(["all", "links", "media"]).default("all"),
+		cursor: z.string().min(1).optional(),
+	})
+	.refine((input) => input.view !== "shared" || !!input.chatId);

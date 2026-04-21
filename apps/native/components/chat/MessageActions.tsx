@@ -123,7 +123,7 @@ function Overlay({
 	const [layout] = useState(() => {
 		const initiallyUnsent = isUnsent(target.message);
 		const initiallyOwn = target.message.senderId === currentUserId;
-		const maxItems = initiallyUnsent ? 2 : initiallyOwn ? 6 : 5;
+		const maxItems = initiallyUnsent ? 2 : initiallyOwn ? 7 : 6;
 		const maxMenuHeight = maxItems * ITEM_HEIGHT + 44;
 		const showBar = !initiallyUnsent;
 		const minTop = insets.top + 12 + (showBar ? BAR_HEIGHT + GAP : 0);
@@ -166,6 +166,7 @@ function Overlay({
 			onRevealMessage?.();
 			useChatStore.getState().hideMessage(chatId, messageId);
 			void utils.chat.getUserChats.invalidate();
+			void utils.message.browse.invalidate();
 			close(true);
 		},
 		onError: () => setError("Could not delete this message. Please try again."),
@@ -176,6 +177,7 @@ function Overlay({
 			onRevealMessage?.();
 			useChatStore.getState().applyUnsentMessage(deserializeMessage(removed));
 			void utils.chat.getUserChats.invalidate();
+			void utils.message.browse.invalidate();
 			close(true);
 		},
 		onError: () =>
@@ -197,6 +199,20 @@ function Overlay({
 		},
 		onError: (pinError) => setError(pinError.message),
 	});
+	const savedStatus = trpc.message.savedStatus.useQuery(
+		{ messageId: message.id },
+		{ enabled: confirmed && !unsent },
+	);
+	const save = trpc.message.save.useMutation({
+		onSuccess: ({ saved }) => {
+			utils.message.savedStatus.setData({ messageId: message.id }, saved);
+			void utils.message.browse.invalidate();
+			toast.success(saved ? "Message saved" : "Removed from saved messages");
+			close();
+		},
+		onError: () => setError("Couldn’t change this saved message. Try again."),
+	});
+
 	const sticker = message.messageType === "STICKER";
 	const stickerUrl = message.MessageAttachment[0]?.attachmentUrl;
 	const saveSticker = trpc.sticker.saveFromMessage.useMutation({
@@ -418,6 +434,23 @@ function Overlay({
 									onPress={() => {
 										setError(null);
 										pin.mutate({ messageId: message.id, pinned: !pinned });
+									}}
+								/>
+							)}
+							{confirmed && !unsent && (
+								<MenuItem
+									label={
+										savedStatus.data ? "Remove from saved" : "Save message"
+									}
+									icon={savedStatus.data ? "bookmark" : "bookmark-outline"}
+									pending={save.isPending}
+									disabled={save.isPending || savedStatus.isFetching}
+									onPress={() => {
+										setError(null);
+										save.mutate({
+											messageId: message.id,
+											saved: !savedStatus.data,
+										});
 									}}
 								/>
 							)}

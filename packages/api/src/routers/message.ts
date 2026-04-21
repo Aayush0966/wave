@@ -1,5 +1,6 @@
 import { TRPCError } from "@trpc/server";
 import {
+	browseMessagesSchema,
 	createManyMessageSeenSchema,
 	createMessageSchema,
 	editMessageSchema,
@@ -28,6 +29,33 @@ async function releaseForChat(ctx: Context, chatId: string) {
 }
 
 export const message = router({
+	browse: protectedProcedure
+		.input(browseMessagesSchema)
+		.query(({ ctx, input }) =>
+			ctx.repos.message.browse(ctx.session.user.id, input),
+		),
+	savedStatus: protectedProcedure
+		.input(z.object({ messageId: z.string().min(1) }))
+		.query(({ ctx, input }) =>
+			ctx.repos.message.getSavedStatus(ctx.session.user.id, input.messageId),
+		),
+	save: protectedProcedure
+		.input(z.object({ messageId: z.string().min(1), saved: z.boolean() }))
+		.mutation(async ({ ctx, input }) => {
+			if (
+				!(await ctx.repos.message.setSaved(
+					ctx.session.user.id,
+					input.messageId,
+					input.saved,
+				))
+			)
+				throw new TRPCError({
+					code: "NOT_FOUND",
+					message: "This message is unavailable.",
+				});
+			return { saved: input.saved };
+		}),
+
 	getPins: protectedProcedure
 		.input(z.object({ chatId: z.string().min(1) }))
 		.query(async ({ input, ctx }) => {
