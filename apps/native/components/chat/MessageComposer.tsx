@@ -28,10 +28,8 @@ import Animated, {
 	FadeOut,
 	FadeOutDown,
 	interpolateColor,
-	LinearTransition,
 	useAnimatedStyle,
 	useDerivedValue,
-	useSharedValue,
 	withTiming,
 } from "react-native-reanimated";
 import { IconButton } from "@/components/ui/IconButton";
@@ -214,14 +212,7 @@ const MessageComposer = ({
 	const emojiRequest = useRef(0);
 	const normalDraft = useRef("");
 	const inputRef = useRef<TextInputInstance>(null);
-	const inputFocus = useSharedValue(0);
-	const inputStyle = useAnimatedStyle(() => ({
-		borderColor: interpolateColor(
-			inputFocus.value,
-			[0, 1],
-			[colors.border, colors.accent],
-		),
-	}));
+	const [inputFocused, setInputFocused] = useState(false);
 	const selection = useRef<{ start: number; end: number } | null>(null);
 	const stopTyping = () => {
 		if (typingTimer.current) clearTimeout(typingTimer.current);
@@ -727,12 +718,7 @@ const MessageComposer = ({
 					/>
 				</View>
 			) : (
-				<Animated.View
-					layout={LinearTransition.duration(180).easing(
-						Easing.out(Easing.cubic),
-					)}
-					className="flex-row items-end gap-1.5 px-2.5 py-2"
-				>
+				<View className="flex-row items-end gap-1.5 px-2.5 py-2">
 					{content.length > 0 && !showTools ? (
 						<Animated.View
 							key="tools-collapsed"
@@ -795,12 +781,11 @@ const MessageComposer = ({
 							/>
 						</Animated.View>
 					)}
-					<Animated.View
-						layout={LinearTransition.duration(180).easing(
-							Easing.out(Easing.cubic),
-						)}
+					<View
 						className={`flex-1 flex-row items-end border bg-raised pr-1 pl-4 ${isMultiline ? "rounded-2xl" : "rounded-[22px]"}`}
-						style={inputStyle}
+						style={{
+							borderColor: inputFocused ? colors.accent : colors.border,
+						}}
 					>
 						<TextInput
 							ref={inputRef}
@@ -818,11 +803,11 @@ const MessageComposer = ({
 							}}
 							onFocus={() => {
 								emojiRequest.current++;
-								inputFocus.value = withTiming(1, motion.quick);
+								setInputFocused(true);
 								setEmojiOpen(false);
 							}}
 							onBlur={() => {
-								inputFocus.value = withTiming(0, motion.quick);
+								setInputFocused(false);
 								stopTyping();
 							}}
 							editable={!blocked}
@@ -883,7 +868,7 @@ const MessageComposer = ({
 								}}
 							/>
 						</View>
-					</Animated.View>
+					</View>
 					<View className="pb-0.5">
 						<ComposerAction
 							showSend={showSend || !quickEmoji}
@@ -903,7 +888,7 @@ const MessageComposer = ({
 							}
 						/>
 					</View>
-				</Animated.View>
+				</View>
 			)}
 			<StickerMaker
 				visible={makingSticker}
