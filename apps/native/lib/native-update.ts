@@ -10,17 +10,13 @@ import {
 	type NativeUpdate,
 } from "./native-update-release";
 import { isNewerVersionCode } from "./native-update-version";
-import { storage } from "./storage";
 import type { UpdateCheck } from "./update-status";
-
-const promptKey = "wave:native-update:last-offered";
 
 export const useNativeUpdate = create<{ offer: NativeUpdate | null }>()(() => ({
 	offer: null,
 }));
 
 let checking: Promise<NativeUpdate | "unsupported" | "current"> | undefined;
-let lastOffered = 0;
 let clearedOldDownload = false;
 
 const cacheFile = () => new File(Paths.cache, apkName);
@@ -60,9 +56,7 @@ async function findNativeUpdate() {
 	}
 }
 
-export async function checkForNativeUpdate(options?: {
-	manual?: boolean;
-}): Promise<UpdateCheck> {
+export async function checkForNativeUpdate(): Promise<UpdateCheck> {
 	if (Platform.OS !== "android" || __DEV__) return { status: "unsupported" };
 	if (useNativeUpdate.getState().offer) return { status: "available" };
 	try {
@@ -71,15 +65,7 @@ export async function checkForNativeUpdate(options?: {
 		});
 		const update = await checking;
 		if (typeof update === "string") return { status: update };
-		const remembered = Number(await storage.get(promptKey)) || 0;
-		if (
-			!options?.manual &&
-			update.versionCode <= Math.max(lastOffered, remembered)
-		)
-			return { status: "available" };
-		lastOffered = update.versionCode;
 		useNativeUpdate.setState({ offer: update });
-		void storage.set(promptKey, String(update.versionCode));
 		return { status: "available" };
 	} catch (error) {
 		logWarn(
