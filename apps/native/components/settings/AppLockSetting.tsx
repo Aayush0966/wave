@@ -12,6 +12,7 @@ import { useTheme } from "@/lib/theme";
 export default function AppLockSetting() {
 	const { colors } = useTheme();
 	const enabled = useAppLock((state) => state.enabled);
+	const error = useAppLock((state) => state.error);
 	const [method, setMethod] = useState<LockMethod | null>(null);
 	const [busy, setBusy] = useState(false);
 	useEffect(() => {
@@ -20,19 +21,27 @@ export default function AppLockSetting() {
 			.catch(() => setMethod({ available: false, label: "App lock" }));
 	}, []);
 	if (Platform.OS === "web") return null;
-	const label = method?.label ?? "Face unlock";
+	const label = method?.label ?? "Screen lock";
+	const title = method?.available ? `Lock with ${label}` : "App lock";
 	return (
 		<View className="flex-row items-center justify-between gap-4">
 			<View className="flex-1">
-				<Text variant="heading">Lock with {label}</Text>
+				<Text variant="heading">{title}</Text>
 				<Text variant="caption" tone="muted" className="mt-0.5">
-					{method && !method.available
-						? "Set up face unlock, a fingerprint or a screen lock on this phone first."
-						: "Ask for your face, fingerprint or PIN when you open Wave or come back to it after 30 seconds."}
+					{method?.needsBuild
+						? "Install the latest Wave build to use app lock on this device."
+						: method && !method.available
+							? "Set up a screen lock in your device settings to use app lock."
+							: "Require your face, fingerprint or PIN when you open Wave or return to it."}
 				</Text>
+				{error && (
+					<Text variant="caption" tone="danger" accessibilityRole="alert">
+						{error}
+					</Text>
+				)}
 			</View>
 			<Switch
-				accessibilityLabel={`Lock with ${label}`}
+				accessibilityLabel={title}
 				value={!!enabled}
 				disabled={busy || !method?.available}
 				onValueChange={(next) => {

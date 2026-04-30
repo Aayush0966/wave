@@ -22,7 +22,7 @@ import { Toaster } from "@/components/ui/Toaster";
 import { hideSplash, useAppStartup } from "@/hooks/useAppStartup";
 import { startActivityLogging, useScreenLogging } from "@/lib/activity-log";
 import { setAndroidNavigationBar } from "@/lib/android-navigation-bar";
-import { startAppLock } from "@/lib/app-lock";
+import { startAppLock, useAppLock } from "@/lib/app-lock";
 import { callsSupported, listenForCalls } from "@/lib/call-client";
 import { loadChatDrafts } from "@/lib/chat-drafts";
 import { describeError, initLogger, logError } from "@/lib/logger";
@@ -62,6 +62,8 @@ export default function RootLayout() {
 	const { session, preferencesReady, status, retry, openSignIn } =
 		useAppStartup();
 	const userId = session?.user.id;
+	const locked = useAppLock((state) => state.locked);
+	const showLock = !!session && locked;
 	const { dark, colors } = useTheme();
 	useEffect(() => {
 		loadChatDrafts(userId ?? "");
@@ -90,23 +92,28 @@ export default function RootLayout() {
 				<KeyboardProvider statusBarTranslucent navigationBarTranslucent>
 					<TRPCProvider>
 						<ThemeProvider value={navigationTheme(dark)}>
-							<Stack
-								screenOptions={{
-									headerShown: false,
-									contentStyle: { backgroundColor: colors.background },
-								}}
-							>
-								<Stack.Protected guard={!!session}>
-									<Stack.Screen name="(app)" />
-								</Stack.Protected>
-								<Stack.Protected guard={!session}>
-									<Stack.Screen name="(auth)" options={{ animation: "fade" }} />
-								</Stack.Protected>
-							</Stack>
+							{showLock ? (
+								<AppLockGate />
+							) : (
+								<Stack
+									screenOptions={{
+										headerShown: false,
+										contentStyle: { backgroundColor: colors.background },
+									}}
+								>
+									<Stack.Protected guard={!!session}>
+										<Stack.Screen name="(app)" />
+									</Stack.Protected>
+									<Stack.Protected guard={!session}>
+										<Stack.Screen
+											name="(auth)"
+											options={{ animation: "fade" }}
+										/>
+									</Stack.Protected>
+								</Stack>
+							)}
 							<Toaster />
-							{callsSupported && <CallOverlay />}
-							{/* Above everything, including an incoming call, until you unlock. */}
-							<AppLockGate active={!!session} />
+							{!showLock && callsSupported && <CallOverlay />}
 						</ThemeProvider>
 					</TRPCProvider>
 				</KeyboardProvider>

@@ -5,23 +5,31 @@ import { describeError, logInfo, logWarn } from "./logger";
 import { storage } from "./storage";
 
 const KEY = "wave.app-lock";
-/** Quick trips out (photo picker, permission dialogs, a glance at another app) don't relock. */
-const GRACE_MS = 30_000;
 
 type AppLock = {
 	/** null until the saved setting has loaded. */
 	enabled: boolean | null;
 	locked: boolean;
 	authenticating: boolean;
+	foreground: boolean;
+	error: string | null;
 };
 
 export const useAppLock = create<AppLock>()(() => ({
 	enabled: null,
 	locked: true,
 	authenticating: false,
+	foreground:
+		AppState.currentState !== "background" &&
+		AppState.currentState !== "inactive",
+	error: null,
 }));
 
-export type LockMethod = { available: boolean; label: string };
+export type LockMethod = {
+	available: boolean;
+	label: string;
+	needsBuild?: boolean;
+};
 
 /**
  * expo-local-authentication is a native module, so an over-the-air update can
@@ -52,7 +60,7 @@ export async function lockMethod(): Promise<LockMethod> {
 		return { available: false, label: "Not on the web" };
 	const LocalAuthentication = await getLocalAuthentication();
 	if (!LocalAuthentication)
-		return { available: false, label: "App lock" };
+		return { available: false, label: "App lock", needsBuild: true };
 	const [hardware, enrolled, types] = await Promise.all([
 		LocalAuthentication.hasHardwareAsync(),
 		LocalAuthentication.isEnrolledAsync(),
@@ -82,68 +90,97 @@ export async function lockMethod(): Promise<LockMethod> {
 }
 
 export async function authenticate(reason = "Unlock Wave") {
-	const LocalAuthentication = await getLocalAuthentication();
-	if (!LocalAuthentication) {
-		logWarn("lock", "App lock is not available on this build");
-		return false;
-	}
 	if (useAppLock.getState().authenticating) return false;
-	useAppLock.setState({ authenticating: true });
+	useAppLock.setState({ authenticating: true, error: null });
 	try {
+		const LocalAuthentication = await getLocalAuthentication();
+		if (!LocalAuthentication) {
+			useAppLock.setState({
+				error: "Install the latest Wave build to use app lock on this device.",
+			});
+			return false;
+		}
 		const result = await LocalAuthentication.authenticateAsync({
 			promptMessage: reason,
-			// Android face unlock is usually "weak" biometrics; allow it, with PIN fallback.
 			biometricsSecurityLevel: "weak",
 			disableDeviceFallback: false,
 			cancelLabel: "Cancel",
 		});
-		if (result.success) logInfo("lock", "Unlocked");
-		else logWarn("lock", "Unlock failed", result.error);
+		if (result.success) {
+			logInfo("lock", "Device authentication succeeded");
+		} else {
+			logWarn("lock", "Device authentication failed", result.error);
+			useAppLock.setState({
+				error:
+					result.error === "not_enrolled" ||
+					result.error === "not_available" ||
+					result.error === "passcode_not_set"
+						? "Set up a screen lock in your device settings, then try again."
+						: "Couldn’t verify it was you. Try unlocking again.",
+			});
+		}
 		return result.success;
 	} catch (error) {
 		logWarn("lock", "Unlock error", describeError(error));
+		useAppLock.setState({
+			error: "Couldn’t open your device’s unlock prompt. Try again.",
+		});
 		return false;
 	} finally {
 		useAppLock.setState({ authenticating: false });
 	}
 }
 
+let unlockOnResume = false;
+
 export async function unlock() {
-	if (await authenticate()) useAppLock.setState({ locked: false });
+	if (!(await authenticate())) return;
+	if (useAppLock.getState().foreground) useAppLock.setState({ locked: false });
+	else unlockOnResume = true;
 }
 
 export async function setAppLockEnabled(enabled: boolean) {
 	// Prove it's you (and that the lock works on this phone) before turning it on or off.
 	if (!(await authenticate(enabled ? "Turn on app lock" : "Turn off app lock")))
 		return false;
+	if (!(await storage.set(KEY, enabled ? "on" : "off"))) {
+		useAppLock.setState({
+			error: "Couldn’t save the app lock setting. Try again.",
+		});
+		return false;
+	}
 	useAppLock.setState({ enabled, locked: false });
-	await storage.set(KEY, enabled ? "on" : "off");
 	logInfo("lock", enabled ? "App lock turned on" : "App lock turned off");
 	return true;
 }
 
 let started = false;
 
-/** Loads the setting and relocks when Wave returns after being away for a while. */
+/** Loads the setting and locks as soon as the app enters the background. */
 export function startAppLock() {
-	if (started || Platform.OS === "web") {
+	if (started) return;
+	started = true;
+	if (Platform.OS === "web") {
 		useAppLock.setState({ enabled: false, locked: false });
 		return;
 	}
-	started = true;
 	void storage.get(KEY).then((value) => {
 		const enabled = value === "on";
 		useAppLock.setState({ enabled, locked: enabled });
 	});
-	let leftAt: number | null = null;
 	AppState.addEventListener("change", (state) => {
 		const { enabled, authenticating } = useAppLock.getState();
-		// The system unlock prompt itself backgrounds the app on Android.
-		if (!enabled || authenticating) return;
-		if (state === "background") leftAt = Date.now();
-		else if (state === "active" && leftAt !== null) {
-			if (Date.now() - leftAt > GRACE_MS) useAppLock.setState({ locked: true });
-			leftAt = null;
+		// Android may launch an OS credential activity during authentication.
+		if (state === "active" && unlockOnResume) {
+			unlockOnResume = false;
+			useAppLock.setState({ foreground: true, locked: false });
+			return;
 		}
+		useAppLock.setState({
+			foreground: state === "active",
+			...(state === "background" &&
+				enabled &&
+				!authenticating && { locked: true, error: null }),
+		});
 	});
 }
