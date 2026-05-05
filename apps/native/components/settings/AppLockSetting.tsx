@@ -21,8 +21,7 @@ export default function AppLockSetting() {
 			.catch(() => setMethod({ available: false, label: "App lock" }));
 	}, []);
 	if (Platform.OS === "web") return null;
-	const label = method?.label ?? "Screen lock";
-	const title = method?.available ? `Lock with ${label}` : "App lock";
+	const title = "App lock";
 	return (
 		<View className="flex-row items-center justify-between gap-4">
 			<View className="flex-1">
