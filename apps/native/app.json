@@ -25,6 +25,8 @@
       "softwareKeyboardLayoutMode": "resize",
       "permissions": [
         "android.permission.CAMERA",
+        "android.permission.BLUETOOTH",
+        "android.permission.BLUETOOTH_CONNECT",
         "android.permission.REQUEST_INSTALL_PACKAGES",
         "android.permission.RECORD_AUDIO",
         "android.permission.MODIFY_AUDIO_SETTINGS",
@@ -41,7 +43,7 @@
         "android.permission.FOREGROUND_SERVICE_LOCATION",
         "android.permission.POST_NOTIFICATIONS"
       ],
-      "versionCode": 16
+      "versionCode": 18
     },
     "web": {
       "output": "static",
@@ -78,13 +80,13 @@
         "expo-image-picker",
         {
           "photosPermission": "Wave uses your photo library so you can share photos and videos in conversations.",
-          "cameraPermission": "Wave uses your camera for video calls and photos you share in conversations."
+          "cameraPermission": "Wave uses your camera for video calls and to record photos and videos you share in conversations."
         }
       ],
       [
         "expo-audio",
         {
-          "microphonePermission": "Wave uses your microphone for calls and voice messages."
+          "microphonePermission": "Wave uses your microphone for calls, voice messages, and videos."
         }
       ],
       "expo-video",
@@ -130,7 +132,7 @@
       }
     },
     "owner": "lowkey69",
-    "runtimeVersion": "1.0.1",
+    "runtimeVersion": "1.0.2",
     "updates": {
       "checkAutomatically": "NEVER",
       "fallbackToCacheTimeout": 0,

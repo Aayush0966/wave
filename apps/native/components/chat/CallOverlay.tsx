@@ -1,27 +1,39 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { callTime } from "@wave/db/schemas/call.schemas";
 import { useAudioPlayer } from "expo-audio";
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Modal, StyleSheet, Vibration, View } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Avatar } from "@/components/ui/Avatar";
 import type { IconName } from "@/components/ui/IconButton";
 import { PressableScale } from "@/components/ui/PressableScale";
+import { Sheet } from "@/components/ui/Sheet";
 import { Text } from "@/components/ui/Text";
 import { useNow } from "@/hooks/useNow";
+import { type CallAudioRoute, listCallAudioRoutes } from "@/lib/call-audio";
 import {
 	acceptCall,
+	changeCallAudioRoute,
 	changeCallCamera,
 	endCall,
-	toggleCallAudio,
+	toggleCallMute,
 } from "@/lib/call-client";
 import { useCallStore } from "@/lib/call-store";
 import { useTheme } from "@/lib/theme";
 
 const ringtone = require("../../assets/audio/voice-call-ringtone.mp3");
-const RTCView = lazy(async () => ({
-	default: (await import("react-native-webrtc")).RTCView,
-}));
+const RTCView = lazy(async () => {
+	const { RTCView: NativeVideoView } = await import("react-native-webrtc");
+	// Fabric treats RTCView as a host view, so the lazy type must be a wrapper component.
+	return {
+		default: function CallVideoView(
+			props: React.ComponentProps<typeof NativeVideoView>,
+		) {
+			return <NativeVideoView {...props} />;
+		},
+	};
+});
 
 function IncomingRinger() {
 	const audio = useAudioPlayer(ringtone);
@@ -123,9 +135,108 @@ function CallControl({
 	);
 }
 
+function AudioRoutes({
+	visible,
+	speaker,
+	close,
+}: {
+	visible: boolean;
+	speaker: boolean;
+	close: () => void;
+}) {
+	const { colors } = useTheme();
+	const [routes, setRoutes] = useState<CallAudioRoute[]>([]);
+	const [failed, setFailed] = useState(false);
+	useEffect(() => {
+		if (!visible) return;
+		let active = true;
+		const refresh = async () => {
+			try {
+				const next = await listCallAudioRoutes(speaker);
+				if (active) {
+					setRoutes(next);
+					setFailed(false);
+				}
+			} catch {
+				if (active) {
+					setRoutes([]);
+					setFailed(true);
+				}
+			}
+		};
+		void refresh();
+		const timer = setInterval(refresh, 900);
+		return () => {
+			active = false;
+			clearInterval(timer);
+		};
+	}, [speaker, visible]);
+
+	const icons: Record<CallAudioRoute["kind"], IconName> = {
+		phone: "phone-portrait-outline",
+		speaker: "volume-high-outline",
+		bluetooth: "bluetooth",
+		headset: "headset-outline",
+	};
+	return (
+		<GestureHandlerRootView
+			style={StyleSheet.absoluteFill}
+			pointerEvents="box-none"
+		>
+			<Sheet visible={visible} onClose={close} title="Call audio" inline>
+				<Text variant="caption" tone="muted" className="mb-3">
+					Choose where to hear the call. A headset also uses its microphone.
+				</Text>
+				<View className="overflow-hidden rounded-xl bg-raised">
+					{routes.map((route) => (
+						<PressableScale
+							key={route.id}
+							accessibilityRole="radio"
+							accessibilityState={{ checked: route.selected }}
+							onPress={() => {
+								close();
+								void changeCallAudioRoute(route);
+							}}
+							className="flex-row items-center gap-3 px-4 py-3.5"
+						>
+							<Ionicons
+								name={icons[route.kind]}
+								size={21}
+								color={colors.foreground}
+							/>
+							<Text className="flex-1" numberOfLines={2}>
+								{route.name}
+							</Text>
+							{route.selected && (
+								<Ionicons name="checkmark" size={21} color={colors.accentInk} />
+							)}
+						</PressableScale>
+					))}
+					{routes.length === 0 && (
+						<Text variant="caption" tone="muted" className="p-4">
+							{failed
+								? "Couldn’t load audio devices."
+								: "Finding audio devices…"}
+						</Text>
+					)}
+				</View>
+			</Sheet>
+		</GestureHandlerRootView>
+	);
+}
+
 export default function CallOverlay() {
 	const call = useCallStore((store) => store.current);
 	if (!call || call.status === "ended") return null;
+	return <ActiveCallOverlay key={call.callId} call={call} />;
+}
+
+function ActiveCallOverlay({
+	call,
+}: {
+	call: NonNullable<ReturnType<typeof useCallStore.getState>["current"]>;
+}) {
+	const [audioOpen, setAudioOpen] = useState(false);
 	const incoming = call.direction === "in" && call.status === "ringing";
 	const active = call.status === "active";
 	const video = call.status === "ringing" ? null : call.video;
@@ -145,7 +256,9 @@ export default function CallOverlay() {
 		<Modal
 			visible
 			animationType="fade"
-			onRequestClose={() => endCall(incoming)}
+			onRequestClose={() =>
+				audioOpen ? setAudioOpen(false) : endCall(incoming)
+			}
 		>
 			<SafeAreaView className="flex-1 bg-background">
 				{incoming && <IncomingRinger />}
@@ -229,14 +342,13 @@ export default function CallOverlay() {
 								label={call.muted ? "Unmute" : "Mute"}
 								selected={call.muted}
 								compact={!!video}
-								onPress={() => void toggleCallAudio("muted")}
+								onPress={() => void toggleCallMute()}
 							/>
 							<CallControl
-								icon={call.speaker ? "volume-high" : "volume-medium-outline"}
-								label="Speaker"
-								selected={call.speaker}
+								icon="volume-medium-outline"
+								label="Audio"
 								compact={!!video}
-								onPress={() => void toggleCallAudio("speaker")}
+								onPress={() => setAudioOpen(true)}
 							/>
 						</>
 					)}
@@ -279,6 +391,13 @@ export default function CallOverlay() {
 					)}
 				</View>
 			</SafeAreaView>
+			{active && (
+				<AudioRoutes
+					visible={audioOpen}
+					speaker={call.speaker}
+					close={() => setAudioOpen(false)}
+				/>
+			)}
 		</Modal>
 	);
 }

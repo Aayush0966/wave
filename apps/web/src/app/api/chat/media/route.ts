@@ -26,8 +26,17 @@ import {
 } from "@/lib/chat-media-storage";
 import { commonsFile } from "@/lib/commons-gifs";
 import { giphyFile } from "@/lib/giphy-gifs";
+import { clearUploadParts, saveUploadPart } from "@/lib/video-upload-parts";
 
-export async function POST(request: Request) {
+export function POST(request: Request) {
+	return sendMedia(request, false);
+}
+
+export function PUT(request: Request) {
+	return sendMedia(request, true);
+}
+
+async function sendMedia(request: Request, transferringVideo: boolean) {
 	const ctx = await createContext(request);
 	if (!ctx.session)
 		return Response.json({ error: "Authentication required" }, { status: 401 });
@@ -86,6 +95,22 @@ export async function POST(request: Request) {
 	if ((!gif && !(file instanceof File)) || (gif && file))
 		return Response.json({ error: "Choose one file or GIF" }, { status: 400 });
 	const validation = file instanceof File ? validateMedia(file) : null;
+	const totalBytes = form.get("totalBytes");
+	const partIndex = form.get("partIndex");
+	if (
+		transferringVideo &&
+		(!(file instanceof File) ||
+			!file.type.startsWith("video/") ||
+			typeof totalBytes !== "string" ||
+			typeof partIndex !== "string" ||
+			!/^\d+$/.test(totalBytes) ||
+			!/^\d+$/.test(partIndex))
+	) {
+		return Response.json(
+			{ error: "Invalid video upload part" },
+			{ status: 400 },
+		);
+	}
 	if (validation || content.length > MAX_MESSAGE_LENGTH)
 		return Response.json(
 			{ error: validation || "Caption is too long" },
@@ -165,13 +190,25 @@ export async function POST(request: Request) {
 			);
 		}
 	}
+	const upload = { senderId: participant.id, clientMessageId: key.data };
+	let assembledVideo: Buffer | undefined;
+	if (transferringVideo && file instanceof File) {
+		const result = await saveUploadPart(
+			upload,
+			file,
+			Number(totalBytes),
+			Number(partIndex),
+		);
+		if (result instanceof Response) return result;
+		assembledVideo = result;
+	}
 	let attachmentUrl = gif ?? "";
 	let localPath: string | undefined;
 	let storedOnCloudinary = false;
 	let storedFilename: string | undefined;
 	let messageType: "IMAGE" | "VIDEO" | "AUDIO" = "IMAGE";
 	if (file instanceof File) {
-		const bytes = Buffer.from(await file.arrayBuffer());
+		const bytes = assembledVideo ?? Buffer.from(await file.arrayBuffer());
 		if (!matchesMediaSignature(bytes, file.type))
 			return Response.json(
 				{ error: "File contents do not match its media type" },
@@ -235,6 +272,10 @@ export async function POST(request: Request) {
 	after(async () => {
 		await Promise.all([
 			sweepMediaIfDue(prisma),
+			assembledVideo &&
+				clearUploadParts(upload).catch(() => {
+					console.warn("Couldn’t clear video upload parts");
+				}),
 			created && announceMessage(ctx, saved, senderUserId),
 		]);
 	});

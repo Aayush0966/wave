@@ -414,8 +414,12 @@ function deliver(item: Submission) {
 				(error instanceof MediaUploadError && error.status === 403)
 			)
 				reason = "Messaging is unavailable in this conversation.";
-			else if (error instanceof MediaUploadError && error.status === 413)
-				reason = "This file is too large. Choose a smaller file.";
+			else if (
+				error instanceof MediaUploadError &&
+				error.status >= 400 &&
+				error.status < 500
+			)
+				reason = error.message;
 			else if (
 				error instanceof Error &&
 				error.message === "Attachment is unavailable. Select it again."
