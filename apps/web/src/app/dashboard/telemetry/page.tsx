@@ -63,12 +63,12 @@ export default async function TelemetryPage() {
 					</dt>
 					<dd className="mt-2 font-semibold text-3xl tabular-nums">
 						{manifest
-							? `1.0.2 (${manifest.versionCode})`
+							? `${manifest.version} (${manifest.versionCode})`
 							: "Not published"}
 					</dd>
 					<dd className="mt-1 text-gray-500 text-xs dark:text-text-secondary">
 						{manifest
-							? `Version ${manifest.version} \u00b7 published ${formatTime(manifest.publishedAt)}`
+							? `Published ${formatTime(manifest.publishedAt)}`
 							: "CI publishes the manifest after the next EAS build."}
 					</dd>
 				</div>
@@ -116,7 +116,7 @@ export default async function TelemetryPage() {
 									{behind ? (
 										<span className="shrink-0 rounded-full bg-amber-500/10 px-2 py-0.5 text-amber-600 text-xs dark:text-amber-400">
 											Behind
-										</span>
+											</span>
 									) : (
 										<span className="shrink-0 rounded-full bg-emerald-500/10 px-2 py-0.5 text-emerald-600 text-xs dark:text-emerald-400">
 											Latest
@@ -151,8 +151,8 @@ export default async function TelemetryPage() {
 								</span>
 							</li>
 						))}
-					</ul>
-				</section>
+				</ul>
+			</section>
 			)}
 			<section className="mt-8">
 				<h2 className="mb-3 font-medium text-sm">Recent error reports</h2>
