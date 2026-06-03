@@ -26,6 +26,8 @@ model User {
   nicknamedBy      Nickname[]        @relation("NicknameTarget")
   stickers         Sticker[]
   savedMessages    SavedMessage[]
+  clientVersions   ClientVersion[]
+  errorReports     ClientErrorReport[]
 
   @@unique([email, username], name: "email_username")
   @@map("user")
