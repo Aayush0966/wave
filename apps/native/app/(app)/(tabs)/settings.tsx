@@ -10,6 +10,7 @@ import BannerSetting from "@/components/settings/BannerSetting";
 import BiometricSetting from "@/components/settings/BiometricSetting";
 import BlockedPeople from "@/components/settings/BlockedPeople";
 import HapticsSetting from "@/components/settings/HapticsSetting";
+import TelemetrySetting from "@/components/settings/TelemetrySetting";
 import TogetherSettings from "@/components/settings/TogetherSettings";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
@@ -77,7 +78,8 @@ export default function SettingsScreen() {
 				</Section>
 			)}
 			<Section title="Diagnostics">
-				<Text variant="caption" tone="muted">
+				<TelemetrySetting />
+				<Text variant="caption" tone="muted" className="mt-3">
 					Wave records what it does from startup, so you can see why something
 					failed.
 				</Text>
