@@ -1,4 +1,3 @@
-import { InteractionManager } from "react-native";
 import { describeError, logWarn } from "./logger";
 import { checkForNativeUpdate } from "./native-update";
 import { initTelemetry, sendHeartbeat, sendPendingErrorReport } from "./telemetry";
@@ -11,8 +10,8 @@ let heartbeatSentFor: string | null = null;
 
 /**
  * Starts the deferred sync runner. Call once the app is fully loaded
- * (RootLayout, when startup status is "ready"): after interactions finish
- * plus a short idle delay, it sends the version heartbeat, any queued
+ * (RootLayout, when startup status is "ready"): a frame after load plus
+ * a short idle delay, it sends the version heartbeat, any queued
  * error report, and runs a silent native update check. Nothing here runs
  * at startup, so launch stays fast. Safe to call again when the session
  * arrives late; only the heartbeat is retried then.
@@ -20,7 +19,10 @@ let heartbeatSentFor: string | null = null;
 export function startDeferredSync(userId: string | null): void {
 	if (!started) {
 		started = true;
-		InteractionManager.runAfterInteractions(() => {
+		// InteractionManager was removed in React Native 0.88, and this
+		// runs once startup is already "ready", so waiting a frame plus
+		// the idle delay keeps background work off the launch path.
+		requestAnimationFrame(() => {
 			setTimeout(() => {
 				void runDeferredTasks(userId);
 			}, IDLE_DELAY_MS);
