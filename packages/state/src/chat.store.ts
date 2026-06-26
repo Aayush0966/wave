@@ -189,6 +189,119 @@ function addOrConfirmMessage(
 	};
 }
 
+function hideMessage(state: ChatStore, chatId: string, messageId: string) {
+	return {
+		hiddenMessageIds: { ...state.hiddenMessageIds, [messageId]: true },
+		chatMessages: {
+			...state.chatMessages,
+			[chatId]: (state.chatMessages[chatId] ?? []).filter(
+				(id) => id !== messageId,
+			),
+		},
+		replyDrafts: {
+			...state.replyDrafts,
+			[chatId]:
+				state.replyDrafts[chatId]?.id === messageId
+					? null
+					: (state.replyDrafts[chatId] ?? null),
+		},
+		editDrafts: {
+			...state.editDrafts,
+			[chatId]:
+				state.editDrafts[chatId]?.id === messageId
+					? null
+					: (state.editDrafts[chatId] ?? null),
+		},
+	};
+}
+
+const isUnsent = (message: MessageFull) =>
+	message.deletedBy.some((deleted) => deleted.deleteType === "EVERYONE");
+
+function replyPreview(message: MessageFull): MessageFull["replyTo"] {
+	return isUnsent(message)
+		? null
+		: {
+				id: message.id,
+				content: message.content,
+				messageType: message.messageType,
+				senderId: message.senderId,
+				deletedBy: message.deletedBy,
+			};
+}
+
+// Catch-up returns freshly deserialized objects even when their contents are unchanged.
+function sameSnapshot(a: unknown, b: unknown): boolean {
+	if (a === b) return true;
+	if (a instanceof Date || b instanceof Date)
+		return (
+			a instanceof Date && b instanceof Date && a.getTime() === b.getTime()
+		);
+	if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+	if (Array.isArray(a) !== Array.isArray(b)) return false;
+	const left = a as Record<string, unknown>;
+	const right = b as Record<string, unknown>;
+	const keys = Object.keys(left);
+	return (
+		keys.length === Object.keys(right).length &&
+		keys.every(
+			(key) => Object.hasOwn(right, key) && sameSnapshot(left[key], right[key]),
+		)
+	);
+}
+
+function applyMessageUpdates(state: ChatStore, messages: MessageFull[]) {
+	const changed = new Map<string, MessageFull>();
+	const replies = new Map<string, MessageFull["replyTo"]>();
+	let { replyDrafts, editDrafts } = state;
+	for (const message of messages) {
+		const prior = changed.get(message.id) ?? state.messagesById[message.id];
+		const unsent = isUnsent(message);
+		if (
+			prior &&
+			((isUnsent(prior) && !unsent) ||
+				new Date(prior.updatedAt).getTime() >
+					new Date(message.updatedAt).getTime() ||
+				sameSnapshot(prior, message))
+		)
+			continue;
+		changed.set(message.id, message);
+		const preview = replyPreview(message);
+		if (!prior || !sameSnapshot(replyPreview(prior), preview))
+			replies.set(message.id, preview);
+		if (unsent && replyDrafts[message.chatId]?.id === message.id)
+			replyDrafts = { ...replyDrafts, [message.chatId]: null };
+		if (unsent && editDrafts[message.chatId]?.id === message.id)
+			editDrafts = { ...editDrafts, [message.chatId]: null };
+	}
+	if (!changed.size) return state;
+
+	const messagesById = { ...state.messagesById };
+	for (const message of changed.values()) messagesById[message.id] = message;
+	if (replies.size) {
+		for (const message of Object.values(messagesById)) {
+			const replyTo = message.replyToId
+				? replies.get(message.replyToId)
+				: undefined;
+			if (replyTo !== undefined && !sameSnapshot(message.replyTo, replyTo))
+				messagesById[message.id] = { ...message, replyTo };
+		}
+	}
+
+	let chats = state.chats;
+	for (const [index, chat] of chats.entries()) {
+		const message = chat.lastMessageId && changed.get(chat.lastMessageId);
+		if (!message) continue;
+		const lastMessage = isUnsent(message)
+			? "Message unsent"
+			: message.content || mediaLabel(message.messageType);
+		if (lastMessage === chat.lastMessage) continue;
+		if (chats === state.chats) chats = [...chats];
+		chats[index] = { ...chat, lastMessage };
+	}
+	return { ...state, messagesById, replyDrafts, editDrafts, chats };
+}
+
 export const useChatStore = create<ChatStore>()(
 	devtools((set, get) => ({
 		activityByChat: {},
@@ -253,120 +366,52 @@ export const useChatStore = create<ChatStore>()(
 				};
 			}),
 		hideMessage: (chatId, messageId) =>
-			set((state) => ({
-				hiddenMessageIds: { ...state.hiddenMessageIds, [messageId]: true },
-				chatMessages: {
-					...state.chatMessages,
-					[chatId]: (state.chatMessages[chatId] ?? []).filter(
-						(id) => id !== messageId,
-					),
-				},
-				replyDrafts: {
-					...state.replyDrafts,
-					[chatId]:
-						state.replyDrafts[chatId]?.id === messageId
-							? null
-							: (state.replyDrafts[chatId] ?? null),
-				},
-				editDrafts: {
-					...state.editDrafts,
-					[chatId]:
-						state.editDrafts[chatId]?.id === messageId
-							? null
-							: (state.editDrafts[chatId] ?? null),
-				},
-			})),
+			set((state) => hideMessage(state, chatId, messageId)),
 		updateMessage: (message) =>
+			set((state) => applyMessageUpdates(state, [message])),
+		mergeMessages: (chatId, messages, participantId) =>
 			set((state) => {
-				const prior = state.messagesById[message.id];
-				const unsent = message.deletedBy.some(
-					(deleted) => deleted.deleteType === "EVERYONE",
-				);
-				if (
-					prior &&
-					((prior.deletedBy.some(
-						(deleted) => deleted.deleteType === "EVERYONE",
-					) &&
-						!unsent) ||
-						new Date(prior.updatedAt).getTime() >
-							new Date(message.updatedAt).getTime())
-				)
-					return state;
-				const messagesById = { ...state.messagesById, [message.id]: message };
-				for (const [id, existing] of Object.entries(messagesById)) {
-					if (existing.replyToId === message.id)
-						messagesById[id] = {
-							...existing,
-							replyTo: message.deletedBy.some(
-								(item) => item.deleteType === "EVERYONE",
-							)
-								? null
-								: {
-										id: message.id,
-										content: message.content,
-										messageType: message.messageType,
-										senderId: message.senderId,
-										deletedBy: message.deletedBy,
-									},
-						};
+				let next = state;
+				const visible: MessageFull[] = [];
+				for (const message of messages) {
+					if (pendingCopy(next, message))
+						next = { ...next, ...addOrConfirmMessage(next, message) };
+					if (
+						message.deletedBy.some(
+							(deleted) =>
+								deleted.deleteType === "SELF" &&
+								deleted.chatParticipantId === participantId,
+						)
+					) {
+						if (!next.hiddenMessageIds[message.id])
+							next = { ...next, ...hideMessage(next, chatId, message.id) };
+					} else if (!next.hiddenMessageIds[message.id]) {
+						visible.push(message);
+					}
 				}
+
+				next = applyMessageUpdates(next, visible);
+				const ids = next.chatMessages[chatId] ?? [];
+				const mergedIds = new Set(ids);
+				for (const message of visible) {
+					if (!next.hiddenMessageIds[message.id]) mergedIds.add(message.id);
+				}
+				if (mergedIds.size === ids.length && ids === state.chatMessages[chatId])
+					return next;
+				if (!mergedIds.size && !ids.length) return next;
 				return {
-					messagesById,
-					replyDrafts:
-						unsent && state.replyDrafts[message.chatId]?.id === message.id
-							? { ...state.replyDrafts, [message.chatId]: null }
-							: state.replyDrafts,
-					editDrafts:
-						unsent && state.editDrafts[message.chatId]?.id === message.id
-							? { ...state.editDrafts, [message.chatId]: null }
-							: state.editDrafts,
-					chats: state.chats.map((chat) =>
-						chat.lastMessageId === message.id
-							? {
-									...chat,
-									lastMessage: unsent
-										? "Message unsent"
-										: message.content || mediaLabel(message.messageType),
-								}
-							: chat,
-					),
-				};
-			}),
-		mergeMessages: (chatId, messages, participantId) => {
-			for (const message of messages) {
-				if (pendingCopy(get(), message)) get().addMessage(message);
-				if (
-					message.deletedBy.some(
-						(deleted) =>
-							deleted.deleteType === "SELF" &&
-							deleted.chatParticipantId === participantId,
-					)
-				) {
-					get().hideMessage(chatId, message.id);
-					continue;
-				}
-				if (get().hiddenMessageIds[message.id]) continue;
-				get().updateMessage(message);
-			}
-			set((state) => ({
-				chatMessages: {
-					...state.chatMessages,
-					[chatId]: [
-						...new Set([
-							...(state.chatMessages[chatId] ?? []),
-							...messages.map((message) => message.id),
-						]),
-					]
-						.filter((id) => !state.hiddenMessageIds[id])
-						.sort(
+					...next,
+					chatMessages: {
+						...next.chatMessages,
+						[chatId]: [...mergedIds].sort(
 							(a, b) =>
-								new Date(state.messagesById[a]?.createdAt ?? 0).getTime() -
-									new Date(state.messagesById[b]?.createdAt ?? 0).getTime() ||
+								new Date(next.messagesById[a]?.createdAt ?? 0).getTime() -
+									new Date(next.messagesById[b]?.createdAt ?? 0).getTime() ||
 								a.localeCompare(b),
 						),
-				},
-			}));
-		},
+					},
+				};
+			}),
 		messagesById: {},
 		chatMessages: {},
 		setChats: (chats) => set({ chats: sortChats(chats) }),

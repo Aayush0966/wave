@@ -17,6 +17,22 @@ const config = withTurborepoManagedCache(
 
 config.resolver.unstable_enablePackageExports = true;
 
+// Leave native modules unevaluated until the screen or action that needs them.
+const getTransformOptions = config.transformer.getTransformOptions;
+config.transformer.getTransformOptions = async (
+	entries,
+	options,
+	dependencies,
+) => {
+	const result = await getTransformOptions(entries, options, dependencies);
+	if (options.platform !== "android" && options.platform !== "ios")
+		return result;
+	return {
+		...result,
+		transform: { ...result.transform, inlineRequires: true },
+	};
+};
+
 // The app pins the React that Expo's native runtime was built with, while web uses a newer one.
 // Shared packages would otherwise pick up the root copy, putting two Reacts in the bundle.
 const singletons = ["react", "react-dom"];

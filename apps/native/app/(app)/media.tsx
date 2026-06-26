@@ -1,9 +1,9 @@
 import { useEvent } from "expo";
 import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
-import { useVideoPlayer, VideoView } from "expo-video";
+import { useVideoPlayer, type VideoSource, VideoView } from "expo-video";
 import { useState } from "react";
-import { useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
 	runOnJS,
@@ -15,27 +15,39 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { IconButton } from "@/components/ui/IconButton";
+import { useVideoSource } from "@/hooks/useVideoSource";
 import { mediaSource } from "@/lib/chat-media";
 import { motion } from "@/lib/theme";
 
 function Video({ url, onRetry }: { url: string; onRetry: () => void }) {
-	const player = useVideoPlayer(mediaSource(url), (instance) =>
-		instance.play(),
+	const { source, failed } = useVideoSource(url);
+	if (failed) return <VideoFailure onRetry={onRetry} />;
+	if (!source) return <ActivityIndicator className="flex-1" color="white" />;
+	return <PlayingVideo source={source} onRetry={onRetry} />;
+}
+
+function VideoFailure({ onRetry }: { onRetry: () => void }) {
+	return (
+		<View className="flex-1 justify-center bg-background">
+			<EmptyState icon="alert-circle-outline" title="Couldn’t play this video">
+				<Button label="Retry" onPress={onRetry} />
+			</EmptyState>
+		</View>
 	);
+}
+
+function PlayingVideo({
+	source,
+	onRetry,
+}: {
+	source: VideoSource;
+	onRetry: () => void;
+}) {
+	const player = useVideoPlayer(source, (instance) => instance.play());
 	const { status } = useEvent(player, "statusChange", {
 		status: player.status,
 	});
-	if (status === "error")
-		return (
-			<View className="flex-1 justify-center bg-background">
-				<EmptyState
-					icon="alert-circle-outline"
-					title="Couldn’t play this video"
-				>
-					<Button label="Retry" onPress={onRetry} />
-				</EmptyState>
-			</View>
-		);
+	if (status === "error") return <VideoFailure onRetry={onRetry} />;
 	return (
 		<VideoView
 			player={player}

@@ -22,7 +22,17 @@ export const apiClient = createTRPCClient<AppRouter>({
 			// A slow typing broadcast in the same batch would hold the send acknowledgement.
 			condition: (operation) => operation.path === "message.createMessage",
 			true: httpLink(authenticated),
-			false: httpBatchLink(authenticated),
+			false: splitLink({
+				// These reads unlock the screen. Auxiliary requests have their own batch.
+				condition: ({ path, context, input }) =>
+					!context.background &&
+					(path === "chat.getUserChats" ||
+						path === "chat.getChatById" ||
+						(path === "message.getMessagesByChatId" &&
+							!(input as { cursor?: string } | undefined)?.cursor)),
+				true: httpBatchLink(authenticated),
+				false: httpBatchLink(authenticated),
+			}),
 		}),
 	],
 });

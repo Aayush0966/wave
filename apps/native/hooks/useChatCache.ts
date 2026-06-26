@@ -43,6 +43,7 @@ function persistChatCache(userId: string) {
 	const key = storageKey(userId);
 	const inboxHash = hashKey(inboxKey);
 	const snapshots = new Map<string, Snapshot>();
+	const serialized = new WeakMap<Snapshot, string>();
 	const deniedDuringRestore = new Set<string>();
 	let restoring = true;
 	let cancelled = false;
@@ -53,18 +54,23 @@ function persistChatCache(userId: string) {
 		timer = undefined;
 		let characters = 0;
 		const entries: string[] = [];
+		const now = Date.now();
 		for (const entry of [...snapshots.values()].sort(
 			(a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt,
 		)) {
-			const json = JSON.stringify(entry);
 			if (
-				Date.now() - entry.state.dataUpdatedAt > maxAge ||
-				entries.length >= maxQueries ||
-				characters + json.length > maxCharacters
+				now - entry.state.dataUpdatedAt > maxAge ||
+				entries.length >= maxQueries
 			) {
 				snapshots.delete(entry.queryHash);
 				continue;
 			}
+			const json = serialized.get(entry) ?? JSON.stringify(entry);
+			if (characters + json.length > maxCharacters) {
+				snapshots.delete(entry.queryHash);
+				continue;
+			}
+			serialized.set(entry, json);
 			characters += json.length;
 			entries.push(json);
 		}

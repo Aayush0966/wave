@@ -1,5 +1,6 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { type Chat, formatChatTime, useChatStore } from "@wave/state";
+import { memo } from "react";
 import { View } from "react-native";
 import Animated, { Easing, ZoomIn } from "react-native-reanimated";
 import { Avatar } from "@/components/ui/Avatar";
@@ -11,7 +12,7 @@ import { useTheme } from "@/lib/theme";
 export const chatLabel = (chat: Chat, selfName: string) =>
 	chat.title || chat.name || selfName || "Unknown";
 
-export default function ChatBox({
+function ChatBox({
 	chat,
 	name,
 	now,
@@ -123,3 +124,5 @@ export default function ChatBox({
 		</View>
 	);
 }
+
+export default memo(ChatBox);

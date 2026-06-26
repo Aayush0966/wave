@@ -12,8 +12,9 @@ import * as Crypto from "expo-crypto";
 import { Image } from "expo-image";
 import { useIsFocused } from "expo-router";
 import { useVideoPlayer, VideoView } from "expo-video";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import {
+	ActivityIndicator,
 	Keyboard,
 	Platform,
 	Pressable,
@@ -35,14 +36,19 @@ import Animated, {
 } from "react-native-reanimated";
 import { IconButton } from "@/components/ui/IconButton";
 import { PressableScale } from "@/components/ui/PressableScale";
-import { ActionSheet, Sheet } from "@/components/ui/Sheet";
+import { Sheet } from "@/components/ui/Sheet";
 import { Text } from "@/components/ui/Text";
 import { useNativeVoiceRecorder } from "@/hooks/useNativeVoiceRecorder";
 import { useChatActivity } from "@/hooks/usePresence";
+import { apiClient } from "@/lib/api-client";
 import { useCallStore } from "@/lib/call-store";
 import { useConversationColors } from "@/lib/chat-appearance";
-import { setChatDraft, useChatDrafts } from "@/lib/chat-drafts";
-import { captureMedia, type PickedMedia, pickMedia } from "@/lib/chat-media";
+import {
+	flushChatDrafts,
+	setChatDraft,
+	useChatDrafts,
+} from "@/lib/chat-drafts";
+import { type PickedMedia, pickMedia } from "@/lib/chat-media";
 import { createComposerSendGate } from "@/lib/composer-send-gate";
 import { haptics } from "@/lib/haptics";
 import { mediaLabel } from "@/lib/message-format";
@@ -60,6 +66,7 @@ import ExpressionPicker from "./ExpressionPicker";
 import { ScheduledList, SchedulePicker, scheduleLabel } from "./ScheduleSheet";
 import StickerMaker from "./StickerMaker";
 import VoicePlayer, { pausePlayingVoice, WaveBars } from "./VoicePlayer";
+import WaveCamera from "./WaveCamera";
 
 type MessageComposerProps = {
 	userId: string;
@@ -258,9 +265,12 @@ const MessageComposer = ({
 	const reply = useChatStore((state) => state.replyDrafts[chatId]);
 	const edit = useChatStore((state) => state.editDrafts[chatId]);
 
-	const typingMutation = trpc.message.typing.useMutation();
-	const typingSend = useRef(typingMutation.mutate);
-	typingSend.current = typingMutation.mutate;
+	const sendTyping = useCallback(
+		(typing: boolean) => {
+			void apiClient.message.typing.mutate({ chatId, typing }).catch(() => {});
+		},
+		[chatId],
+	);
 	const lastTyping = useRef(0);
 	const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -272,15 +282,16 @@ const MessageComposer = ({
 	const selection = useRef<{ start: number; end: number } | null>(null);
 	const stopTyping = () => {
 		if (typingTimer.current) clearTimeout(typingTimer.current);
-		if (lastTyping.current) typingSend.current({ chatId, typing: false });
+		if (lastTyping.current) sendTyping(false);
 		lastTyping.current = 0;
 	};
 	useEffect(
 		() => () => {
 			if (typingTimer.current) clearTimeout(typingTimer.current);
-			if (lastTyping.current) typingSend.current({ chatId, typing: false });
+			if (lastTyping.current) sendTyping(false);
+			flushChatDrafts();
 		},
-		[chatId],
+		[sendTyping],
 	);
 	const [file, setFile] = useState<PickedMedia | null>(null);
 	const savedDraft = useChatDrafts((state) =>
@@ -291,6 +302,7 @@ const MessageComposer = ({
 	const [content, setContent] = useState(savedDraft ?? "");
 	const restoredDraft = useRef(savedDraft !== undefined);
 	const savingSubmission = useRef(false);
+	const [preparingVideo, setPreparingVideo] = useState(false);
 	useEffect(() => {
 		if (savedDraft === undefined || restoredDraft.current) return;
 		restoredDraft.current = true;
@@ -301,9 +313,9 @@ const MessageComposer = ({
 	const [isMultiline, setIsMultiline] = useState(false);
 	const failed = useFailedSends(senderId);
 	const [emojiOpen, setEmojiOpen] = useState(false);
-	const [makingSticker, setMakingSticker] = useState(false);
-	const [scheduleDraft, setScheduleDraft] = useState<string | null>(null);
-	const [scheduledOpen, setScheduledOpen] = useState(false);
+	const [makingSticker, setMakingSticker] = useState<boolean | null>(null);
+	const [scheduleDraft, setScheduleDraft] = useState<string | null>();
+	const [scheduledOpen, setScheduledOpen] = useState<boolean | null>(null);
 	const utils = trpc.useUtils();
 	const scheduled = trpc.schedule.list.useQuery(
 		{ chatId },
@@ -358,7 +370,7 @@ const MessageComposer = ({
 	}, [blocked, edit, focused]);
 	const recording = voice.state !== "idle";
 	useChatActivity(chatId, focused, voice.state === "recording");
-	const openMedia = async (source: "photo" | "video" | "library" | "gif") => {
+	const openMedia = async (source: "library" | "gif") => {
 		if (
 			blocked ||
 			edit ||
@@ -373,9 +385,7 @@ const MessageComposer = ({
 		inputRef.current?.blur();
 		if (source !== "gif") setEmojiOpen(false);
 		try {
-			const result = await (source === "photo" || source === "video"
-				? captureMedia(source)
-				: pickMedia(source === "gif"));
+			const result = await pickMedia(source === "gif");
 			if (!result || pickerRequest.current !== request) return;
 			if ("error" in result) {
 				toast.error(result.error);
@@ -385,12 +395,7 @@ const MessageComposer = ({
 			setEmojiOpen(false);
 		} catch {
 			if (pickerRequest.current === request) {
-				const label =
-					source === "photo" || source === "video"
-						? "camera"
-						: source === "gif"
-							? "GIF library"
-							: "photo library";
+				const label = source === "gif" ? "GIF library" : "photo library";
 				toast.error(`Could not open the ${label}.`);
 			}
 		} finally {
@@ -413,7 +418,7 @@ const MessageComposer = ({
 			return;
 		}
 		if (Date.now() - lastTyping.current > 2000) {
-			typingSend.current({ chatId, typing: true });
+			sendTyping(true);
 			lastTyping.current = Date.now();
 		}
 		if (typingTimer.current) clearTimeout(typingTimer.current);
@@ -483,6 +488,7 @@ const MessageComposer = ({
 			editId: edit?.id,
 		};
 		savingSubmission.current = true;
+		if (item.file?.kind === "video") setPreparingVideo(true);
 		try {
 			await sendSubmission(item);
 			stopTyping();
@@ -508,6 +514,7 @@ const MessageComposer = ({
 			sendGate.resetDraft();
 		} finally {
 			savingSubmission.current = false;
+			if (item.file?.kind === "video") setPreparingVideo(false);
 		}
 	};
 
@@ -598,23 +605,26 @@ const MessageComposer = ({
 					</View>
 				</Animated.View>
 			)}
-			<ActionSheet
-				visible={cameraOpen && focused && !blocked && !edit}
-				title="Camera"
-				onClose={() => setCameraOpen(false)}
-				actions={[
-					{
-						label: "Take photo",
-						icon: "camera-outline",
-						onPress: () => void openMedia("photo"),
-					},
-					{
-						label: "Record video",
-						icon: "videocam-outline",
-						onPress: () => void openMedia("video"),
-					},
-				]}
-			/>
+			{cameraOpen && focused && !blocked && !edit && !usingCallMic && (
+				<WaveCamera
+					onClose={() => setCameraOpen(false)}
+					onCapture={(media) => {
+						selectFile(media);
+						setCameraOpen(false);
+					}}
+				/>
+			)}
+			{preparingVideo && (
+				<View
+					className="flex-row items-center gap-2 px-4 pt-2"
+					accessibilityLiveRegion="polite"
+				>
+					<ActivityIndicator size="small" color={colors.accent} />
+					<Text variant="caption" tone="muted">
+						Preparing video…
+					</Text>
+				</View>
+			)}
 			{file && (
 				<Animated.View
 					entering={FadeInDown.duration(180).easing(Easing.out(Easing.cubic))}
@@ -830,19 +840,21 @@ const MessageComposer = ({
 									void voice.start();
 								}}
 							/>
-							<IconButton
-								icon="camera-outline"
-								label={
-									Platform.OS === "web" ? "Take photo" : "Open camera options"
-								}
-								size={21}
-								tone="muted"
-								disabled={blocked || !!edit || picking}
-								onPress={() => {
-									if (Platform.OS === "web") void openMedia("photo");
-									else setCameraOpen(true);
-								}}
-							/>
+							{Platform.OS !== "web" && (
+								<IconButton
+									icon="camera-outline"
+									label="Open Wave camera"
+									size={21}
+									tone="muted"
+									disabled={blocked || !!edit || picking || usingCallMic}
+									onPress={() => {
+										inputRef.current?.blur();
+										setEmojiOpen(false);
+										pausePlayingVoice();
+										setCameraOpen(true);
+									}}
+								/>
+							)}
 							<IconButton
 								icon="image-outline"
 								label="Share photo or video"
@@ -881,6 +893,7 @@ const MessageComposer = ({
 							onBlur={() => {
 								setInputFocused(false);
 								stopTyping();
+								flushChatDrafts();
 							}}
 							editable={!blocked}
 							submitBehavior={sendOnEnter ? "submit" : "newline"}
@@ -962,33 +975,39 @@ const MessageComposer = ({
 					</View>
 				</View>
 			)}
-			<StickerMaker
-				visible={makingSticker}
-				onClose={() => setMakingSticker(false)}
-			/>
-			<SchedulePicker
-				visible={scheduleDraft !== null}
-				title="Send later"
-				pending={scheduleMessage.isPending}
-				confirmLabel={(date) => `Schedule for ${scheduleLabel(date)}`}
-				onConfirm={(date) => {
-					if (!scheduleDraft || scheduleMessage.isPending) return;
-					scheduleMessage.mutate({
-						chatId,
-						clientMessageId: Crypto.randomUUID(),
-						content: scheduleDraft,
-						sendAt: date.toISOString(),
-					});
-				}}
-				onClose={() => setScheduleDraft(null)}
-			/>
-			<ScheduledList
-				chatId={chatId}
-				visible={scheduledOpen}
-				onClose={() => setScheduledOpen(false)}
-			/>
+			{makingSticker !== null && (
+				<StickerMaker
+					visible={makingSticker}
+					onClose={() => setMakingSticker(false)}
+				/>
+			)}
+			{scheduleDraft !== undefined && (
+				<SchedulePicker
+					visible={scheduleDraft !== null}
+					title="Send later"
+					pending={scheduleMessage.isPending}
+					confirmLabel={(date) => `Schedule for ${scheduleLabel(date)}`}
+					onConfirm={(date) => {
+						if (!scheduleDraft || scheduleMessage.isPending) return;
+						scheduleMessage.mutate({
+							chatId,
+							clientMessageId: Crypto.randomUUID(),
+							content: scheduleDraft,
+							sendAt: date.toISOString(),
+						});
+					}}
+					onClose={() => setScheduleDraft(null)}
+				/>
+			)}
+			{scheduledOpen !== null && (
+				<ScheduledList
+					chatId={chatId}
+					visible={scheduledOpen}
+					onClose={() => setScheduledOpen(false)}
+				/>
+			)}
 		</View>
 	);
 };
 
-export default MessageComposer;
+export default memo(MessageComposer);

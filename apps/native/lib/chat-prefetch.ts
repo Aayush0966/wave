@@ -9,15 +9,15 @@ export const chatRoomCache = {
 export async function prefetchChat(
 	utils: ReturnType<typeof trpc.useUtils>,
 	chatId: string,
+	background = false,
 ) {
+	const options = {
+		...chatRoomCache,
+		retry: false,
+		trpc: { context: { background } },
+	};
 	await Promise.all([
-		utils.chat.getChatById.prefetch(
-			{ chatId },
-			{ ...chatRoomCache, retry: false },
-		),
-		utils.message.getMessagesByChatId.prefetch(
-			{ chatId },
-			{ ...chatRoomCache, retry: false },
-		),
+		utils.chat.getChatById.prefetch({ chatId }, options),
+		utils.message.getMessagesByChatId.prefetch({ chatId }, options),
 	]);
 }

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Wave",
     "slug": "wave",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "mybettertapp",
@@ -43,7 +43,7 @@
         "android.permission.FOREGROUND_SERVICE_LOCATION",
         "android.permission.POST_NOTIFICATIONS"
       ],
-      "versionCode": 18
+      "versionCode": 19
     },
     "web": {
       "output": "static",
@@ -89,6 +89,15 @@
           "microphonePermission": "Wave uses your microphone for calls, voice messages, and videos."
         }
       ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Wave to take photos and record videos in conversations.",
+          "microphonePermission": "Allow Wave to record sound with your videos.",
+          "recordAudioAndroid": true
+        }
+      ],
+      "react-native-compressor",
       "expo-video",
       "expo-font",
       [
@@ -132,7 +141,7 @@
       }
     },
     "owner": "lowkey69",
-    "runtimeVersion": "1.0.2",
+    "runtimeVersion": "1.0.3",
     "updates": {
       "checkAutomatically": "NEVER",
       "fallbackToCacheTimeout": 0,

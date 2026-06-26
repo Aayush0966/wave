@@ -1,13 +1,7 @@
-export const chatThemes = [
-	"wave",
-	"ocean",
-	"lavender",
-	"rose",
-	"ember",
-	"midnight",
-	"matcha",
-	"neon",
-] as const;
+import { sharedChatThemes as chatThemes } from "@wave/db/schemas/chat-themes";
+
+export { chatThemes };
+
 export const chatWallpapers = [
 	"plain",
 	"tide",

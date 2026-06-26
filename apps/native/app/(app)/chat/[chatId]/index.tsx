@@ -1,7 +1,7 @@
 import type { MessageFull } from "@wave/db";
+import { isAnimatedChatTheme } from "@wave/db/schemas/chat-themes";
 import {
 	type ChatPreference,
-	chatThemes,
 	resolveChatSummary,
 	useChatStore,
 } from "@wave/state";
@@ -10,6 +10,7 @@ import {
 	router,
 	Stack,
 	useFocusEffect,
+	useIsFocused,
 	useLocalSearchParams,
 } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -19,6 +20,7 @@ import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import ChatHeader from "@/components/chat/ChatHeader";
 import ConversationSettings from "@/components/chat/ConversationSettings";
+import { ConversationThemeScope } from "@/components/chat/ConversationThemeScope";
 import ConversationWallpaper from "@/components/chat/ConversationWallpaper";
 import LiveLocationSheet from "@/components/chat/LiveLocationSheet";
 import type { BubbleRect } from "@/components/chat/Message";
@@ -39,7 +41,10 @@ import { useChatPreferences } from "@/hooks/useChatPreferences";
 import { activeChat } from "@/lib/active-chat";
 import { authClient } from "@/lib/auth-client";
 import { callsSupported, startCall } from "@/lib/call-client";
-import { ChatThemeContext } from "@/lib/chat-appearance";
+import {
+	resolveConversationTheme,
+	useConversationTheme,
+} from "@/lib/chat-appearance";
 import { chatRoomCache } from "@/lib/chat-prefetch";
 import { deserializeMessage } from "@/lib/deserialize-message";
 import { pushOnce } from "@/lib/navigation";
@@ -73,7 +78,7 @@ const noMessages: MessageFull[] = [];
 
 export default function ChatScreen() {
 	const { chatId } = useLocalSearchParams<{ chatId: string }>();
-	const { colors } = useTheme();
+	const focused = useIsFocused();
 	const { data: session, refetch: refreshSession } = authClient.useSession();
 	const userId = session?.user.id ?? "";
 	const listChat = useChatStore((state) =>
@@ -85,7 +90,7 @@ export default function ChatScreen() {
 	const { preferences, update: updatePreference } = useChatPreferences(userId);
 	const preference = preferences[chatId];
 	const [locationOpen, setLocationOpen] = useState(false);
-	const [settingsOpen, setSettingsOpen] = useState(false);
+	const [settingsOpen, setSettingsOpen] = useState<boolean | null>(null);
 	const [sheet, setSheet] = useState<
 		"moments" | "nickname" | "scheduled" | null
 	>(null);
@@ -140,10 +145,23 @@ export default function ChatScreen() {
 		seenNotice.current = latestNotice;
 		void refetchChat.current();
 	}, [latestNotice]);
+	const utils = trpc.useUtils();
 	const setSharedTheme = trpc.chat.setTheme.useMutation({
+		onSuccess: ({ theme }, { chatId }) => {
+			utils.chat.getChatById.setData(
+				{ chatId },
+				(data) => data && { ...data, theme },
+			);
+			void updatePreference(chatId, {
+				theme,
+				...(isAnimatedChatTheme(theme) && { wallpaper: undefined }),
+			});
+		},
 		onSettled: () => void refetchChat.current(),
+		onError: () => toast.error("Couldn’t update the chat theme. Try again."),
 	});
 	const [pendingTheme, setPendingTheme] = useState<ChatPreference["theme"]>();
+	const changingTheme = useRef(false);
 
 	useFocusEffect(
 		useCallback(() => {
@@ -162,16 +180,27 @@ export default function ChatScreen() {
 	const realName = otherParticipant?.user.name ?? null;
 	// The shared theme both people see wins; a theme picked before themes were shared
 	// stays as a personal fallback until someone picks one for the chat.
-	const serverTheme = chatThemes.find((theme) => theme === chat.data?.theme);
-	const theme = pendingTheme ?? serverTheme ?? preference?.theme ?? "wave";
+	const theme =
+		pendingTheme ??
+		resolveConversationTheme(chat.data?.theme, preference?.theme);
+	const { colors } = useConversationTheme(theme);
+	const wallpaper =
+		pendingTheme && isAnimatedChatTheme(pendingTheme)
+			? undefined
+			: preference?.wallpaper;
 	const updateChat = (change: Partial<ChatPreference>) => {
 		const { theme: nextTheme, ...rest } = change;
-		if (nextTheme) {
+		if (nextTheme && !changingTheme.current) {
+			changingTheme.current = true;
 			setPendingTheme(nextTheme);
-			updatePreference(chatId, { theme: nextTheme });
 			setSharedTheme.mutate(
 				{ chatId, theme: nextTheme },
-				{ onSettled: () => setPendingTheme(undefined) },
+				{
+					onSettled: () => {
+						changingTheme.current = false;
+						setPendingTheme(undefined);
+					},
+				},
 			);
 		}
 		if (Object.keys(rest).length) updatePreference(chatId, rest);
@@ -232,53 +261,64 @@ export default function ChatScreen() {
 	);
 	if (sessionExpired)
 		return (
-			<View className="flex-1 justify-center bg-background">
-				<EmptyState
-					icon="lock-closed-outline"
-					title="Your session expired."
-					description="Sign in again to open this conversation."
-				>
-					<Button
-						label="Sign in again"
-						onPress={() =>
-							void refreshSession()
-								.then(() => Promise.all([chat.refetch(), firstPage.refetch()]))
-								.catch(() =>
-									toast.error("Couldn’t check your session. Try again."),
-								)
-						}
-					/>
-				</EmptyState>
-			</View>
+			<ConversationThemeScope theme={theme}>
+				<View className="flex-1 justify-center bg-background">
+					<EmptyState
+						icon="lock-closed-outline"
+						title="Your session expired."
+						description="Sign in again to open this conversation."
+					>
+						<Button
+							label="Sign in again"
+							onPress={() =>
+								void refreshSession()
+									.then(() =>
+										Promise.all([chat.refetch(), firstPage.refetch()]),
+									)
+									.catch(() =>
+										toast.error("Couldn’t check your session. Try again."),
+									)
+							}
+						/>
+					</EmptyState>
+				</View>
+			</ConversationThemeScope>
 		);
 	const chatUnavailable = [chat.error, firstPage.error].some((error) =>
 		["NOT_FOUND", "FORBIDDEN"].some((code) => code === error?.data?.code),
 	);
 	if (chatUnavailable)
 		return (
-			<View className="flex-1 bg-background">
-				<ChatHeader chatId={chatId} senderId={null} name="" image={null} />
-				<EmptyState
-					icon="chatbubble-outline"
-					title="Conversation not found"
-					description="It may have been removed, or you're no longer part of it."
-				>
-					<Button
-						label="Back to chats"
-						compact
-						onPress={() =>
-							router.canGoBack() ? router.back() : router.replace("/")
-						}
-					/>
-				</EmptyState>
-			</View>
+			<ConversationThemeScope theme={theme}>
+				<View className="flex-1 bg-background">
+					<ChatHeader chatId={chatId} senderId={null} name="" image={null} />
+					<EmptyState
+						icon="chatbubble-outline"
+						title="Conversation not found"
+						description="It may have been removed, or you're no longer part of it."
+					>
+						<Button
+							label="Back to chats"
+							compact
+							onPress={() =>
+								router.canGoBack() ? router.back() : router.replace("/")
+							}
+						/>
+					</EmptyState>
+				</View>
+			</ConversationThemeScope>
 		);
 
 	const failed = chat.isError || firstPage.isError;
 	const ready = firstPage.data && senderId;
 	return (
-		<ChatThemeContext.Provider value={theme}>
-			<Stack.Screen options={{ gestureEnabled: !settingsOpen }} />
+		<ConversationThemeScope theme={theme}>
+			<Stack.Screen
+				options={{
+					gestureEnabled: !settingsOpen,
+					contentStyle: { backgroundColor: colors.background },
+				}}
+			/>
 			<View className="flex-1 bg-background">
 				<ChatHeader
 					chatId={chatId}
@@ -312,10 +352,12 @@ export default function ChatScreen() {
 				{ready && <PinnedBar chatId={chatId} />}
 				<View className="flex-1">
 					<ConversationWallpaper
-						wallpaper={preference?.wallpaper ?? "plain"}
+						theme={theme}
+						wallpaper={wallpaper}
 						image={preference?.wallpaperImage}
 						dim={preference?.wallpaperDim}
 						animate
+						still={!focused || !!settingsOpen}
 					/>
 					{ready && otherParticipant && (
 						<MomentsStrip
@@ -389,51 +431,62 @@ export default function ChatScreen() {
 					/>
 				)}
 				<KeyboardSpacer />
-				<ConversationSettings
-					visible={settingsOpen}
-					name={name || "Conversation"}
-					image={image}
-					preference={{ pinned: false, muted: false, ...preference, theme }}
-					chat={menuChat}
-					onSearch={
-						ready
-							? () =>
-									pushOnce(`search:${chatId}`, () =>
-										router.push({
-											pathname: "/chat/[chatId]/search",
-											params: { chatId },
-										}),
-									)
-							: undefined
-					}
-					onShared={
-						ready
-							? () =>
-									pushOnce(`shared:${chatId}`, () =>
-										router.push({
-											pathname: "/message-library",
-											params: { view: "shared", chatId },
-										}),
-									)
-							: undefined
-					}
-					onLocation={
-						Platform.OS !== "web" &&
-						otherParticipant &&
-						chat.data?.chatParticipants.length === 2 &&
-						!menuChat?.isBlocked
-							? () => setLocationOpen(true)
-							: undefined
-					}
-					onUpdate={updateChat}
-					onClose={() => setSettingsOpen(false)}
-					peerUserId={otherParticipant?.user.id}
-					nickname={otherParticipant?.nickname ?? null}
-					theirNickname={sender?.nicknameByOthers ?? null}
-					onNickname={otherParticipant ? () => setSheet("nickname") : undefined}
-					onMoments={otherParticipant ? () => setSheet("moments") : undefined}
-					onScheduled={ready ? () => setSheet("scheduled") : undefined}
-				/>
+				{settingsOpen !== null && (
+					<ConversationSettings
+						visible={settingsOpen}
+						name={name || "Conversation"}
+						image={image}
+						preference={{
+							pinned: false,
+							muted: false,
+							...preference,
+							theme,
+							wallpaper,
+						}}
+						themeSaving={!!pendingTheme}
+						chat={menuChat}
+						onSearch={
+							ready
+								? () =>
+										pushOnce(`search:${chatId}`, () =>
+											router.push({
+												pathname: "/chat/[chatId]/search",
+												params: { chatId },
+											}),
+										)
+								: undefined
+						}
+						onShared={
+							ready
+								? () =>
+										pushOnce(`shared:${chatId}`, () =>
+											router.push({
+												pathname: "/message-library",
+												params: { view: "shared", chatId },
+											}),
+										)
+								: undefined
+						}
+						onLocation={
+							Platform.OS !== "web" &&
+							otherParticipant &&
+							chat.data?.chatParticipants.length === 2 &&
+							!menuChat?.isBlocked
+								? () => setLocationOpen(true)
+								: undefined
+						}
+						onUpdate={updateChat}
+						onClose={() => setSettingsOpen(false)}
+						peerUserId={otherParticipant?.user.id}
+						nickname={otherParticipant?.nickname ?? null}
+						theirNickname={sender?.nicknameByOthers ?? null}
+						onNickname={
+							otherParticipant ? () => setSheet("nickname") : undefined
+						}
+						onMoments={otherParticipant ? () => setSheet("moments") : undefined}
+						onScheduled={ready ? () => setSheet("scheduled") : undefined}
+					/>
+				)}
 				<MomentsSheet
 					chatId={chatId}
 					visible={sheet === "moments"}
@@ -455,11 +508,11 @@ export default function ChatScreen() {
 						onClose={() => setSheet(null)}
 					/>
 				)}
-				{sender && (
+				{senderId && info && (
 					<MessageInfoSheet
-						message={info?.message ?? null}
-						visible={!!info?.open}
-						currentUserId={sender.id}
+						message={info.message}
+						visible={info.open}
+						currentUserId={senderId}
 						participantNames={participantNames}
 						onClose={() =>
 							setInfo((current) => current && { ...current, open: false })
@@ -483,10 +536,10 @@ export default function ChatScreen() {
 					/>
 				)}
 				<EffectOverlay />
-				{sender && (
+				{senderId && actionTarget && (
 					<MessageActions
 						target={actionTarget}
-						currentUserId={sender.id}
+						currentUserId={senderId}
 						participantNames={participantNames}
 						onRevealMessage={() =>
 							setRevealedMessageId(actionTarget?.message.id ?? null)
@@ -502,6 +555,6 @@ export default function ChatScreen() {
 					/>
 				)}
 			</View>
-		</ChatThemeContext.Provider>
+		</ConversationThemeScope>
 	);
 }
