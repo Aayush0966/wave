@@ -14,7 +14,7 @@ import { activeChat } from "@/lib/active-chat";
 import { apiClient } from "@/lib/api-client";
 import { usePreferencesStore } from "@/lib/appearance";
 import { flushPendingLocation, refreshLiveLocation } from "@/lib/live-location";
-import { logError, logInfo, logWarn } from "@/lib/logger";
+import { describeError, logError, logInfo, logWarn } from "@/lib/logger";
 import { openChat } from "@/lib/navigation";
 import { pusherClient } from "@/lib/pusher-client";
 
@@ -65,9 +65,22 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 	useEffect(() => {
 		if (!userId || Platform.OS === "web" || isRunningInExpoGo()) return;
 		let connected = false;
+		let interval: ReturnType<typeof setInterval> | undefined;
 		const refresh = () => {
-			if (AppState.currentState === "active")
-				void refreshLiveLocation(userId).catch(() => {});
+			if (AppState.currentState !== "active") return;
+			void refreshLiveLocation(userId).catch((error: unknown) =>
+				logWarn(
+					"location",
+					"Foreground location refresh failed",
+					describeError(error),
+				),
+			);
+		};
+		const schedule = () => {
+			clearInterval(interval);
+			if (AppState.currentState !== "active") return;
+			refresh();
+			interval = setInterval(refresh, 45_000);
 		};
 		const network = NetInfo.addEventListener((state) => {
 			if (state.isConnected && !connected) {
@@ -78,10 +91,10 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 			}
 			connected = !!state.isConnected;
 		});
-		const foreground = AppState.addEventListener("change", (state) => {
-			if (state === "active") refresh();
-		});
+		const foreground = AppState.addEventListener("change", schedule);
+		schedule();
 		return () => {
+			clearInterval(interval);
 			network();
 			foreground.remove();
 		};

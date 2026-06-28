@@ -529,8 +529,7 @@ export default function LiveLocationSheet({
 															tone="danger"
 															numberOfLines={2}
 														>
-															Not updating. Their phone may be offline or saving
-															battery.
+															Showing their last shared location.
 														</Text>
 													)}
 													{person === "peer" &&

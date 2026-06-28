@@ -4,7 +4,13 @@ import { Image } from "expo-image";
 import { router } from "expo-router";
 import { useVideoPlayer, type VideoSource, VideoView } from "expo-video";
 import { useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Linking, Pressable, View } from "react-native";
+import {
+	ActivityIndicator,
+	Linking,
+	Pressable,
+	useWindowDimensions,
+	View,
+} from "react-native";
 import Animated, { FadeOut } from "react-native-reanimated";
 import { Text } from "@/components/ui/Text";
 import { useVideoSource } from "@/hooks/useVideoSource";
@@ -18,7 +24,7 @@ const MAX_WIDTH = 248;
 const imageRatios = new Map<string, number>();
 
 function rememberImageRatio(url: string, width: number, height: number) {
-	const ratio = Math.min(2, Math.max(0.6, width / height || 4 / 3));
+	const ratio = width > 0 && height > 0 ? width / height : 4 / 3;
 	imageRatios.delete(url);
 	imageRatios.set(url, ratio);
 	if (imageRatios.size > 200) {
@@ -40,8 +46,13 @@ function SharedImage({
 	onLongPress?: () => void;
 }) {
 	const { colors } = useTheme();
-	// Unknown until the image loads; a 4:3 frame keeps the bubble stable meanwhile.
+	const window = useWindowDimensions();
+	// Fit the actual image, including tall screenshots, within the chat viewport.
 	const [ratio, setRatio] = useState(() => imageRatios.get(url) ?? 4 / 3);
+	const maxWidth = Math.min(MAX_WIDTH, window.width * 0.8 - 24);
+	const maxHeight = Math.min(344, window.height * 0.48);
+	const width = Math.min(maxWidth, maxHeight * ratio);
+	const height = width / ratio;
 	const [failedUrl, setFailedUrl] = useState<string>();
 	const [attempt, setAttempt] = useState(0);
 	const preview = useRef(pending ? url : undefined).current;
@@ -64,6 +75,7 @@ function SharedImage({
 	return (
 		<>
 			<Pressable
+				style={{ width, height, borderRadius: 14, overflow: "hidden" }}
 				accessibilityRole={pending ? "image" : "imagebutton"}
 				accessibilityHint={
 					pending ? undefined : "Long press for message options."
@@ -92,7 +104,7 @@ function SharedImage({
 				{failed && (!preview || pending) ? (
 					<View
 						className="items-center justify-center rounded-md bg-raised"
-						style={{ width: MAX_WIDTH, height: MAX_WIDTH / ratio }}
+						style={{ width, height }}
 					>
 						<Ionicons name="refresh-outline" size={24} color={colors.subtle} />
 					</View>
@@ -115,12 +127,7 @@ function SharedImage({
 							)
 						}
 						onError={() => setFailedUrl(url)}
-						style={{
-							width: MAX_WIDTH,
-							height: MAX_WIDTH / ratio,
-							borderRadius: 14,
-							backgroundColor: colors.raised,
-						}}
+						style={{ width, height, backgroundColor: colors.raised }}
 					/>
 				)}
 				{pending && (
@@ -144,7 +151,7 @@ function SharedImage({
 					onPress={() => void Linking.openURL(credit.url)}
 					variant="meta"
 					tone="muted"
-					className="px-1 pt-1"
+					className="self-start rounded-lg bg-raised px-2 py-1"
 				>
 					{credit.label}
 				</Text>
@@ -155,6 +162,18 @@ function SharedImage({
 
 function SharedVideo({ url, pending }: { url: string; pending: boolean }) {
 	const [opened, setOpened] = useState(false);
+	if (pending)
+		return (
+			<View
+				className="flex-row items-center justify-center gap-2 rounded-md bg-black"
+				style={{ width: MAX_WIDTH, height: (MAX_WIDTH * 9) / 16 }}
+			>
+				<ActivityIndicator size="small" color="white" />
+				<Text variant="meta" style={{ color: "white" }}>
+					Sending video…
+				</Text>
+			</View>
+		);
 	if (!opened)
 		return (
 			<Pressable
@@ -229,6 +248,7 @@ export default function MessageMedia({
 	pending = false,
 	clientMessageId,
 	foreground,
+	alignEnd,
 }: {
 	onImageLongPress?: () => void;
 	attachments: {
@@ -242,10 +262,14 @@ export default function MessageMedia({
 	pending?: boolean;
 	clientMessageId?: string | null;
 	foreground?: string;
+	alignEnd?: boolean;
 }) {
 	if (!attachments.length) return null;
 	return (
-		<View className="gap-1">
+		<View
+			className="gap-1"
+			style={{ alignItems: alignEnd ? "flex-end" : "flex-start" }}
+		>
 			{attachments.map((attachment, index) =>
 				kind === "AUDIO" ? (
 					<VoicePlayer

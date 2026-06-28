@@ -40,6 +40,10 @@ const Message = ({ message, currentUserId }: MessageProps) => {
 	const touch = useRef<{ x: number; y: number; id: number } | null>(null);
 	const createdAt = new Date(message.createdAt);
 	const isOwnMessage = message.senderId === currentUserId;
+	const photoCaption = isPhoto && !!message.content?.trim();
+	const bubbleColor = isOwnMessage
+		? "rounded-br-md bg-emerald-600 text-white"
+		: "rounded-bl-md bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-white";
 	const seen = message.seenBy.some(
 		(receipt) => receipt.chatParticipantId !== message.senderId,
 	);
@@ -114,11 +118,7 @@ const Message = ({ message, currentUserId }: MessageProps) => {
 					className={
 						unframed
 							? "w-full text-gray-900 dark:text-white"
-							: `w-full rounded-2xl px-4 py-3 shadow-sm ${
-									isOwnMessage
-										? "rounded-br-md bg-emerald-600 text-white"
-										: "rounded-bl-md bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-white"
-								}`
+							: `w-full rounded-2xl px-4 py-3 shadow-sm ${bubbleColor}`
 					}
 				>
 					{isUnsent ? (
@@ -200,12 +200,13 @@ const Message = ({ message, currentUserId }: MessageProps) => {
 										href={attachment.attachmentUrl}
 										target="_blank"
 										rel="noreferrer"
+										className={`flex ${isOwnMessage ? "justify-end" : "justify-start"}`}
 									>
 										<img
 											src={attachment.attachmentUrl}
 											alt={message.content || "Shared image"}
 											loading="lazy"
-											className="max-h-96 max-w-full rounded-lg object-contain"
+											className="block h-auto max-h-[min(22rem,48dvh)] w-auto max-w-full rounded-2xl object-contain"
 										/>
 									</a>
 								),
@@ -226,41 +227,64 @@ const Message = ({ message, currentUserId }: MessageProps) => {
 									)
 								);
 							})}
-							{message.content && message.messageType !== "LOCATION" && (
-								<p
-									className={`wrap-break-word whitespace-pre-wrap ${emojiOnly ? "text-4xl leading-relaxed" : "text-sm leading-relaxed"}`}
-								>
-									{message.content}
-								</p>
-							)}
+							{!isPhoto &&
+								message.content &&
+								message.messageType !== "LOCATION" && (
+									<p
+										className={`wrap-break-word whitespace-pre-wrap ${emojiOnly ? "text-4xl leading-relaxed" : "text-sm leading-relaxed"}`}
+									>
+										{message.content}
+									</p>
+								)}
 						</>
 					)}
 					<div
-						className={`mt-1 flex items-center justify-end gap-1 text-[11px] ${isOwnMessage && !unframed ? "text-emerald-100" : "text-gray-500 dark:text-gray-400"}`}
+						className={
+							isPhoto
+								? `flex flex-col ${isOwnMessage ? "items-end" : "items-start"}`
+								: undefined
+						}
 					>
-						{message.editedAt && (
-							<span
-								title={`Edited ${new Date(message.editedAt).toLocaleString()}`}
+						<div
+							className={
+								photoCaption
+									? `mt-1 max-w-full rounded-2xl px-4 py-2 shadow-sm ${bubbleColor}`
+									: undefined
+							}
+						>
+							{photoCaption && (
+								<p className="wrap-break-word whitespace-pre-wrap text-sm leading-relaxed">
+									{message.content}
+								</p>
+							)}
+							<div
+								className={`mt-1 flex items-center justify-end gap-1 text-[11px] ${isOwnMessage && (!unframed || photoCaption) ? "text-emerald-100" : "text-gray-500 dark:text-gray-400"}`}
 							>
-								edited ·{" "}
-							</span>
-						)}
-						<time dateTime={createdAt.toISOString()}>
-							{createdAt.toLocaleTimeString([], {
-								hour: "numeric",
-								minute: "2-digit",
-							})}
-						</time>
-						{isOwnMessage && !seen && (
-							<span title={status.label}>
-								<StatusIcon
-									className={unframed ? "text-current" : status.className}
-									size={14}
-									strokeWidth={2.5}
-									aria-hidden="true"
-								/>
-							</span>
-						)}
+								{message.editedAt && (
+									<span
+										title={`Edited ${new Date(message.editedAt).toLocaleString()}`}
+									>
+										edited ·{" "}
+									</span>
+								)}
+								<time dateTime={createdAt.toISOString()}>
+									{createdAt.toLocaleTimeString([], {
+										hour: "numeric",
+										minute: "2-digit",
+									})}
+								</time>
+								{isOwnMessage && !seen && (
+									<span title={status.label}>
+										<StatusIcon
+											className={unframed ? "text-current" : status.className}
+											size={14}
+											strokeWidth={2.5}
+											aria-hidden="true"
+										/>
+									</span>
+								)}
+							</div>
+						</div>
 					</div>
 				</div>
 				<div className="flex flex-wrap items-center gap-1">

@@ -9,15 +9,25 @@ import {
 	useChatStore,
 	useVoiceRecording,
 } from "@wave/state";
-import { Mic, Paperclip, Send, Smile, Square, Trash2, X } from "lucide-react";
+import {
+	Camera,
+	Mic,
+	Paperclip,
+	Send,
+	Smile,
+	Square,
+	Trash2,
+	X,
+} from "lucide-react";
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { MEDIA_ACCEPT, validateMedia } from "@/lib/chat-media";
+import { MEDIA_ACCEPT, sendChatMedia, validateMedia } from "@/lib/chat-media";
 import { deserializeMessage } from "@/lib/deserialize-message";
 import { trpc } from "@/lib/trpc-client";
 import VoicePlayer, { pausePlayingVoice, WaveBars } from "./VoicePlayer";
 
+const WaveCamera = dynamic(() => import("./WaveCamera"), { ssr: false });
 const ExpressionPicker = dynamic(() => import("./ExpressionPicker"));
 
 type MessageComposerProps = {
@@ -74,6 +84,7 @@ const MessageComposer = ({
 	const sendingRef = useRef(false);
 	const [error, setError] = useState<string | null>(null);
 	const [emojiOpen, setEmojiOpen] = useState(false);
+	const [cameraOpen, setCameraOpen] = useState(false);
 	const selectFile = (
 		selected: (File & { voice?: VoiceShape }) | CatalogGif,
 	) => {
@@ -88,7 +99,10 @@ const MessageComposer = ({
 	);
 	const cancelVoice = voice.cancel;
 	useEffect(() => {
-		if (blocked || edit) cancelVoice();
+		if (blocked || edit) {
+			cancelVoice();
+			setCameraOpen(false);
+		}
 	}, [blocked, cancelVoice, edit]);
 	const recording = voice.state !== "idle";
 	const changeContent = (value: string) => {
@@ -167,6 +181,57 @@ const MessageComposer = ({
 		if (reply) formData.set("replyToId", reply.id);
 		if (!edit) setContent("");
 		try {
+			if (!edit) {
+				const attachmentUrl =
+					file && ("gifId" in file ? gifPath(file.gifId) : preview);
+				const now = new Date();
+				useChatStore.getState().sendMessage({
+					content: content.trim(),
+					chatId,
+					senderId,
+					messageType: !file
+						? "TEXT"
+						: "gifId" in file || file.type.startsWith("image/")
+							? "IMAGE"
+							: file.type.startsWith("video/")
+								? "VIDEO"
+								: "AUDIO",
+					id: temporaryMessageId,
+					messageStatus: "PENDING",
+					deliveredAt: null,
+					callStatus: null,
+					callKind: null,
+					callDurationSeconds: null,
+					createdAt: now,
+					updatedAt: now,
+					seenBy: [],
+					reacts: [],
+					deletedBy: [],
+					MessageAttachment: attachmentUrl
+						? [
+								{
+									id: temporaryMessageId,
+									messageId: temporaryMessageId,
+									attachmentUrl,
+									durationMs:
+										file && "voice" in file
+											? (file.voice?.durationMs ?? null)
+											: null,
+									waveform:
+										file && "voice" in file ? (file.voice?.waveform ?? []) : [],
+									storage: null,
+									objectKey: null,
+									sizeBytes: null,
+									mimeType: null,
+								},
+							]
+						: [],
+					clientMessageId,
+					editedAt: null,
+					replyToId: reply?.id ?? null,
+					replyTo: reply ?? null,
+				});
+			}
 			if (edit) {
 				const saved = await editMutation.mutateAsync({
 					messageId: edit.id,
@@ -181,49 +246,10 @@ const MessageComposer = ({
 					if (file.voice) formData.set("voice", JSON.stringify(file.voice));
 				}
 				formData.set("chatId", chatId);
-				const response = await fetch("/api/chat/media", {
-					method: "POST",
-					body: formData,
-				});
-				if (!response.ok) {
-					const body = await response.json().catch(() => null);
-					throw new Error(body?.error || "Upload failed. Please try again.");
-				}
-				const message = deserializeMessage(await response.json());
-				useChatStore.getState().addMessage(message);
+				const message = deserializeMessage(await sendChatMedia(formData));
+				useChatStore.getState().replaceMessage(message, temporaryMessageId);
 				useChatStore.getState().incrementUnreadCount(chatId, 0, message);
 			} else {
-				const now = new Date();
-				useChatStore.getState().sendMessage({
-					content: content.trim(),
-					chatId,
-					senderId,
-					messageType: "TEXT",
-					id: temporaryMessageId,
-					messageStatus: "PENDING",
-					deliveredAt: null,
-					callStatus: null,
-					callKind: null,
-					callDurationSeconds: null,
-					createdAt: now,
-					updatedAt: now,
-					seenBy: [],
-					reacts: [],
-					deletedBy: [],
-					MessageAttachment: [],
-					clientMessageId,
-					editedAt: null,
-					replyToId: reply?.id ?? null,
-					replyTo: reply
-						? {
-								id: reply.id,
-								content: reply.content,
-								messageType: reply.messageType,
-								senderId: reply.senderId,
-								deletedBy: reply.deletedBy,
-							}
-						: null,
-				});
 				const message = await action(formData);
 				if (!message)
 					throw new Error("Message could not be sent. Please try again.");
@@ -383,6 +409,15 @@ const MessageComposer = ({
 					}}
 				/>
 			)}
+			{cameraOpen && !blocked && !edit && (
+				<WaveCamera
+					onClose={() => setCameraOpen(false)}
+					onCapture={(captured) => {
+						selectFile(captured);
+						setCameraOpen(false);
+					}}
+				/>
+			)}
 			{recording ? (
 				<div className="flex min-h-14 items-center gap-3 rounded-2xl border border-gray-200 bg-gray-50 px-3 dark:border-gray-700 dark:bg-gray-900">
 					<button
@@ -444,6 +479,19 @@ const MessageComposer = ({
 							setEmojiOpen(false);
 						}}
 					/>
+					<button
+						type="button"
+						disabled={sending || blocked || !!edit}
+						aria-label="Open Wave camera"
+						onClick={() => {
+							setEmojiOpen(false);
+							pausePlayingVoice();
+							setCameraOpen(true);
+						}}
+						className="rounded-full p-2 text-gray-500 hover:bg-gray-200 disabled:opacity-50 dark:hover:bg-gray-800"
+					>
+						<Camera size={20} />
+					</button>
 					<button
 						type="button"
 						disabled={sending || blocked || !!edit}
