@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 const HOLD_MS = 200;
 const CLIP_LIMIT_MS = 60_000;
 const controlStyle =
-	"grid h-11 w-11 place-items-center rounded-full bg-black/70 text-white hover:bg-black/90 disabled:opacity-40";
+	"grid size-11 place-items-center rounded-full border border-white/25 bg-[#0d0f14]/95 text-white hover:bg-[#242832] active:scale-95 disabled:text-white/55 motion-safe:transition";
 
 function stopStream(stream: MediaStream | null | undefined) {
 	for (const track of stream?.getTracks() ?? []) track.stop();
@@ -260,7 +260,7 @@ export default function WaveCamera({
 			>
 				<track kind="captions" />
 			</video>
-			<div className="absolute inset-x-0 top-0 flex items-center justify-between p-4">
+			<div className="absolute inset-x-0 top-[max(1rem,env(safe-area-inset-top))] flex items-center justify-between px-4">
 				<button
 					type="button"
 					className={controlStyle}
@@ -272,9 +272,12 @@ export default function WaveCamera({
 				{recording && (
 					<span
 						role="status"
-						className="rounded-full bg-black/70 px-4 py-2 text-sm"
+						className="absolute top-14 left-1/2 -translate-x-1/2 rounded-full border border-white/20 bg-[#0d0f14]/95 px-4 py-2 text-sm"
 					>
-						● Recording
+						<span className="mr-1.5 text-[#FF526B]" aria-hidden="true">
+							●
+						</span>
+						Recording
 					</span>
 				)}
 				<div className="flex gap-2">
@@ -305,22 +308,12 @@ export default function WaveCamera({
 				</div>
 			</div>
 			<div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-				{error && (
-					<p role="alert" className="rounded-lg bg-black/80 px-3 py-2 text-sm">
-						{error}
-					</p>
-				)}
-				{!ready && !error && (
-					<p role="status" className="rounded-lg bg-black/80 px-3 py-2 text-sm">
-						Opening camera…
-					</p>
-				)}
 				<button
 					type="button"
 					aria-label="Take photo"
 					aria-description="Hold to record a video"
 					disabled={!ready}
-					className={`size-[78px] touch-none select-none rounded-full border-[3px] bg-black/70 p-[5px] disabled:opacity-40 ${recording ? "border-red-500" : "border-white"}`}
+					className={`grid size-[84px] touch-none select-none place-items-center rounded-full border-[3px] bg-[#0d0f14]/95 active:scale-95 disabled:opacity-75 motion-safe:transition ${recording ? "scale-105 border-[#FF526B]" : "border-white"}`}
 					onContextMenu={(event) => event.preventDefault()}
 					onPointerDown={(event) => {
 						if (event.button !== 0 || !event.isPrimary) return;
@@ -348,9 +341,22 @@ export default function WaveCamera({
 					}}
 				>
 					<span
-						className={`block size-full rounded-full ${recording ? "bg-red-500" : "bg-white"}`}
+						className={`block size-[62px] motion-safe:transition-all motion-safe:duration-150 ${recording ? "scale-[0.57] rounded-[13px] bg-[#FF526B]" : "rounded-full bg-white"}`}
 					/>
 				</button>
+				<p
+					role={error ? "alert" : undefined}
+					className="rounded-full bg-[#0d0f14]/95 px-3 py-1.5 text-center text-sm"
+				>
+					{error ||
+						(!ready
+							? "Opening camera…"
+							: recording
+								? "Release to finish"
+								: busy
+									? "Taking photo…"
+									: "Tap for photo · Hold for video")}
+				</p>
 			</div>
 		</dialog>
 	);
