@@ -42,6 +42,7 @@ import { useNativeVoiceRecorder } from "@/hooks/useNativeVoiceRecorder";
 import { useChatActivity } from "@/hooks/usePresence";
 import { apiClient } from "@/lib/api-client";
 import { useCallStore } from "@/lib/call-store";
+import { videoDurationLabel } from "@/lib/camera-capture";
 import { useConversationColors } from "@/lib/chat-appearance";
 import {
 	flushChatDrafts,
@@ -115,7 +116,7 @@ function VideoDraft({ file }: { file: PickedMedia }) {
 	const [preview, setPreview] = useState(false);
 	const { colors } = useTheme();
 	const details = [
-		file.durationMs ? voiceTime(file.durationMs) : null,
+		videoDurationLabel(file.durationMs),
 		file.size ? `${(file.size / (1024 * 1024)).toFixed(1)} MB` : null,
 	]
 		.filter(Boolean)
@@ -608,9 +609,26 @@ const MessageComposer = ({
 			{cameraOpen && focused && !blocked && !edit && !usingCallMic && (
 				<WaveCamera
 					onClose={() => setCameraOpen(false)}
-					onCapture={(media) => {
-						selectFile(media);
-						setCameraOpen(false);
+					onSend={async (media, caption) => {
+						if (savingSubmission.current || blocked || edit || recording)
+							throw new Error("This conversation isn’t ready to send.");
+						savingSubmission.current = true;
+						try {
+							await sendSubmission({
+								id: Crypto.randomUUID(),
+								chatId,
+								senderId,
+								text: caption,
+								file: media,
+								reply: reply ?? null,
+							});
+							const store = useChatStore.getState();
+							if (reply && store.replyDrafts[chatId]?.id === reply.id)
+								store.setReplyDraft(chatId, null);
+							haptics.send();
+						} finally {
+							savingSubmission.current = false;
+						}
 					}}
 				/>
 			)}
