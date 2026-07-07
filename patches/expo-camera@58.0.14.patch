@@ -1,0 +1,263 @@
+diff --git a/android/src/main/java/expo/modules/camera/CameraViewModule.kt b/android/src/main/java/expo/modules/camera/CameraViewModule.kt
+index 62a1808a102174538f45599dc7e246d60e28d453..fb3f34b80049edbc951e2b8bb793504679cacf37 100644
+--- a/android/src/main/java/expo/modules/camera/CameraViewModule.kt
++++ b/android/src/main/java/expo/modules/camera/CameraViewModule.kt
+@@ -82,6 +82,7 @@ class CameraViewModule : Module() {
+ 
+   override fun definition() = ModuleDefinition {
+     Name("ExpoCamera")
++    Constant("supportsUnifiedCamera") { true }
+ 
+     Events("onModernBarcodeScanned")
+ 
+diff --git a/android/src/main/java/expo/modules/camera/ExpoCameraView.kt b/android/src/main/java/expo/modules/camera/ExpoCameraView.kt
+index a676d64e853b96fc838ea27165cf265929df91a1..92c9054e59478e43458636201e869fed1b4a4576 100644
+--- a/android/src/main/java/expo/modules/camera/ExpoCameraView.kt
++++ b/android/src/main/java/expo/modules/camera/ExpoCameraView.kt
+@@ -48,10 +48,13 @@ import androidx.camera.video.VideoRecordEvent
+ import androidx.camera.view.PreviewView
+ import androidx.core.app.ActivityCompat
+ import androidx.core.content.ContextCompat
++import androidx.lifecycle.LiveData
++import androidx.lifecycle.Observer
+ import expo.modules.camera.analyzers.BarcodeAnalyzer
+ import expo.modules.camera.analyzers.toByteArray
+ import expo.modules.camera.common.BarcodeScannedEvent
+ import expo.modules.camera.common.CameraMountErrorEvent
++import expo.modules.camera.common.CameraReadyEvent
+ import expo.modules.camera.common.PictureSavedEvent
+ import expo.modules.camera.common.RecordingProgressEvent
+ import expo.modules.camera.records.BarcodeSettings
+@@ -226,7 +229,15 @@ class ExpoCameraView(
+   private var lastWidth = 0
+   private var lastHeight = 0
+ 
+-  private val onCameraReady by EventDispatcher<Unit>()
++  private val onCameraReady by EventDispatcher<CameraReadyEvent>()
++  private var observedCameraState: LiveData<CameraState>? = null
++  private var unifiedCaptureReady = false
++  private val cameraStateObserver = Observer<CameraState> { state ->
++    if (state?.type == CameraState.Type.OPEN) {
++      onCameraReady(CameraReadyEvent(unifiedCaptureReady))
++      setTorchEnabled(enableTorch)
++    }
++  }
+   private val onMountError by EventDispatcher<CameraMountErrorEvent>()
+   private val onBarcodeScanned by EventDispatcher<BarcodeScannedEvent>(
+     /**
+@@ -537,22 +548,40 @@ class ExpoCameraView(
+       null
+     }
+ 
+-    val useCases = UseCaseGroup.Builder().apply {
++    val pictureUseCases = UseCaseGroup.Builder().apply {
+       addUseCase(preview)
+-      if (cameraMode == CameraMode.PICTURE) {
+-        imageCaptureUseCase?.let {
+-          addUseCase(it)
+-        }
+-        imageAnalysisUseCase?.let {
+-          addUseCase(it)
+-        }
+-      } else {
+-        addUseCase(videoCapture)
+-      }
++      imageCaptureUseCase?.let { addUseCase(it) }
++      imageAnalysisUseCase?.let { addUseCase(it) }
+     }.build()
++    val videoUseCases = UseCaseGroup.Builder()
++      .addUseCase(preview)
++      .addUseCase(videoCapture)
++      .build()
+ 
++    observedCameraState?.removeObserver(cameraStateObserver)
+     cameraProvider.unbindAll()
+-    camera = cameraProvider.bindToLifecycle(currentActivity, cameraSelector, useCases)
++    unifiedCaptureReady = false
++    camera = when (cameraMode) {
++      CameraMode.PICTURE -> cameraProvider.bindToLifecycle(currentActivity, cameraSelector, pictureUseCases)
++      CameraMode.VIDEO -> cameraProvider.bindToLifecycle(currentActivity, cameraSelector, videoUseCases)
++      CameraMode.HYBRID -> {
++        val combined = UseCaseGroup.Builder().apply {
++          addUseCase(preview)
++          imageCaptureUseCase?.let { addUseCase(it) }
++          addUseCase(videoCapture)
++        }.build()
++        try {
++          // On supported devices, the shutter can record without replacing the preview session.
++          cameraProvider.bindToLifecycle(currentActivity, cameraSelector, combined).also {
++            unifiedCaptureReady = true
++          }
++        } catch (_: IllegalArgumentException) {
++          // CameraX reports stream combinations unsupported by this lens as an argument error.
++          cameraProvider.unbindAll()
++          cameraProvider.bindToLifecycle(currentActivity, cameraSelector, pictureUseCases)
++        }
++      }
++    }
+     camera?.let {
+       observeCameraState(it.cameraInfo)
+     }
+@@ -686,16 +715,8 @@ class ExpoCameraView(
+   }
+ 
+   private fun observeCameraState(cameraInfo: CameraInfo) {
+-    cameraInfo.cameraState.observe(currentActivity) {
+-      when (it.type) {
+-        CameraState.Type.OPEN -> {
+-          onCameraReady(Unit)
+-          setTorchEnabled(enableTorch)
+-        }
+-
+-        else -> {}
+-      }
+-    }
++    observedCameraState = cameraInfo.cameraState
++    observedCameraState?.observe(currentActivity, cameraStateObserver)
+   }
+ 
+   @OptIn(ExperimentalCamera2Interop::class)
+@@ -897,6 +918,8 @@ class ExpoCameraView(
+   fun cleanupCamera() {
+     orientationEventListener.disable()
+     cancelCoroutineScope()
++    observedCameraState?.removeObserver(cameraStateObserver)
++    observedCameraState = null
+     cameraProvider?.unbindAll()
+     releaseBarcodeAnalyzer()
+     glSurfaceTexture?.release()
+diff --git a/android/src/main/java/expo/modules/camera/common/CommonEvents.kt b/android/src/main/java/expo/modules/camera/common/CommonEvents.kt
+index cf475117d065541c7477382ab2cdc1e953f56a9d..673eab835aa79726c452daf6b50012b5fc77f930 100644
+--- a/android/src/main/java/expo/modules/camera/common/CommonEvents.kt
++++ b/android/src/main/java/expo/modules/camera/common/CommonEvents.kt
+@@ -16,6 +16,11 @@ class BarcodeScannedEvent(
+   @Field val extra: Bundle?
+ ) : Record
+ 
++@OptimizedRecord
++class CameraReadyEvent(
++  @Field val unifiedCapture: Boolean
++) : Record
++
+ @OptimizedRecord
+ class CameraMountErrorEvent(
+   @Field val message: String
+diff --git a/android/src/main/java/expo/modules/camera/records/CameraRecords.kt b/android/src/main/java/expo/modules/camera/records/CameraRecords.kt
+index 9e56f53be252d945033abdf0d6f8f0c2b500501b..4cc80737010c80b4b7fe679c3e17dac4269b6b24 100644
+--- a/android/src/main/java/expo/modules/camera/records/CameraRecords.kt
++++ b/android/src/main/java/expo/modules/camera/records/CameraRecords.kt
+@@ -64,7 +64,8 @@ enum class FlashMode(val value: String) : Enumerable {
+ 
+ enum class CameraMode(val value: String) : Enumerable {
+   PICTURE("picture"),
+-  VIDEO("video")
++  VIDEO("video"),
++  HYBRID("hybrid")
+ }
+ 
+ enum class FocusMode(val value: String) : Enumerable {
+diff --git a/build/Camera.types.d.ts b/build/Camera.types.d.ts
+index 0be9079729dcb4b2f4f8cc179b1e8a9aba77ae47..65199dec7ccacad57bbbcaa68d86b08c9cb0e8d3 100644
+--- a/build/Camera.types.d.ts
++++ b/build/Camera.types.d.ts
+@@ -16,7 +16,7 @@ export type CameraType = 'front' | 'back';
+  */
+ export type FlashMode = 'off' | 'on' | 'auto' | 'screen';
+ export type ImageType = 'png' | 'jpg';
+-export type CameraMode = 'picture' | 'video';
++export type CameraMode = 'picture' | 'video' | 'hybrid';
+ export type CameraRatio = '4:3' | '16:9' | '1:1';
+ /**
+  * This option specifies the mode of focus on the device.
+@@ -268,7 +268,7 @@ export type RecordingProgress = {
+ /**
+  * @hidden
+  */
+-export type CameraReadyListener = () => void;
++export type CameraReadyListener = (capabilities?: { unifiedCapture?: boolean }) => void;
+ /**
+  * @hidden
+  */
+@@ -498,7 +498,7 @@ export type CameraViewProps = ViewProps & {
+     /**
+      * Callback invoked when camera preview has been set.
+      */
+-    onCameraReady?: () => void;
++    onCameraReady?: CameraReadyListener;
+     /**
+      * Callback invoked when camera preview could not start.
+      * @param event Error object that contains a `message`.
+diff --git a/build/CameraView.d.ts b/build/CameraView.d.ts
+index 11144cc15076e954168b1b13280331e1e297c08e..56fc30cfc9e5cdcc94a97bd116e743bcad83a41c 100644
+--- a/build/CameraView.d.ts
++++ b/build/CameraView.d.ts
+@@ -185,7 +185,7 @@ export default class CameraView extends Component<CameraViewProps> {
+      * @platform ios
+      */
+     stopRecording(): void;
+-    _onCameraReady: () => void;
++    _onCameraReady: ({ nativeEvent }?: { nativeEvent?: { unifiedCapture?: boolean } }) => void;
+     _onAvailableLensesChanged: ({ nativeEvent }: {
+         nativeEvent: AvailableLenses;
+     }) => void;
+diff --git a/build/CameraView.js b/build/CameraView.js
+index f00bbe0a474d6e6d364abcba3f0d2e32afc20e06..b8db9d6502ba8e83d7fba9f240162143355bfa89 100644
+--- a/build/CameraView.js
++++ b/build/CameraView.js
+@@ -220,8 +220,8 @@ export default class CameraView extends Component {
+    */ stopRecording() {
+         this._cameraRef.current?.stopRecording();
+     }
+-    _onCameraReady = ()=>{
+-        this.props.onCameraReady?.();
++    _onCameraReady = ({ nativeEvent } = {})=>{
++        this.props.onCameraReady?.(nativeEvent);
+     };
+     _onAvailableLensesChanged = ({ nativeEvent })=>{
+         this.props.onAvailableLensesChanged?.(nativeEvent);
+diff --git a/src/Camera.types.ts b/src/Camera.types.ts
+index 0345aec1806325d3fa760079146bec838780c122..efe973940251c10610a5d2eaea9a0c0ce74c73e5 100644
+--- a/src/Camera.types.ts
++++ b/src/Camera.types.ts
+@@ -21,7 +21,7 @@ export type FlashMode = 'off' | 'on' | 'auto' | 'screen';
+ 
+ export type ImageType = 'png' | 'jpg';
+ 
+-export type CameraMode = 'picture' | 'video';
++export type CameraMode = 'picture' | 'video' | 'hybrid';
+ 
+ export type CameraRatio = '4:3' | '16:9' | '1:1';
+ 
+@@ -294,7 +294,7 @@ export type RecordingProgress = {
+ /**
+  * @hidden
+  */
+-export type CameraReadyListener = () => void;
++export type CameraReadyListener = (capabilities?: { unifiedCapture?: boolean }) => void;
+ 
+ /**
+  * @hidden
+@@ -534,7 +534,7 @@ export type CameraViewProps = ViewProps & {
+   /**
+    * Callback invoked when camera preview has been set.
+    */
+-  onCameraReady?: () => void;
++  onCameraReady?: CameraReadyListener;
+   /**
+    * Callback invoked when camera preview could not start.
+    * @param event Error object that contains a `message`.
+diff --git a/src/CameraView.tsx b/src/CameraView.tsx
+index a96c4aaeffc4bdfcd1b790ba5f92ef977cc0f287..f59beb226c8b24da062d52dc819f47006a263b7d 100644
+--- a/src/CameraView.tsx
++++ b/src/CameraView.tsx
+@@ -336,8 +336,8 @@ export default class CameraView extends Component<CameraViewProps> {
+     this._cameraRef.current?.stopRecording();
+   }
+ 
+-  _onCameraReady = () => {
+-    this.props.onCameraReady?.();
++  _onCameraReady = ({ nativeEvent }: { nativeEvent?: { unifiedCapture?: boolean } } = {}) => {
++    this.props.onCameraReady?.(nativeEvent);
+   };
+ 
+   _onAvailableLensesChanged = ({ nativeEvent }: { nativeEvent: AvailableLenses }) => {

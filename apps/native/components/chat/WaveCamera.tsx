@@ -6,7 +6,6 @@ import {
 	useCameraPermissions,
 	useMicrophonePermissions,
 } from "expo-camera";
-import { File } from "expo-file-system";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -33,12 +32,29 @@ import Animated, {
 	withSpring,
 	withTiming,
 } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+	SafeAreaProvider,
+	useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import { Text } from "@/components/ui/Text";
-import { cameraZoom, type PhotoSticker } from "@/lib/camera-capture";
+import {
+	cameraZoom,
+	fittedPhoto,
+	type PhotoSticker,
+} from "@/lib/camera-capture";
+import {
+	cameraEditor,
+	canMuteCameraVideo,
+	canRenderCameraStickers,
+	deleteCapture,
+	muteCameraVideo,
+} from "@/lib/camera-editing";
 import { capturedMedia, type PickedMedia } from "@/lib/chat-media";
 import { haptics } from "@/lib/haptics";
 import CameraReview, { type CapturedPreview } from "./CameraReview";
+import CameraStickerExport, {
+	type CameraStickerJob,
+} from "./CameraStickerExport";
 
 type Recording = {
 	started: boolean;
@@ -47,18 +63,15 @@ type Recording = {
 	durationMs: number;
 };
 const isIOS = Platform.OS === "ios";
+const isAndroid = Platform.OS === "android";
+const unifiedCamera =
+	isAndroid &&
+	requireOptionalNativeModule<{ supportsUnifiedCamera?: boolean }>("ExpoCamera")
+		?.supportsUnifiedCamera;
 const holdDelay = 200;
 const white = "#FFFFFF";
 const glass = "rgba(13, 15, 20, 0.92)";
 const recordingRed = "#FF526B";
-
-const mediaEditor = requireOptionalNativeModule<{
-	decoratePhoto(
-		uri: string,
-		stickers: Omit<PhotoSticker, "id">[],
-	): Promise<string>;
-	removeVideoAudio(uri: string): Promise<string>;
-}>("WaveMediaEdit");
 
 function Control({
 	icon,
@@ -171,12 +184,6 @@ function Shutter({
 	);
 }
 
-function deleteCapture(uri: string) {
-	try {
-		new File(uri).delete();
-	} catch {}
-}
-
 export default function WaveCamera({
 	onClose,
 	onSend,
@@ -189,6 +196,7 @@ export default function WaveCamera({
 	const [microphone, requestMicrophone] = useMicrophonePermissions();
 	const [facing, setFacing] = useState<CameraType>("back");
 	const [videoMode, setVideoMode] = useState(isIOS);
+	const unifiedReady = useRef(false);
 	const [torch, setTorch] = useState(false);
 	const [muted, setMuted] = useState(false);
 	const [live, setLive] = useState(true);
@@ -201,11 +209,15 @@ export default function WaveCamera({
 	const reviewFile = useRef<string | null>(null);
 	const [sending, setSending] = useState(false);
 	const [reviewError, setReviewError] = useState("");
+	const [stickerJob, setStickerJob] = useState<CameraStickerJob | null>(null);
+	const stickerCancellation = useRef<(() => void) | null>(null);
+	const [previewBounds, setPreviewBounds] = useState({ width: 0, height: 0 });
+	const framing = fittedPhoto(previewBounds, { width: 9, height: 16 });
 	const sendInProgress = useRef(false);
 	const [taking, setTaking] = useState(false);
 	const [recording, setRecording] = useState(false);
 	const [finishing, setFinishing] = useState(false);
-	const [seconds, setSeconds] = useState(0);
+	const [seconds, setSeconds] = useState<number | null>(null);
 	const [message, setMessage] = useState("");
 	const camera = useRef<CameraView>(null);
 	const capture = useRef<Recording | null>(null);
@@ -246,6 +258,7 @@ export default function WaveCamera({
 				clearTimeout(timer.current);
 				capture.current = null;
 				camera.current?.stopRecording();
+				unifiedReady.current = false;
 				setReady(false);
 				setTaking(false);
 				setRecording(false);
@@ -257,6 +270,7 @@ export default function WaveCamera({
 		return () => {
 			present.current = false;
 			clearTimeout(timer.current);
+			stickerCancellation.current?.();
 			if (reviewFile.current && !sendInProgress.current)
 				deleteCapture(reviewFile.current);
 			subscription.remove();
@@ -288,6 +302,7 @@ export default function WaveCamera({
 		if (reviewFile.current) deleteCapture(reviewFile.current);
 		reviewFile.current = null;
 		capture.current = null;
+		unifiedReady.current = false;
 		setReady(false);
 		setTaking(false);
 		setRecording(false);
@@ -304,7 +319,7 @@ export default function WaveCamera({
 		setTaking(false);
 		setRecording(false);
 		setFinishing(false);
-		if (!isIOS) {
+		if (!isIOS && !unifiedReady.current) {
 			setReady(false);
 			setVideoMode(false);
 		}
@@ -425,10 +440,10 @@ export default function WaveCamera({
 		capture.current = current;
 		setTaking(true);
 		setRecording(true);
-		setSeconds(0);
+		setSeconds(null);
 		setMessage("");
 		haptics.lift();
-		if (isIOS) {
+		if (isIOS || unifiedReady.current) {
 			void startVideo(current);
 		} else {
 			// CameraX switches its capture output in place, preserving the preview view.
@@ -447,11 +462,13 @@ export default function WaveCamera({
 		setFinishing(true);
 		if (current.started) finishOnFirstFrame(current);
 	};
-	const cameraReady = () => {
+	const cameraReady = (capabilities?: { unifiedCapture?: boolean }) => {
 		if (!present.current || !active.current) return;
+		unifiedReady.current = capabilities?.unifiedCapture === true;
 		setReady(true);
 		const current = capture.current;
-		if (videoMode && current) void startVideo(current);
+		if ((videoMode || unifiedReady.current) && current)
+			void startVideo(current);
 	};
 	const soundOn = microphone?.granted === true && !muted;
 	const toggleSound = async () => {
@@ -470,6 +487,38 @@ export default function WaveCamera({
 			if (present.current) setMessage("Couldn’t open microphone permissions.");
 		}
 	};
+	const renderStickers = async (
+		uri: string,
+		stickers: Omit<PhotoSticker, "id">[],
+	) => {
+		if (cameraEditor) return cameraEditor.decoratePhoto(uri, stickers);
+		if (!canRenderCameraStickers)
+			throw new Error("Photo editing is unavailable on this device.");
+		let timeout: ReturnType<typeof setTimeout> | undefined;
+		try {
+			return await new Promise<string>((resolve, reject) => {
+				stickerCancellation.current = () =>
+					reject(new Error("Photo editing was cancelled."));
+				timeout = setTimeout(
+					() => reject(new Error("Couldn’t apply the stickers. Try again.")),
+					12_000,
+				);
+				setStickerJob({
+					uri,
+					stickers,
+					resolve: (output) => {
+						if (stickerCancellation.current) resolve(output);
+						else deleteCapture(output);
+					},
+					reject,
+				});
+			});
+		} finally {
+			clearTimeout(timeout);
+			stickerCancellation.current = null;
+			if (present.current) setStickerJob(null);
+		}
+	};
 	const sendCapture = async (
 		caption: string,
 		stickers: PhotoSticker[],
@@ -483,18 +532,12 @@ export default function WaveCamera({
 		setSending(true);
 		setReviewError("");
 		try {
-			if (stickers.length || muted) {
-				if (!mediaEditor)
-					throw new Error(
-						"Install the latest Wave build to send an edited capture.",
-					);
-				editedUri = muted
-					? await mediaEditor.removeVideoAudio(original.uri)
-					: await mediaEditor.decoratePhoto(
-							original.uri,
-							stickers.map(({ emoji, x, y, size }) => ({ emoji, x, y, size })),
-						);
-			}
+			if (muted) editedUri = await muteCameraVideo(original.uri);
+			else if (stickers.length)
+				editedUri = await renderStickers(
+					original.uri,
+					stickers.map(({ emoji, x, y, size }) => ({ emoji, x, y, size })),
+				);
 			if (!present.current) return;
 			const media = editedUri
 				? capturedMedia(
@@ -526,7 +569,10 @@ export default function WaveCamera({
 			if (present.current) setSending(false);
 		}
 	};
-	const elapsed = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+	const elapsed =
+		seconds === null
+			? "Starting…"
+			: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 	const top = Math.max(insets.top, 12) + 10;
 	const bottom = Math.max(insets.bottom, 16) + 20;
 	const shutterHint = recording
@@ -546,61 +592,93 @@ export default function WaveCamera({
 			onRequestClose={preview ? retake : close}
 			animationType="none"
 			presentationStyle="fullScreen"
+			transparent={false}
+			hardwareAccelerated
 			statusBarTranslucent
 			navigationBarTranslucent
 		>
 			<StatusBar style="light" />
 			<GestureHandlerRootView style={styles.screen}>
+				<View
+					collapsable={false}
+					pointerEvents="none"
+					style={styles.backdrop}
+				/>
 				{preview ? (
-					<CameraReview
-						preview={preview}
-						editingAvailable={!!mediaEditor}
-						sending={sending}
-						error={reviewError}
-						onRetake={retake}
-						onSend={(caption, stickers, muted) =>
-							void sendCapture(caption, stickers, muted)
-						}
-					/>
+					<SafeAreaProvider style={styles.screen}>
+						<CameraReview
+							preview={preview}
+							stickersAvailable={canRenderCameraStickers}
+							muteAvailable={canMuteCameraVideo}
+							sending={sending}
+							error={reviewError}
+							onRetake={retake}
+							onSend={(caption, stickers, muted) =>
+								void sendCapture(caption, stickers, muted)
+							}
+						/>
+						{stickerJob && <CameraStickerExport job={stickerJob} />}
+					</SafeAreaProvider>
 				) : (
 					<>
 						{permission?.granted && live && (
 							<GestureDetector gesture={pinch}>
-								<View collapsable={false} style={styles.preview}>
-									<CameraView
-										key={facing}
-										ref={camera}
-										facing={facing}
-										zoom={zoom}
-										mode={videoMode ? "video" : "picture"}
-										mirror={facing === "front"}
-										mute={!soundOn}
-										animateShutter={false}
-										enableTorch={torch && facing === "back"}
-										videoQuality="720p"
-										videoBitrate={4_000_000}
-										onCameraReady={cameraReady}
-										onMountError={() => {
-											setReady(false);
-											if (capture.current)
-												resetVideo(
-													"Camera unavailable. Close it and try again.",
-												);
-											else
-												setMessage(
-													"Camera unavailable. Close it and try again.",
-												);
-										}}
-										onRecordingProgress={({ duration }) => {
-											const current = capture.current;
-											if (!current?.started || current.stopped) return;
-											current.durationMs = Math.round(duration * 1000);
-											setSeconds(Math.floor(duration));
-											if (current.released && current.durationMs > 0)
-												stop(current);
-										}}
-										style={styles.preview}
-									/>
+								<View
+									collapsable={false}
+									style={styles.previewContainer}
+									onLayout={({
+										nativeEvent: {
+											layout: { width, height },
+										},
+									}) => setPreviewBounds({ width, height })}
+								>
+									<View style={isAndroid ? framing : styles.preview}>
+										{(!isAndroid || framing.width > 0) && (
+											<CameraView
+												key={facing}
+												ref={camera}
+												facing={facing}
+												zoom={zoom}
+												mode={
+													videoMode
+														? "video"
+														: unifiedCamera
+															? "hybrid"
+															: "picture"
+												}
+												mirror={facing === "front"}
+												mute={!soundOn}
+												animateShutter={false}
+												enableTorch={torch && facing === "back"}
+												ratio={isAndroid ? "16:9" : undefined}
+												videoQuality="1080p"
+												videoBitrate={8_000_000}
+												videoStabilizationMode={isAndroid ? "off" : "auto"}
+												onCameraReady={cameraReady}
+												onMountError={() => {
+													unifiedReady.current = false;
+													setReady(false);
+													if (capture.current)
+														resetVideo(
+															"Camera unavailable. Close it and try again.",
+														);
+													else
+														setMessage(
+															"Camera unavailable. Close it and try again.",
+														);
+												}}
+												onRecordingProgress={({ duration }) => {
+													const current = capture.current;
+													if (!current?.started || current.stopped) return;
+													current.durationMs = Math.round(duration * 1000);
+													setSeconds(Math.floor(duration));
+													if (current.released && current.durationMs > 0)
+														stop(current);
+												}}
+												style={styles.preview}
+											/>
+										)}
+									</View>
 								</View>
 							</GestureDetector>
 						)}
@@ -635,6 +713,7 @@ export default function WaveCamera({
 											disabled={!ready || taking}
 											onPress={() => {
 												haptics.tap();
+												unifiedReady.current = false;
 												setReady(false);
 												setMessage("");
 												changeZoom(0);
@@ -739,7 +818,13 @@ export default function WaveCamera({
 
 const styles = StyleSheet.create({
 	screen: { flex: 1, backgroundColor: "#08090C" },
+	backdrop: { ...StyleSheet.absoluteFill, backgroundColor: "#08090C" },
 	preview: StyleSheet.absoluteFill,
+	previewContainer: {
+		...StyleSheet.absoluteFill,
+		alignItems: "center",
+		justifyContent: "center",
+	},
 	overlay: { ...StyleSheet.absoluteFill, zIndex: 1 },
 	toolbar: {
 		position: "absolute",
