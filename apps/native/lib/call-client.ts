@@ -12,10 +12,6 @@ import {
 	callSignalEventSchema,
 } from "@wave/db/schemas/call.schemas";
 import { retainChatChannel, retainUserChannel } from "@wave/state";
-import {
-	getRecordingPermissionsAsync,
-	requestRecordingPermissionsAsync,
-} from "expo-audio";
 import { randomUUID } from "expo-crypto";
 import {
 	getCameraPermissionsAsync,
@@ -27,6 +23,7 @@ import { apiClient } from "./api-client";
 import { type CallAudioRoute, selectCallAudioRoute } from "./call-audio";
 import { type CallPeer, useCallStore } from "./call-store";
 import { logError, logInfo, logWarn } from "./logger";
+import { ensureMicrophonePermission } from "./microphone-permission";
 import { pusherClient } from "./pusher-client";
 import { toast } from "./toast";
 import { callsSupported, openCallPeer } from "./webrtc-call";
@@ -168,9 +165,7 @@ function settledAppState(timeoutMs = 1500) {
 }
 
 async function requestCallPermissions(kind: CallKind) {
-	let permission = await getRecordingPermissionsAsync();
-	if (!permission.granted && permission.canAskAgain)
-		permission = await requestRecordingPermissionsAsync();
+	const permission = await ensureMicrophonePermission();
 	if (!permission.granted)
 		throw new Error(
 			"Allow microphone access in Settings to make or answer calls.",

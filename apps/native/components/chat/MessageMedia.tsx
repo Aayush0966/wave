@@ -1,4 +1,5 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
+import { useIsFocused } from "@react-navigation/native";
 import { gifCredit } from "@wave/db/schemas/catalog-gif";
 import { Image } from "expo-image";
 import { router } from "expo-router";
@@ -14,6 +15,7 @@ import {
 import Animated, { FadeOut } from "react-native-reanimated";
 import { Text } from "@/components/ui/Text";
 import { useVideoSource } from "@/hooks/useVideoSource";
+import { useVideoThumbnail } from "@/hooks/useVideoThumbnail";
 import { mediaSource } from "@/lib/chat-media";
 import { MESSAGE_LONG_PRESS_MS } from "@/lib/message-format";
 import { pushOnce } from "@/lib/navigation";
@@ -160,83 +162,134 @@ function SharedImage({
 	);
 }
 
-function SharedVideo({ url, pending }: { url: string; pending: boolean }) {
-	const [opened, setOpened] = useState(false);
-	if (pending)
-		return (
-			<View
-				className="flex-row items-center justify-center gap-2 rounded-md bg-black"
-				style={{ width: MAX_WIDTH, height: (MAX_WIDTH * 9) / 16 }}
-			>
-				<ActivityIndicator size="small" color="white" />
-				<Text variant="meta" style={{ color: "white" }}>
-					Sending video…
-				</Text>
-			</View>
-		);
-	if (!opened)
-		return (
-			<Pressable
-				accessibilityRole="button"
-				accessibilityLabel="Play shared video"
-				onPress={() => setOpened(true)}
-				className="items-center justify-center rounded-md bg-black"
-				style={{ width: MAX_WIDTH, height: (MAX_WIDTH * 9) / 16 }}
-			>
-				<Ionicons name="play-circle" size={38} color="#FFFFFF" />
-			</Pressable>
-		);
-	return <VideoPlayback url={url} pending={pending} />;
-}
+const videoSize = { width: MAX_WIDTH, height: (MAX_WIDTH * 9) / 16 };
 
-function VideoPlayback({ url, pending }: { url: string; pending: boolean }) {
-	const { source, failed } = useVideoSource(url, pending);
-	if (failed || !source)
-		return (
-			<View
-				className="items-center justify-center rounded-md bg-black"
-				style={{ width: MAX_WIDTH, height: (MAX_WIDTH * 9) / 16 }}
-			>
-				{failed ? (
-					<Pressable
-						accessibilityRole="button"
-						onPress={() => {
-							pushOnce(`media:${url}`, () =>
-								router.push({
-									pathname: "/media",
-									params: { url, kind: "video" },
-								}),
-							);
-						}}
-					>
-						<Text variant="label" style={{ color: "white" }}>
-							Retry video
+function SharedVideo({
+	url,
+	pending,
+	messageId,
+	chatId,
+	onLongPress,
+}: {
+	url: string;
+	pending: boolean;
+	messageId?: string;
+	chatId?: string;
+	onLongPress?: () => void;
+}) {
+	const [inline, setInline] = useState(false);
+	const focused = useIsFocused();
+	const thumbnail = useVideoThumbnail(url, pending, !inline && focused);
+	const openViewer = (time = 0) => {
+		setInline(false);
+		pushOnce(`media:${url}`, () =>
+			router.push({
+				pathname: "/media",
+				params: {
+					url,
+					kind: "video",
+					chatId,
+					messageId,
+					startAt: String(time),
+				},
+			}),
+		);
+	};
+
+	return (
+		<View className="overflow-hidden rounded-md bg-raised" style={videoSize}>
+			{thumbnail && (
+				<Image
+					source={thumbnail}
+					contentFit="cover"
+					style={{ position: "absolute", inset: 0 }}
+				/>
+			)}
+			{inline && focused ? (
+				<VideoPlayback url={url} openViewer={openViewer} />
+			) : pending ? (
+				<View className="flex-1 items-center justify-center">
+					<View className="flex-row items-center gap-2 rounded-full bg-black/70 px-3 py-2">
+						<ActivityIndicator size="small" color="white" />
+						<Text variant="meta" style={{ color: "white" }}>
+							Sending video…
 						</Text>
-					</Pressable>
-				) : (
-					<ActivityIndicator color="white" />
-				)}
-			</View>
-		);
-	return <PlayingVideo source={source} />;
+					</View>
+				</View>
+			) : (
+				<Pressable
+					accessibilityRole="button"
+					accessibilityLabel="Play shared video"
+					onLongPress={onLongPress}
+					delayLongPress={MESSAGE_LONG_PRESS_MS}
+					onPress={() => setInline(true)}
+					className="flex-1 items-center justify-center"
+				>
+					<View className="h-12 w-12 items-center justify-center rounded-full bg-black/65">
+						<Ionicons name="play" size={23} color="white" />
+					</View>
+				</Pressable>
+			)}
+		</View>
+	);
 }
 
-function PlayingVideo({ source }: { source: VideoSource }) {
+function VideoPlayback({
+	url,
+	openViewer,
+}: {
+	url: string;
+	openViewer: (time?: number) => void;
+}) {
+	const { source, failed } = useVideoSource(url);
+	return source ? (
+		<PlayingVideo source={source} openViewer={openViewer} />
+	) : (
+		<Pressable
+			accessibilityRole="button"
+			accessibilityLabel="Open full video viewer"
+			onPress={() => openViewer()}
+			className="flex-1 items-center justify-center bg-black/45"
+		>
+			{failed ? (
+				<Text variant="label" style={{ color: "white" }}>
+					Retry video
+				</Text>
+			) : (
+				<ActivityIndicator color="white" />
+			)}
+		</Pressable>
+	);
+}
+
+function PlayingVideo({
+	source,
+	openViewer,
+}: {
+	source: VideoSource;
+	openViewer: (time: number) => void;
+}) {
 	const player = useVideoPlayer(source, (video) => video.play());
 	return (
-		<VideoView
-			player={player}
-			nativeControls
-			contentFit="cover"
-			accessibilityLabel="Shared video"
-			style={{
-				width: MAX_WIDTH,
-				height: (MAX_WIDTH * 9) / 16,
-				borderRadius: 14,
-				overflow: "hidden",
-				backgroundColor: "#000",
-			}}
-		/>
+		<>
+			<VideoView
+				player={player}
+				nativeControls={false}
+				surfaceType="textureView"
+				contentFit="cover"
+				style={videoSize}
+			/>
+			<Pressable
+				accessibilityRole="button"
+				accessibilityLabel="Open full video viewer"
+				onPress={() => openViewer(player.currentTime)}
+				className="absolute inset-0 items-end justify-end p-2"
+			>
+				<View className="h-10 w-10 items-center justify-center rounded-full bg-black/65">
+					<Ionicons name="expand-outline" size={20} color="white" />
+				</View>
+			</Pressable>
+		</>
 	);
 }
 
@@ -247,6 +300,8 @@ export default function MessageMedia({
 	alt,
 	pending = false,
 	clientMessageId,
+	messageId,
+	chatId,
 	foreground,
 	alignEnd,
 }: {
@@ -261,6 +316,8 @@ export default function MessageMedia({
 	alt: string;
 	pending?: boolean;
 	clientMessageId?: string | null;
+	messageId?: string;
+	chatId?: string;
 	foreground?: string;
 	alignEnd?: boolean;
 }) {
@@ -284,6 +341,9 @@ export default function MessageMedia({
 						key={attachment.id}
 						url={attachment.attachmentUrl}
 						pending={pending}
+						messageId={messageId}
+						chatId={chatId}
+						onLongPress={onImageLongPress}
 					/>
 				) : (
 					<SharedImage

@@ -51,6 +51,7 @@ import {
 } from "@/lib/camera-editing";
 import { capturedMedia, type PickedMedia } from "@/lib/chat-media";
 import { haptics } from "@/lib/haptics";
+import { ensureMicrophonePermission } from "@/lib/microphone-permission";
 import CameraReview, { type CapturedPreview } from "./CameraReview";
 import CameraStickerExport, {
 	type CameraStickerJob,
@@ -193,7 +194,7 @@ export default function WaveCamera({
 }) {
 	const insets = useSafeAreaInsets();
 	const [permission, requestCamera] = useCameraPermissions();
-	const [microphone, requestMicrophone] = useMicrophonePermissions();
+	const [microphone, , refreshMicrophone] = useMicrophonePermissions();
 	const [facing, setFacing] = useState<CameraType>("back");
 	const [videoMode, setVideoMode] = useState(isIOS);
 	const unifiedReady = useRef(false);
@@ -478,11 +479,13 @@ export default function WaveCamera({
 		}
 		try {
 			if (microphone?.canAskAgain === false) await Linking.openSettings();
-			else if ((await requestMicrophone()).granted) setMuted(false);
-			else if (present.current)
-				setMessage(
-					"Recording without sound. Enable microphone access for sound.",
-				);
+			else {
+				const permission = await ensureMicrophonePermission();
+				await refreshMicrophone();
+				if (permission.granted) setMuted(false);
+				else if (present.current)
+					setMessage("Enable microphone access in Settings to record sound.");
+			}
 		} catch {
 			if (present.current) setMessage("Couldn’t open microphone permissions.");
 		}
@@ -715,21 +718,6 @@ export default function WaveCamera({
 											disabled={!ready || taking}
 											onPress={() => void toggleSound()}
 										/>
-										<Control
-											icon="camera-reverse-outline"
-											label="Flip camera"
-											disabled={!ready || taking}
-											onPress={() => {
-												haptics.tap();
-												unifiedReady.current = false;
-												setReady(false);
-												setMessage("");
-												changeZoom(0);
-												setFacing((value) =>
-													value === "back" ? "front" : "back",
-												);
-											}}
-										/>
 									</View>
 								)}
 							</View>
@@ -800,6 +788,25 @@ export default function WaveCamera({
 											changeZoom(start.zoom + (start.y - y) / 320);
 										}}
 									/>
+								)}
+								{permission?.granted && (
+									<View style={styles.cameraSwitch}>
+										<Control
+											icon="camera-reverse-outline"
+											label="Flip camera"
+											disabled={!ready || taking}
+											onPress={() => {
+												haptics.tap();
+												unifiedReady.current = false;
+												setReady(false);
+												setMessage("");
+												changeZoom(0);
+												setFacing((value) =>
+													value === "back" ? "front" : "back",
+												);
+											}}
+										/>
+									</View>
 								)}
 								{(message || permission?.granted !== false) && (
 									<View pointerEvents="none" style={styles.footerLabel}>
@@ -898,6 +905,7 @@ const styles = StyleSheet.create({
 		paddingHorizontal: 20,
 	},
 	footer: { position: "absolute", left: 16, right: 16, alignItems: "center" },
+	cameraSwitch: { position: "absolute", top: 26, right: 0 },
 	shutterTouch: {
 		width: 96,
 		height: 96,

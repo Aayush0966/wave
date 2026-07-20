@@ -51,9 +51,8 @@ function Particle({
 		};
 	});
 	if (!position) return null;
-	const width =
-		particle === "comet" ? 34 : particle === "petal" ? 8 : 3 + (index % 3);
-	const height = particle === "comet" ? 2 : particle === "petal" ? 5 : width;
+	const width = particle === "comet" ? 34 : 8;
+	const height = particle === "comet" ? 2 : 5;
 	return (
 		<Animated.View
 			style={[
@@ -64,7 +63,7 @@ function Particle({
 					width,
 					height,
 					backgroundColor: light,
-					borderRadius: particle === "pixel" ? 1 : height,
+					borderRadius: height,
 					borderBottomLeftRadius: particle === "petal" ? 0 : undefined,
 				},
 				style,

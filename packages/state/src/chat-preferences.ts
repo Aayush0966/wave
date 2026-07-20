@@ -15,6 +15,8 @@ export const chatWallpapers = [
 	"hearts",
 	"stars",
 	"bubbles",
+	"fireflies",
+	"haze",
 	"photo",
 ] as const;
 /** Wallpapers that move. They hold still when the system asks for reduced motion. */
@@ -23,6 +25,8 @@ export const animatedWallpapers = [
 	"hearts",
 	"stars",
 	"bubbles",
+	"fireflies",
+	"haze",
 ] as const;
 export const WALLPAPER_DIM_MAX = 0.7;
 export const quickEmojiChoices = {

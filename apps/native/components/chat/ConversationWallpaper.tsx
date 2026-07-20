@@ -41,6 +41,14 @@ const scenes = {
 		light: { base: "#EAF6FA", parts: ["#B9DFEE", "#CBE8F3", "#A6D5E8"] },
 		dark: { base: "#0C1A20", parts: ["#1E4150", "#183641", "#285566"] },
 	},
+	fireflies: {
+		light: { base: "#E9F4DF", parts: ["#678226", "#8B7429", "#44794C"] },
+		dark: { base: "#0C1D15", parts: ["#D7F771", "#FFE496", "#A5E492"] },
+	},
+	haze: {
+		light: { base: "#F6EDF8", parts: ["#DCBAF5", "#BEBBFF", "#F6B9D9"] },
+		dark: { base: "#1C112C", parts: ["#6B397A", "#343D84", "#6B2F59"] },
+	},
 } as const;
 
 /** A repeatable sequence of numbers in [0, 1), so particles land in the same places every render. */
@@ -299,7 +307,7 @@ const Scene = memo(function Scene({
 	const area = size.width * size.height;
 	// Fewer particles on small previews, so the swatches stay cheap.
 	const density = Math.max(0.25, Math.min(1, area / (390 * 700)));
-	if (wallpaper === "drift")
+	if (wallpaper === "drift" || wallpaper === "haze")
 		return (
 			<>
 				{parts.map((color, index) => (
@@ -313,7 +321,7 @@ const Scene = memo(function Scene({
 				))}
 			</>
 		);
-	if (wallpaper === "stars")
+	if (wallpaper === "stars" || wallpaper === "fireflies")
 		return (
 			<>
 				{Array.from({ length: Math.round(46 * density) }, (_, index) => (
@@ -325,7 +333,7 @@ const Scene = memo(function Scene({
 						still={still}
 					/>
 				))}
-				{!still && density > 0.5 && (
+				{wallpaper === "stars" && !still && density > 0.5 && (
 					<ShootingStar size={size} color={parts[0]} />
 				)}
 			</>

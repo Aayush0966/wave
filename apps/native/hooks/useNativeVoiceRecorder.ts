@@ -2,13 +2,13 @@ import { voiceShape } from "@wave/db/schemas/voice";
 import { startBrowserVoiceRecording, type VoiceRecording } from "@wave/state";
 import {
 	RecordingPresets,
-	requestRecordingPermissionsAsync,
 	setAudioModeAsync,
 	useAudioRecorder,
 } from "expo-audio";
 import { File } from "expo-file-system";
 import { Platform } from "react-native";
 import type { PickedMedia } from "@/lib/chat-media";
+import { ensureMicrophonePermission } from "@/lib/microphone-permission";
 
 export function useNativeVoiceRecorder() {
 	const recorder = useAudioRecorder({
@@ -37,7 +37,7 @@ export function useNativeVoiceRecorder() {
 			};
 		}
 
-		const { granted } = await requestRecordingPermissionsAsync();
+		const { granted } = await ensureMicrophonePermission();
 		if (!granted)
 			throw new Error(
 				"Allow microphone access in Settings to record a voice message.",

@@ -12,44 +12,9 @@ const sceneColors: Record<
 	AnimatedChatTheme,
 	readonly [string, string, string, string, string]
 > = {
-	cinema: ["#180D0E", "#271517", "#FFB67A", "#FFB67A", "#3B1B10"],
-	skyline: ["#0A1821", "#102633", "#78D5F2", "#B7E8F8", "#122D3A"],
 	afterglow: ["#1F101A", "#321C2B", "#FFB0CA", "#FFA7C9", "#4B1931"],
 	orbit: ["#0B1024", "#171E3C", "#BFBBFF", "#C9C3FF", "#27204B"],
-	enchanted: ["#0C1C15", "#152E23", "#A9ECC5", "#9DE8B7", "#183A27"],
-	arcade: ["#180D27", "#291638", "#F6A5F7", "#F7B3FF", "#3F194B"],
 };
-
-const themeColors = {
-	ocean: {
-		light: ["#2563EB", "#DBEAFE", "#1E40AF", "#1D4ED8", "#FFFFFF"],
-		dark: ["#93C5FD", "#192F54", "#BFDBFE", "#93C5FD", "#10234B"],
-	},
-	lavender: {
-		light: ["#7C3AED", "#EDE9FE", "#5B21B6", "#6D28D9", "#FFFFFF"],
-		dark: ["#C4B5FD", "#30234A", "#DDD6FE", "#C4B5FD", "#241447"],
-	},
-	rose: {
-		light: ["#BE185D", "#FCE7F3", "#9D174D", "#BE185D", "#FFFFFF"],
-		dark: ["#F9A8D4", "#452036", "#FBCFE8", "#F9A8D4", "#40122D"],
-	},
-	ember: {
-		light: ["#C2410C", "#FFEDD5", "#9A3412", "#9A3412", "#FFFFFF"],
-		dark: ["#FDBA74", "#492410", "#FED7AA", "#FDBA74", "#431407"],
-	},
-	midnight: {
-		light: ["#4338CA", "#E0E7FF", "#312E81", "#312E81", "#FFFFFF"],
-		dark: ["#A5B4FC", "#232852", "#C7D2FE", "#A5B4FC", "#1E1B4B"],
-	},
-	matcha: {
-		light: ["#4D7C0F", "#ECFCCB", "#365314", "#3F6212", "#FFFFFF"],
-		dark: ["#BEF264", "#27370E", "#D9F99D", "#BEF264", "#243509"],
-	},
-	neon: {
-		light: ["#A21CAF", "#FAE8FF", "#86198F", "#86198F", "#FFFFFF"],
-		dark: ["#F0ABFC", "#421748", "#F5D0FE", "#F0ABFC", "#38043E"],
-	},
-} as const;
 
 export function conversationColors(theme: ChatTheme, dark: boolean): Palette {
 	if (isAnimatedChatTheme(theme)) {
@@ -70,19 +35,7 @@ export function conversationColors(theme: ChatTheme, dark: boolean): Palette {
 			bubbleOwnForeground,
 		};
 	}
-	const mode = dark ? "dark" : "light";
-	const base = palette[mode];
-	if (theme === "wave") return base;
-	const [accent, accentSoft, accentInk, bubbleOwn, bubbleOwnForeground] =
-		themeColors[theme][mode];
-	return {
-		...base,
-		accent,
-		accentSoft,
-		accentInk,
-		bubbleOwn,
-		bubbleOwnForeground,
-	};
+	return palette[dark ? "dark" : "light"];
 }
 
 export function useConversationTheme(theme: ChatTheme) {
@@ -118,6 +71,8 @@ export const wallpaperNames: Record<ChatWallpaper, string> = {
 	hearts: "Hearts",
 	stars: "Stars",
 	bubbles: "Bubbles",
+	fireflies: "Fireflies",
+	haze: "Lavender Haze",
 	photo: "Photo",
 };
 

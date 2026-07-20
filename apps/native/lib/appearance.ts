@@ -17,7 +17,7 @@ type PreferencesStore = {
 	/** Full-screen effects for words like "happy birthday". */
 	effectsEnabled: boolean;
 	setAppearance: (appearance: Appearance) => void;
-	setAppTheme: (appTheme: AppTheme) => void;
+	setAppTheme: (appTheme: AppTheme) => Promise<boolean>;
 	setBannersEnabled: (enabled: boolean) => void;
 	setHapticsEnabled: (enabled: boolean) => void;
 	setEffectsEnabled: (enabled: boolean) => void;
@@ -36,8 +36,12 @@ export const usePreferencesStore = create<PreferencesStore>()((set) => ({
 		void storage.set(APPEARANCE_KEY, appearance);
 	},
 	setAppTheme: (appTheme) => {
-		set({ appTheme });
-		themeWrite = themeWrite.then(() => storage.set(APP_THEME_KEY, appTheme));
+		themeWrite = themeWrite.then(async () => {
+			const saved = await storage.set(APP_THEME_KEY, appTheme);
+			if (saved) set({ appTheme });
+			return saved;
+		});
+		return themeWrite;
 	},
 	setBannersEnabled: (bannersEnabled) => {
 		set({ bannersEnabled });

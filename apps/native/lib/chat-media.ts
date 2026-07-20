@@ -35,6 +35,10 @@ export type PickedMedia = {
 };
 
 type PickResult = { media: PickedMedia } | { error: string } | null;
+type SelectedAsset = Pick<
+	ImagePicker.ImagePickerAsset,
+	"uri" | "fileName" | "mimeType" | "fileSize" | "file" | "duration"
+>;
 
 const EXTENSION_TYPES: Record<string, MediaType> = Object.fromEntries(
 	Object.entries(MEDIA_TYPES).map(([mime, extension]) => [
@@ -113,7 +117,7 @@ function discardTemporaryFile(file: LocalFile) {
 	}
 }
 
-function mediaType(asset: ImagePicker.ImagePickerAsset) {
+function mediaType(asset: SelectedAsset) {
 	if (asset.mimeType && Object.hasOwn(MEDIA_TYPES, asset.mimeType))
 		return asset.mimeType;
 	const extension = (asset.fileName ?? asset.uri)
@@ -143,7 +147,8 @@ export async function pickMedia(gifOnly = false): Promise<PickResult> {
 			: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
 		videoExportPreset: ImagePicker.VideoExportPreset.H264_1920x1080,
 	});
-	return readPickerResult(result, gifOnly);
+	const asset = result.assets?.[0];
+	return asset ? readSelectedMedia(asset, gifOnly) : null;
 }
 
 /** Capture files come from Wave's CameraView and live in the OS cache until sent. */
@@ -237,12 +242,10 @@ export async function prepareVideoForChat(
 	}
 }
 
-function readPickerResult(
-	result: ImagePicker.ImagePickerResult,
+export function readSelectedMedia(
+	asset: SelectedAsset,
 	gifOnly = false,
-): PickResult {
-	const asset = result.canceled ? null : result.assets[0];
-	if (!asset) return null;
+): Exclude<PickResult, null> {
 	const type = mediaType(asset);
 	if (gifOnly && type !== "image/gif")
 		return { error: "Choose an animated GIF from your library." };

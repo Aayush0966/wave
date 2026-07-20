@@ -30,6 +30,7 @@ import Animated, {
 	FadeOut,
 	FadeOutDown,
 	interpolateColor,
+	LayoutAnimationConfig,
 	useAnimatedStyle,
 	useDerivedValue,
 	withTiming,
@@ -63,6 +64,7 @@ import { sendSticker } from "@/lib/stickers";
 import { motion, useTheme } from "@/lib/theme";
 import { toast } from "@/lib/toast";
 import { trpc } from "@/lib/trpc-client";
+import ChatGallery from "./ChatGallery";
 import ExpressionPicker from "./ExpressionPicker";
 import { ScheduledList, SchedulePicker, scheduleLabel } from "./ScheduleSheet";
 import StickerMaker from "./StickerMaker";
@@ -341,6 +343,7 @@ const MessageComposer = ({
 		onError: (error) => toast.error(error.message),
 	});
 	const [picking, setPicking] = useState(false);
+	const [gallery, setGallery] = useState<"library" | "gif" | null>(null);
 	const pickerRequest = useRef<symbol | null>(null);
 	const selectFile = (media: PickedMedia) => {
 		sendGate.resetDraft();
@@ -362,6 +365,7 @@ const MessageComposer = ({
 	useEffect(() => {
 		if (blocked || edit || !focused) {
 			setPicking(false);
+			setGallery(null);
 			setCameraOpen(false);
 		}
 		return () => {
@@ -385,6 +389,10 @@ const MessageComposer = ({
 		if (Platform.OS !== "web") setPicking(true);
 		inputRef.current?.blur();
 		if (source !== "gif") setEmojiOpen(false);
+		if (Platform.OS !== "web") {
+			setGallery(source);
+			return;
+		}
 		try {
 			const result = await pickMedia(source === "gif");
 			if (!result || pickerRequest.current !== request) return;
@@ -424,6 +432,11 @@ const MessageComposer = ({
 		}
 		if (typingTimer.current) clearTimeout(typingTimer.current);
 		typingTimer.current = setTimeout(stopTyping, 3000);
+	};
+	const closeGallery = () => {
+		pickerRequest.current = null;
+		setPicking(false);
+		setGallery(null);
 	};
 	const contentRef = useRef(content);
 	contentRef.current = content;
@@ -605,6 +618,17 @@ const MessageComposer = ({
 						/>
 					</View>
 				</Animated.View>
+			)}
+			{gallery && focused && !blocked && !edit && (
+				<ChatGallery
+					gifOnly={gallery === "gif"}
+					onClose={closeGallery}
+					onPick={(media) => {
+						selectFile(media);
+						setEmojiOpen(false);
+						closeGallery();
+					}}
+				/>
 			)}
 			{cameraOpen && focused && !blocked && !edit && !usingCallMic && (
 				<WaveCamera
@@ -799,8 +823,8 @@ const MessageComposer = ({
 							variant="label"
 						>
 							{voice.state === "starting"
-								? "Opening microphone…"
-								: "Preparing recording…"}
+								? "Preparing microphone…"
+								: "Finishing recording…"}
 						</Text>
 					)}
 					<IconButton
@@ -814,75 +838,77 @@ const MessageComposer = ({
 				</View>
 			) : (
 				<View className="flex-row items-end gap-1.5 px-2.5 py-2">
-					{content.length > 0 && !showTools ? (
-						<Animated.View
-							key="tools-collapsed"
-							entering={FadeIn.duration(140)}
-							exiting={FadeOut.duration(100)}
-							className="pb-0.5"
-						>
-							<Pressable
-								accessibilityRole="button"
-								accessibilityLabel="Show voice and media buttons"
-								onPress={() => {
-									haptics.tap();
-									setShowTools(true);
-								}}
-								className="h-10 w-8 items-center justify-center rounded-full bg-raised active:opacity-70"
+					<LayoutAnimationConfig skipExiting>
+						{content.length > 0 && !showTools ? (
+							<Animated.View
+								key="tools-collapsed"
+								entering={FadeIn.duration(140)}
+								exiting={FadeOut.duration(100)}
+								className="pb-0.5"
 							>
-								<Ionicons
-									name="chevron-forward"
-									size={18}
-									color={colors.muted}
-								/>
-							</Pressable>
-						</Animated.View>
-					) : (
-						<Animated.View
-							key="tools-expanded"
-							entering={FadeIn.duration(140)}
-							exiting={FadeOut.duration(100)}
-							className="flex-row pb-0.5"
-						>
-							<IconButton
-								icon="mic-outline"
-								label="Record voice message"
-								size={21}
-								tone="muted"
-								disabled={blocked || !!edit || !!file || picking}
-								onPress={() => {
-									emojiRequest.current++;
-									setEmojiOpen(false);
-									inputRef.current?.blur();
-									pausePlayingVoice();
-									void voice.start();
-								}}
-							/>
-							{Platform.OS !== "web" && (
+								<Pressable
+									accessibilityRole="button"
+									accessibilityLabel="Show voice and media buttons"
+									onPress={() => {
+										haptics.tap();
+										setShowTools(true);
+									}}
+									className="h-10 w-8 items-center justify-center rounded-full bg-raised active:opacity-70"
+								>
+									<Ionicons
+										name="chevron-forward"
+										size={18}
+										color={colors.muted}
+									/>
+								</Pressable>
+							</Animated.View>
+						) : (
+							<Animated.View
+								key="tools-expanded"
+								entering={FadeIn.duration(140)}
+								exiting={FadeOut.duration(100)}
+								className="flex-row pb-0.5"
+							>
 								<IconButton
-									icon="camera-outline"
-									label="Open Wave camera"
+									icon="mic-outline"
+									label="Record voice message"
 									size={21}
 									tone="muted"
-									disabled={blocked || !!edit || picking || usingCallMic}
+									disabled={blocked || !!edit || !!file || picking}
 									onPress={() => {
-										inputRef.current?.blur();
+										emojiRequest.current++;
 										setEmojiOpen(false);
+										inputRef.current?.blur();
 										pausePlayingVoice();
-										setCameraOpen(true);
+										void voice.start();
 									}}
 								/>
-							)}
-							<IconButton
-								icon="image-outline"
-								label="Share photo or video"
-								size={20}
-								tone="muted"
-								disabled={blocked || !!edit || picking}
-								onPress={() => void openMedia("library")}
-							/>
-						</Animated.View>
-					)}
+								{Platform.OS !== "web" && (
+									<IconButton
+										icon="camera-outline"
+										label="Open Wave camera"
+										size={21}
+										tone="muted"
+										disabled={blocked || !!edit || picking || usingCallMic}
+										onPress={() => {
+											inputRef.current?.blur();
+											setEmojiOpen(false);
+											pausePlayingVoice();
+											setCameraOpen(true);
+										}}
+									/>
+								)}
+								<IconButton
+									icon="image-outline"
+									label="Share photo or video"
+									size={20}
+									tone="muted"
+									disabled={blocked || !!edit || picking}
+									onPress={() => void openMedia("library")}
+								/>
+							</Animated.View>
+						)}
+					</LayoutAnimationConfig>
 					<View
 						className={`flex-1 flex-row items-end border bg-raised pr-1 pl-4 ${isMultiline ? "rounded-2xl" : "rounded-[22px]"}`}
 						style={{
