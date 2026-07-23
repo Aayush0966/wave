@@ -149,17 +149,30 @@ jobs:
       - name: Build production APK on EAS
         working-directory: apps/native
         run: eas build --platform android --profile production --non-interactive --wait --json > build.json
-      - name: Download APK and write update manifest
+      - name: Download APK
         working-directory: apps/native
         run: |
           BUILD=$(jq -ce '.[0] | select(.status == "FINISHED" and .platform == "ANDROID")' build.json)
           URL=$(jq -er '.artifacts.applicationArchiveUrl // .artifacts.buildUrl | select(startswith("https://"))' <<< "$BUILD")
+          curl --fail --location --retry 3 --output wave-production.apk "$URL"
+      - name: Upload APK to Cloudflare R2
+        working-directory: apps/native
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+        run: |
+          # aws CLI is preinstalled on GitHub-hosted ubuntu runners.
+          aws s3 cp wave-production.apk s3://wave-apk/wave-production.apk --endpoint-url https://3842aea42088c5553e7d8ea9e349c545.r2.cloudflarestorage.com --content-type application/vnd.android.package-archive --no-progress
+      - name: Write update manifest
+        working-directory: apps/native
+        run: |
+          BUILD=$(jq -ce '.[0] | select(.status == "FINISHED" and .platform == "ANDROID")' build.json)
           VERSION_CODE=$(jq -er '.appBuildVersion | tonumber | select(. > 0 and . == floor)' <<< "$BUILD")
           VERSION=$(jq -er '.expo.version' app.json)
-          curl --fail --location --retry 3 --output wave-production.apk "$URL"
           jq -n --arg version "$VERSION" --argjson versionCode "$VERSION_CODE" \
             --argjson apkSize "$(wc -c < wave-production.apk)" \
-            --arg apkUrl "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/latest/wave-production.apk" \
+            --arg apkUrl "https://dl.lowkeybuilds.dev/wave-production.apk" \
             --arg publishedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             '{version: $version, versionCode: $versionCode, apkUrl: $apkUrl, apkSize: $apkSize, publishedAt: $publishedAt}' > latest.json
       - name: Publish APK and manifest to rolling GitHub Release
