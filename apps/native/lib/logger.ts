@@ -414,9 +414,19 @@ async function getDeviceInfo() {
 	}
 }
 
-/** Uploads the current on-device logs to POST /api/client-logs on the server. */
-export async function uploadLogs(): Promise<UploadResult> {
-	const entries = scrubEntries(useLogStore.getState().entries);
+/**
+ * Uploads the current on-device logs to POST /api/error-reports on the
+ * server, so a manual upload shows up as an error report on the telemetry
+ * dashboard (the old /api/client-logs file is ephemeral on Vercel and
+ * never appears there). The endpoint takes at most 100 entries, so only
+ * the most recent 100 are sent. The summary marks it as a manual upload
+ * so it is not confused with an automatic crash report.
+ */
+export async function uploadLogs(userId: string | null): Promise<UploadResult> {
+	const entries = scrubEntries(useLogStore.getState().entries).slice(-100);
+	if (entries.length === 0) {
+		return { ok: false, message: "No log entries to send." };
+	}
 	let serverUrl = "";
 	try {
 		serverUrl = (await import("./env")).env.serverUrl;
@@ -430,12 +440,19 @@ export async function uploadLogs(): Promise<UploadResult> {
 	const timeout = setTimeout(() => controller.abort(), 15_000);
 	try {
 		const device = await getDeviceInfo();
-		const response = await fetch(`${serverUrl}/api/client-logs`, {
+		const versionCode =
+			device.buildVersion && /^\d+$/.test(device.buildVersion)
+				? Number(device.buildVersion)
+				: null;
+		const response = await fetch(`${serverUrl}/api/error-reports`, {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({
-				device,
-				sentAt: new Date().toISOString(),
+				...(userId ? { userId } : {}),
+				summary: "Manual log upload",
+				...(device.appVersion ? { appVersion: device.appVersion } : {}),
+				...(versionCode ? { versionCode } : {}),
+				...(device.platform ? { platform: device.platform } : {}),
 				entries,
 			}),
 			signal: controller.signal,
