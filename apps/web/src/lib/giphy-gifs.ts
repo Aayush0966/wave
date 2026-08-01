@@ -87,8 +87,8 @@ export async function searchGiphy(term: string, offset: number) {
 	};
 	const items = (payload.data ?? []).flatMap((gif) => {
 		const preview = pickRendition(gif.images, [
-			"fixed_width_small",
 			"fixed_width",
+			"fixed_width_small",
 			"preview_gif",
 			"fixed_height_small",
 			"downsized",

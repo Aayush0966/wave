@@ -389,10 +389,8 @@ export default function MessageLibrary() {
 											params: {
 												url: attachment,
 												kind: item.messageType === "IMAGE" ? "image" : "video",
-												...(item.messageType === "VIDEO" && {
-													chatId: item.chatId,
-													messageId: item.id,
-												}),
+												chatId: item.chatId,
+												messageId: item.id,
 											},
 										})
 									}

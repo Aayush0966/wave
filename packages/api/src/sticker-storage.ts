@@ -33,8 +33,28 @@ const OUTLINE = 22;
  * Cuts a photo into the chosen shape with a white die-cut border and a soft shadow,
  * the way a printed sticker looks. The crop follows the most detailed part of the photo.
  */
-export async function renderSticker(source: Buffer, shape: StickerShape) {
+export async function renderSticker(
+	source: Buffer,
+	shape: StickerShape | "cutout",
+) {
 	const size = STICKER_CANVAS;
+	if (shape === "cutout") {
+		const image = sharp(source, { failOn: "error", limitInputPixels: 4e7 });
+		const metadata = await image.metadata();
+		if (metadata.format !== "png" || !metadata.hasAlpha) {
+			throw new Error("Cutouts must be transparent PNGs.");
+		}
+		// Preserve the subjects and their alpha. Geometric stickers below have
+		// an intentional opaque white backing that must not be applied here.
+		return image
+			.rotate()
+			.resize(size, size, {
+				fit: "contain",
+				background: { r: 0, g: 0, b: 0, alpha: 0 },
+			})
+			.webp({ quality: 88, alphaQuality: 100, effort: 4 })
+			.toBuffer();
+	}
 	const outline = STICKER_SHAPE_PATHS[shape];
 	const photo = await sharp(source, { failOn: "error", limitInputPixels: 4e7 })
 		.rotate()

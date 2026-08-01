@@ -355,6 +355,7 @@ export default function ChatScreen() {
 						theme={theme}
 						wallpaper={wallpaper}
 						image={preference?.wallpaperImage}
+						thumbhash={preference?.wallpaperThumbhash}
 						dim={preference?.wallpaperDim}
 						animate
 						still={!focused || !!settingsOpen}

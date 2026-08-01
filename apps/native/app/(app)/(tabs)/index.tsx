@@ -29,6 +29,7 @@ import { openChat, pushOnce } from "@/lib/navigation";
 import { useTheme } from "@/lib/theme";
 import { trpc } from "@/lib/trpc-client";
 import { getVisibleChats } from "@/lib/visible-chats";
+import { warmWallpaperPhoto } from "@/lib/wallpaper";
 
 const emptyChats: Chat[] = [];
 const reorderChats = LinearTransition.duration(180).easing(
@@ -97,6 +98,23 @@ export default function ChatsScreen() {
 			if (idle !== undefined) cancelIdleCallback(idle);
 		};
 	}, [focused, prefetchIds, userId, utils]);
+
+	const nearbyPhoto = focused
+		? visibleChats
+				.slice(0, 3)
+				.map((chat) => preferences[chat.id])
+				.find(
+					(preference) =>
+						preference?.wallpaper === "photo" && preference.wallpaperImage,
+				)?.wallpaperImage
+		: undefined;
+	useEffect(() => {
+		if (!userId || !nearbyPhoto || Platform.OS === "web") return;
+		const idle = requestIdleCallback(() =>
+			warmWallpaperPhoto(nearbyPhoto, true),
+		);
+		return () => cancelIdleCallback(idle);
+	}, [nearbyPhoto, userId]);
 
 	const header = (
 		<View>
@@ -232,7 +250,12 @@ export default function ChatsScreen() {
 							setMenuChat(chat);
 							setMenuOpen(true);
 						}}
-						onPressIn={() => void prefetchChat(utils, chat.id)}
+						onPressIn={() => {
+							const preference = preferences[chat.id];
+							if (preference?.wallpaper === "photo")
+								warmWallpaperPhoto(preference.wallpaperImage);
+							void prefetchChat(utils, chat.id);
+						}}
 						onPress={() => openChat(chat.id)}
 						onLongPress={() => {
 							haptics.lift();
