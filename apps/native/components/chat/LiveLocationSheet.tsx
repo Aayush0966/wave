@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
 	Linking,
 	Platform,
+	Pressable,
 	ScrollView,
 	useWindowDimensions,
 	View,
@@ -50,9 +51,10 @@ import {
 	type MapPinPoint,
 } from "./LiveLocationMap";
 import { accuracyLabel, directionsTo, openInMaps } from "./LocationBubble";
+import { LocationTimeline } from "./LocationTimeline";
 import PlacesPanel from "./PlacesPanel";
 
-type LocationMode = "share" | "map";
+type LocationMode = "share" | "map" | "today";
 
 type PersonInfo = {
 	name: string;
@@ -86,7 +88,7 @@ export default function LiveLocationSheet({
 	const { colors } = useTheme();
 	const canShare = !isRunningInExpoGo();
 	const [activeMode, setActiveMode] = useState<LocationMode>("map");
-	const viewing = activeMode === "map";
+	const viewing = activeMode !== "share";
 	const status = trpc.location.status.useQuery(
 		{ chatId },
 		{
@@ -388,35 +390,45 @@ export default function LiveLocationSheet({
 		<Sheet
 			visible
 			onClose={onClose}
-			title={viewing ? "Live locations" : "Share live location"}
+			title={
+				activeMode === "today"
+					? "Today’s route"
+					: viewing
+						? "Live locations"
+						: "Share live location"
+			}
 		>
 			<ScrollView
 				style={{ maxHeight: height * 0.78 }}
 				contentContainerClassName="gap-3 p-2"
 				showsVerticalScrollIndicator={false}
 			>
-				{canShare && (
-					<View className="flex-row gap-2 rounded-xl bg-raised p-1">
-						{(
-							[
-								{ key: "map", label: "Map", icon: "map-outline" },
-								{ key: "share", label: "Sharing", icon: "navigate-outline" },
-							] as const
-						).map((tab) => {
+				<View className="flex-row gap-2 rounded-xl bg-raised p-1">
+					{(
+						[
+							{ key: "map", label: "Live" },
+							{ key: "today", label: "Today" },
+							{ key: "share", label: "Sharing" },
+						] as const
+					)
+						.filter((tab) => canShare || tab.key !== "share")
+						.map((tab) => {
 							const selected = activeMode === tab.key;
 							return (
-								<View key={tab.key} className="flex-1">
-									<Button
-										label={tab.label}
-										compact
-										variant={selected ? "primary" : "ghost"}
-										onPress={() => setActiveMode(tab.key)}
-									/>
-								</View>
+								<Pressable
+									key={tab.key}
+									accessibilityRole="tab"
+									accessibilityState={{ selected }}
+									onPress={() => setActiveMode(tab.key)}
+									className={`min-h-11 flex-1 items-center justify-center rounded-lg px-2 ${selected ? "bg-bubble-own" : ""}`}
+								>
+									<Text variant="label" tone={selected ? "onAccent" : "muted"}>
+										{tab.label}
+									</Text>
+								</Pressable>
 							);
 						})}
-					</View>
-				)}
+				</View>
 
 				{!viewing && !canShare ? (
 					<Text>Live sharing requires an installed Wave build.</Text>
@@ -435,6 +447,15 @@ export default function LiveLocationSheet({
 					</>
 				) : status.isPending ? (
 					<Text>Checking shared locations…</Text>
+				) : activeMode === "today" ? (
+					<LocationTimeline
+						chatId={chatId}
+						peerName={peerUser.name}
+						ownLive={!!own}
+						peerLive={!!peer}
+						canShare={canShare}
+						now={now}
+					/>
 				) : viewing ? (
 					<>
 						{formattedDistance && (

@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { createContext } from "@wave/api";
 import { sweepDirectVideos } from "@wave/api/direct-video";
+import { sweepLocationHistory } from "@wave/api/location-history";
 import {
 	releaseDueMessages,
 	runAnnouncements,
@@ -24,7 +25,9 @@ function authorized(request: Request) {
 async function release(request: Request) {
 	if (!authorized(request)) return new Response(null, { status: 401 });
 	const ctx = await createContext();
-	after(() => sweepDirectVideos().catch(() => {}));
+	after(() =>
+		Promise.allSettled([sweepDirectVideos(), sweepLocationHistory()]),
+	);
 	let released = 0;
 	// Work through a backlog in batches of 50, within the function's time limit.
 	for (let round = 0; round < 10; round++) {
