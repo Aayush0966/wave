@@ -17,7 +17,9 @@ import Animated, {
 	withTiming,
 } from "react-native-reanimated";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
+import { authHeaders } from "@/lib/auth-client";
 import { wallpaperColors } from "@/lib/chat-appearance";
+import { env } from "@/lib/env";
 import { useTheme } from "@/lib/theme";
 import { privateWallpaperUri, wallpaperCache } from "@/lib/wallpaper";
 import AnimatedThemeBackdrop from "./AnimatedThemeBackdrop";
@@ -410,6 +412,7 @@ export default function ConversationWallpaper({
 	theme = "wave",
 	animate = false,
 	image,
+	sharedImage,
 	thumbhash,
 	dim,
 	still = false,
@@ -419,6 +422,7 @@ export default function ConversationWallpaper({
 	animate?: boolean;
 	/** The saved photo for the "photo" wallpaper. */
 	image?: string;
+	sharedImage?: string;
 	thumbhash?: string;
 	dim?: number;
 	/** Hold animated wallpapers still, as in small previews. */
@@ -442,6 +446,7 @@ export default function ConversationWallpaper({
 			? wallpaperColors[selected as keyof typeof wallpaperColors][mode]
 			: null;
 	const photo = wallpaper === "photo" ? privateWallpaperUri(image) : undefined;
+	const sharedPhoto = wallpaper === "photo" ? sharedImage : undefined;
 	return (
 		<Animated.View
 			key={themed ?? selected}
@@ -462,6 +467,27 @@ export default function ConversationWallpaper({
 		>
 			{themed ? (
 				<AnimatedThemeBackdrop theme={themed} still={still || reduceMotion} />
+			) : sharedPhoto ? (
+				<>
+					<Image
+						key={sharedPhoto}
+						source={{
+							uri: `${env.serverUrl}${sharedPhoto}`,
+							headers: authHeaders(),
+						}}
+						recyclingKey={sharedPhoto}
+						cachePolicy="memory"
+						contentFit="cover"
+						transition={140}
+						style={StyleSheet.absoluteFill}
+					/>
+					<View
+						style={[
+							StyleSheet.absoluteFill,
+							{ backgroundColor: `rgba(0,0,0,${dim ?? 0.2})` },
+						]}
+					/>
+				</>
 			) : photo ? (
 				<PhotoWallpaper
 					key={photo}

@@ -7,6 +7,7 @@ model Chat {
   deletedAt        DateTime?
   /// Shared colour theme both people see; null means nobody has picked one yet.
   theme            String?
+  background       ChatBackground?
 
   liveLocations     LiveLocation[]
   messages          Message[]
@@ -14,6 +15,15 @@ model Chat {
   pinnedMessages    PinnedMessage[]
   scheduledMessages ScheduledMessage[]
   places            ChatPlace[]
+}
+
+model ChatBackground {
+  chatId  String @id
+  style   String
+  dim     Float?
+  photoId String?
+  photo   Bytes?
+  chat    Chat @relation(fields: [chatId], references: [id], onDelete: Cascade)
 }
 
 model ChatParticipant {

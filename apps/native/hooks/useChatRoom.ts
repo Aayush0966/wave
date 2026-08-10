@@ -64,7 +64,9 @@ export function useChatRoom(
 			else if (change === "location") {
 				void utils.location.status.invalidate({ chatId });
 				void utils.location.today.invalidate({ chatId });
-			} else void utils.location.places.invalidate({ chatId });
+			} else if (change === "appearance")
+				void utils.chat.getChatById.invalidate({ chatId });
+			else void utils.location.places.invalidate({ chatId });
 		},
 		onMarkAsSeen: async (messageIds) => {
 			const seen = await markSeen.mutateAsync({ chatId, messageIds });
