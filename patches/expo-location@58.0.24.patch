@@ -1,0 +1,21 @@
+diff --git a/android/src/main/java/expo/modules/location/services/LocationTaskService.kt b/android/src/main/java/expo/modules/location/services/LocationTaskService.kt
+--- a/android/src/main/java/expo/modules/location/services/LocationTaskService.kt
++++ b/android/src/main/java/expo/modules/location/services/LocationTaskService.kt
+@@ -123,4 +123,7 @@
+     return builder.setCategory(Notification.CATEGORY_SERVICE)
++      .setVisibility(Notification.VISIBILITY_SECRET)
++      .setOngoing(true)
++      .setOnlyAlertOnce(true)
+       .setSmallIcon(iconsResId)
+       .build()
+   }
+@@ -134,6 +137,9 @@
+     if (channel == null) {
+       channel = NotificationChannel(id, appName, NotificationManager.IMPORTANCE_LOW)
+       channel.description = "Background location notification channel"
++      channel.lockscreenVisibility = Notification.VISIBILITY_SECRET
++      channel.enableVibration(false)
++      channel.setSound(null, null)
+       notificationManager.createNotificationChannel(channel)
+     }
+   }

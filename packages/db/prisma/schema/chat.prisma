@@ -15,6 +15,7 @@ model Chat {
   pinnedMessages    PinnedMessage[]
   scheduledMessages ScheduledMessage[]
   places            ChatPlace[]
+  drawingRound      DrawingRound?
 }
 
 model ChatBackground {
@@ -41,6 +42,7 @@ model ChatParticipant {
   reacts        React[]
   lastReadAt    DateTime            @default(now())
   videoUploadParts VideoUploadPart[]
+  knockPreference ChatKnockPreference?
 
   @@unique([userId, chatId])
   @@index([chatId, userId])
@@ -71,4 +73,23 @@ model ChatMoment {
   updatedAt   DateTime   @updatedAt
 
   @@index([chatId, date])
+}
+
+model ChatKnockPreference {
+  participantId String @id
+  participant ChatParticipant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  allowed Boolean @default(false)
+  lastKnockedAt DateTime?
+}
+
+model DrawingRound {
+  chatId String @id
+  chat Chat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  id String @default(uuid())
+  drawerId String
+  prompt String
+  phase String @default("drawing")
+  strokes Json?
+  guesses String[] @default([])
+  solved Boolean @default(false)
 }
