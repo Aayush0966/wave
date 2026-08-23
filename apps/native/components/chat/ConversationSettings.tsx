@@ -136,7 +136,6 @@ export default function ConversationSettings({
 	chat,
 	onSearch,
 	onShared,
-	onLocation,
 	onUpdate,
 	onClose,
 	peerUserId,
@@ -145,8 +144,6 @@ export default function ConversationSettings({
 	onNickname,
 	onMoments,
 	onScheduled,
-	onGames,
-	onKnock,
 }: {
 	peerUserId?: string;
 	nickname?: string | null;
@@ -155,8 +152,6 @@ export default function ConversationSettings({
 	onNickname?: () => void;
 	onMoments?: () => void;
 	onScheduled?: () => void;
-	onGames?: () => void;
-	onKnock?: () => void;
 	visible: boolean;
 	name: string;
 	image: string | null;
@@ -169,7 +164,6 @@ export default function ConversationSettings({
 	chat?: Chat | null;
 	onSearch?: () => void;
 	onShared?: () => void;
-	onLocation?: () => void;
 	onUpdate: (change: Partial<ChatPreference>) => void;
 	onClose: () => void;
 }) {
@@ -214,24 +208,6 @@ export default function ConversationSettings({
 			: []),
 	];
 	const togetherActions: SheetAction[] = [
-		...(onGames
-			? [
-					{
-						label: "Games",
-						icon: "game-controller-outline" as const,
-						onPress: () => runAfterClose(onGames),
-					},
-				]
-			: []),
-		...(onKnock
-			? [
-					{
-						label: "Secret Knock",
-						icon: "hand-left-outline" as const,
-						onPress: () => runAfterClose(onKnock),
-					},
-				]
-			: []),
 		...(onNickname
 			? [
 					{
@@ -286,16 +262,6 @@ export default function ConversationSettings({
 		haptics.tap();
 		onUpdate(change);
 	};
-	const locationActions: SheetAction[] = onLocation
-		? [
-				{
-					label: "View locations on map",
-					icon: "map-outline",
-					onPress: () => runAfterClose(onLocation),
-				},
-			]
-		: [];
-
 	return (
 		<>
 			<Sheet
@@ -354,23 +320,6 @@ export default function ConversationSettings({
 							</Text>
 							<View className="overflow-hidden rounded-2xl bg-raised">
 								{quickActions.map((action, index) => (
-									<SettingRow
-										key={action.label}
-										action={action}
-										divided={index > 0}
-										onPress={action.onPress}
-									/>
-								))}
-							</View>
-						</View>
-					)}
-					{locationActions.length > 0 && (
-						<View className="gap-2">
-							<Text variant="label" accessibilityRole="header">
-								Location
-							</Text>
-							<View className="overflow-hidden rounded-2xl bg-raised">
-								{locationActions.map((action, index) => (
 									<SettingRow
 										key={action.label}
 										action={action}

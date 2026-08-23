@@ -112,6 +112,10 @@ export const message = router({
 				"message-unsent",
 				result.message,
 			);
+			if (result.message.messageType === "DRAWING")
+				after(() =>
+					broadcast(chatChannel(result.message.chatId), "drawing-updated", {}),
+				);
 			await Promise.all([
 				removeMedia(result.attachmentUrls),
 				result.directObjectKeys.length

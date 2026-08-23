@@ -15,7 +15,7 @@ model Chat {
   pinnedMessages    PinnedMessage[]
   scheduledMessages ScheduledMessage[]
   places            ChatPlace[]
-  drawingRound      DrawingRound?
+  drawingRounds     DrawingRound[]
 }
 
 model ChatBackground {
@@ -83,13 +83,18 @@ model ChatKnockPreference {
 }
 
 model DrawingRound {
-  chatId String @id
-  chat Chat @relation(fields: [chatId], references: [id], onDelete: Cascade)
-  id String @default(uuid())
-  drawerId String
-  prompt String
-  phase String @default("drawing")
-  strokes Json?
-  guesses String[] @default([])
-  solved Boolean @default(false)
+  id        String @id @default(uuid())
+  chatId    String
+  chat      Chat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  drawerId  String
+  prompt    String
+  phase     String @default("drawing")
+  strokes   Json?
+  guesses   String[] @default([])
+  solved    Boolean @default(false)
+  createdAt DateTime @default(now())
+  messageId String? @unique
+  message   Message? @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([chatId, createdAt, id])
 }
