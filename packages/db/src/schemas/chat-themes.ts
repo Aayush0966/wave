@@ -4,6 +4,12 @@ export const animatedChatThemeNames = {
 	"rain-on-glass": "Rain on Glass",
 	"paper-lanterns": "Paper Lanterns",
 	"tidal-glass": "Tidal Glass",
+	cinema: "Movie Night",
+	skyline: "Hero City",
+	hyperspace: "Hyperspace",
+	"digital-rain": "Digital Rain",
+	arcade: "Neon Arcade",
+	enchanted: "Enchanted Forest",
 } as const;
 
 export type AnimatedChatTheme = keyof typeof animatedChatThemeNames;

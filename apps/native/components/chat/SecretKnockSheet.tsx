@@ -1,5 +1,5 @@
-import { knockPatterns } from "@wave/db/schemas/chat-play";
-import { useState } from "react";
+import { knockDurationMs, knockPatterns } from "@wave/db/schemas/chat-play";
+import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, Switch, Vibration, View } from "react-native";
 import { Button } from "@/components/ui/Button";
 import { Sheet } from "@/components/ui/Sheet";
@@ -23,6 +23,24 @@ export default function SecretKnockSheet({
 	const pushStatus = usePushStatus((state) => state.status);
 	const now = useNow(1000);
 	const [pattern, setPattern] = useState<keyof typeof knockPatterns>("soft");
+	const [buzzing, setBuzzing] = useState(false);
+	const buzzTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+	const buzz = (choice: keyof typeof knockPatterns) => {
+		Vibration.cancel();
+		Vibration.vibrate(knockPatterns[choice].timings);
+		clearTimeout(buzzTimer.current);
+		const duration = knockDurationMs(choice);
+		// Only long patterns need a stop button.
+		if (duration < 2000) return;
+		setBuzzing(true);
+		buzzTimer.current = setTimeout(() => setBuzzing(false), duration);
+	};
+	const stopBuzz = () => {
+		Vibration.cancel();
+		clearTimeout(buzzTimer.current);
+		setBuzzing(false);
+	};
+	useEffect(() => () => clearTimeout(buzzTimer.current), []);
 	const utils = trpc.useUtils();
 	const input = { chatId };
 	const settings = trpc.play.knocks.useQuery(input, {
@@ -38,7 +56,9 @@ export default function SecretKnockSheet({
 		onError: (error) => toast.error(error.message),
 	});
 	const knock = trpc.play.knock.useMutation({
-		onSuccess: ({ nextKnockAt }) => {
+		onSuccess: ({ nextKnockAt }, { pattern: sent }) => {
+			// The long rumble shakes both phones together.
+			if (sent === "rumble") buzz(sent);
 			utils.play.knocks.setData(
 				input,
 				(current) => current && { ...current, nextKnockAt },
@@ -106,16 +126,28 @@ export default function SecretKnockSheet({
 						),
 					)}
 				</View>
-				{Platform.OS === "android" && (
+				{pattern === "rumble" && (
+					<Text variant="caption" tone="muted">
+						Builds from gentle pulses to a nonstop rumble for a whole minute —
+						on both phones.
+					</Text>
+				)}
+				{buzzing ? (
 					<Button
-						label="Preview vibration on this phone"
-						variant="ghost"
+						label="Stop vibrating"
+						variant="secondary"
 						compact
-						onPress={() => {
-							Vibration.cancel();
-							Vibration.vibrate(knockPatterns[pattern].timings);
-						}}
+						onPress={stopBuzz}
 					/>
+				) : (
+					Platform.OS === "android" && (
+						<Button
+							label="Preview vibration on this phone"
+							variant="ghost"
+							compact
+							onPress={() => buzz(pattern)}
+						/>
+					)
 				)}
 				{settings.isError ? (
 					<Button
