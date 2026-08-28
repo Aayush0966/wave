@@ -55,7 +55,7 @@ test("unknown appearance choices fall back without losing pin or mute settings",
 		chat: {
 			pinned: true,
 			muted: true,
-			theme: "cinema",
+			theme: "neon-noir",
 			wallpaper: ["sand"],
 			quickEmoji: "constructor",
 		},
@@ -72,6 +72,12 @@ test("each animated theme saves locally, passes server validation, and has a rea
 		"rain-on-glass": "Rain on Glass",
 		"paper-lanterns": "Paper Lanterns",
 		"tidal-glass": "Tidal Glass",
+		cinema: "Movie Night",
+		skyline: "Hero City",
+		hyperspace: "Hyperspace",
+		"digital-rain": "Digital Rain",
+		arcade: "Neon Arcade",
+		enchanted: "Enchanted Forest",
 	});
 	for (const [theme, label] of Object.entries(animatedChatThemeNames)) {
 		const preference = { theme, pinned: false, muted: false };
@@ -83,7 +89,7 @@ test("each animated theme saves locally, passes server validation, and has a rea
 		);
 		assert.equal(themeDisplayName(theme), label);
 	}
-	for (const theme of ["cinema", "ocean", "glacier"]) {
+	for (const theme of ["ocean", "glacier"]) {
 		assert.equal(
 			setChatThemeSchema.safeParse({ chatId: "chat", theme }).success,
 			false,
