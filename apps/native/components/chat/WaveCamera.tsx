@@ -235,6 +235,15 @@ export default function WaveCamera({
 		zoomRef.current = next;
 		setZoom(next);
 	}, []);
+	const flipCamera = useCallback(() => {
+		if (!ready || taking || recording) return;
+		haptics.tap();
+		unifiedReady.current = false;
+		setReady(false);
+		setMessage("");
+		changeZoom(0);
+		setFacing((value) => (value === "back" ? "front" : "back"));
+	}, [ready, taking, recording, changeZoom]);
 	const pinch = useMemo(
 		() =>
 			Gesture.Pinch()
@@ -246,6 +255,18 @@ export default function WaveCamera({
 					changeZoom(pinchStart.current + Math.log2(scale) * 0.35),
 				),
 		[changeZoom],
+	);
+	const doubleTap = useMemo(
+		() =>
+			Gesture.Tap()
+				.numberOfTaps(2)
+				.runOnJS(true)
+				.onEnd(() => flipCamera()),
+		[flipCamera],
+	);
+	const cameraGestures = useMemo(
+		() => Gesture.Simultaneous(pinch, doubleTap),
+		[pinch, doubleTap],
 	);
 
 	useEffect(() => {
@@ -587,7 +608,7 @@ export default function WaveCamera({
 			: ready
 				? zoom > 0
 					? `Zoom ${Math.round(zoom * 100)}% · Pinch to adjust`
-					: "Pinch to zoom · Hold for video"
+					: "Pinch to zoom · Double-tap to flip · Hold for video"
 				: "Opening camera…";
 	return (
 		<Modal
@@ -625,7 +646,7 @@ export default function WaveCamera({
 				) : (
 					<>
 						{permission?.granted && live && (
-							<GestureDetector gesture={pinch}>
+							<GestureDetector gesture={cameraGestures}>
 								<View
 									collapsable={false}
 									style={styles.previewContainer}
@@ -795,16 +816,7 @@ export default function WaveCamera({
 											icon="camera-reverse-outline"
 											label="Flip camera"
 											disabled={!ready || taking}
-											onPress={() => {
-												haptics.tap();
-												unifiedReady.current = false;
-												setReady(false);
-												setMessage("");
-												changeZoom(0);
-												setFacing((value) =>
-													value === "back" ? "front" : "back",
-												);
-											}}
+											onPress={flipCamera}
 										/>
 									</View>
 								)}
