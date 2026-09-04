@@ -13,7 +13,11 @@ import { z } from "zod";
 import { requireChatCanSend } from "../chat-access";
 import { broadcast, chatChannel } from "../chat-events";
 import type { Context } from "../context";
-import { announceMessage, sendExpoPush } from "../message-notifications";
+import {
+	announceMessage,
+	logExpoPushReceipts,
+	sendExpoPush,
+} from "../message-notifications";
 import { protectedProcedure, router } from "../trpc";
 
 const chat = z.object({ chatId: z.string().min(1) });
@@ -119,7 +123,13 @@ export const play = router({
 	knock: protectedProcedure
 		.input(chat.extend({ pattern: knockPattern }))
 		.mutation(async ({ ctx, input: { chatId, pattern } }) => {
+			// TEMP-DIAG (Dec 2026): knock tracing. Remove once knock delivery is proven.
+			const refId = `knock:${chatId}:${Date.now()}`;
 			const { peer } = await activePair(ctx, chatId);
+			console.log("[knock-diag]", refId, "send", {
+				pattern,
+				peer: peer.userId,
+			});
 			const devices = await prisma.pushDevice.findMany({
 				where: {
 					knocksEnabled: true,
@@ -143,11 +153,38 @@ export const play = router({
 				},
 				select: { token: true },
 			});
-			if (!devices.length)
+			if (!devices.length) {
+				// TEMP-DIAG: say exactly which filter killed every device.
+				const all = await prisma.pushDevice.findMany({
+					where: { session: { userId: peer.userId } },
+					select: {
+						knocksEnabled: true,
+						knockModes: true,
+						mutedChatIds: true,
+						session: { select: { expiresAt: true } },
+					},
+				});
+				const pref = await prisma.chatKnockPreference.findUnique({
+					where: { participantId: peer.id },
+					select: { allowed: true },
+				});
+				const now = new Date();
+				console.error("[knock-diag]", refId, "no deliverable device", {
+					pattern,
+					peerAllows: pref?.allowed ?? null,
+					totalDevices: all.length,
+					devices: all.map((d) => ({
+						knocksEnabled: d.knocksEnabled,
+						knockModes: d.knockModes,
+						mutedThisChat: d.mutedChatIds.includes(chatId),
+						sessionExpired: d.session.expiresAt <= now,
+					})),
+				});
 				throw new TRPCError({
 					code: "PRECONDITION_FAILED",
 					message: "This knock mode is unavailable on your partner’s devices.",
 				});
+			}
 			const now = new Date();
 			const claimed = await prisma.chatKnockPreference.updateMany({
 				where: {
@@ -161,6 +198,9 @@ export const play = router({
 					],
 				},
 				data: { lastKnockedAt: now },
+			});
+			console.log("[knock-diag]", refId, "cooldown claimed", {
+				claimed: claimed.count,
 			});
 			if (!claimed.count)
 				throw new TRPCError({
@@ -179,8 +219,30 @@ export const play = router({
 					ttl: 30,
 					channelId: knockChannel(pattern),
 				})),
-				`knock:${chatId}:${now.getTime()}`,
-			).catch(() => ({ ok: false }));
+				refId,
+			).catch(
+				(
+					error,
+				): {
+					ok: boolean;
+					error?: string;
+					ticketIds?: string[];
+				} => {
+					console.error("[knock-diag]", refId, "sendExpoPush threw", error);
+					return { ok: false, error: "sendExpoPush threw" };
+				},
+			);
+			console.log("[knock-diag]", refId, "delivery", {
+				ok: delivery.ok,
+				error: delivery.error,
+				tickets: delivery.ticketIds ?? [],
+			});
+			// TEMP-DIAG: receipts arrive after the ticket, so check them in the
+			// background and log what Expo/FCM actually did with the push.
+			after(async () => {
+				await new Promise((resolve) => setTimeout(resolve, 20_000));
+				await logExpoPushReceipts(refId, delivery.ticketIds ?? []);
+			});
 			if (!delivery.ok)
 				throw new TRPCError({
 					code: "INTERNAL_SERVER_ERROR",
