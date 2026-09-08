@@ -7,12 +7,14 @@ import {
 } from "@wave/db/schemas/chat-play";
 import { create } from "@wave/state";
 import { isRunningInExpoGo } from "expo";
+import * as Application from "expo-application";
 import Constants from "expo-constants";
 import type {
 	DevicePushToken,
 	NotificationPermissionsStatus,
 	NotificationResponse,
 } from "expo-notifications";
+import * as Updates from "expo-updates";
 import { useEffect, useRef } from "react";
 import { AppState, Platform, Vibration } from "react-native";
 import { activeChat } from "@/lib/active-chat";
@@ -20,7 +22,7 @@ import { apiClient } from "@/lib/api-client";
 import { usePreferencesStore } from "@/lib/appearance";
 import { flushPendingLocation, refreshLiveLocation } from "@/lib/live-location";
 import { describeError, logError, logInfo, logWarn } from "@/lib/logger";
-import { openChat } from "@/lib/navigation";
+import { openChat, openSettings } from "@/lib/navigation";
 import { pusherClient } from "@/lib/pusher-client";
 
 type PushStatus =
@@ -132,17 +134,20 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 						type,
 					} = request.content.data ?? {};
 					// The realtime subscription shows the in-app banner when it's connected.
+					// Update nudges have no chat: they always show, so the user
+					// sees there is a new build waiting.
 					const show =
 						recipientId === userId &&
-						typeof chatId === "string" &&
-						(type === "knock"
-							? !muted.includes(chatId)
-							: AppState.currentState !== "active" ||
-								(!activeChat.isReading(chatId) &&
-									!muted.includes(chatId) &&
-									usePreferencesStore.getState().bannersEnabled &&
-									!pusherClient.channel(`presence-chat-${chatId}`)
-										?.subscribed));
+						(type === "update-available" ||
+							(typeof chatId === "string" &&
+								(type === "knock"
+									? !muted.includes(chatId)
+									: AppState.currentState !== "active" ||
+										(!activeChat.isReading(chatId) &&
+											!muted.includes(chatId) &&
+											usePreferencesStore.getState().bannersEnabled &&
+											!pusherClient.channel(`presence-chat-${chatId}`)
+												?.subscribed))));
 					return {
 						shouldShowBanner: show,
 						shouldShowList: show,
@@ -161,6 +166,10 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 					typeof data?.type === "string" ? data.type : "message",
 				);
 				notifications.clearLastNotificationResponse();
+				if (data?.type === "update-available" && data.userId === userId) {
+					openSettings();
+					return;
+				}
 				if (data?.userId === userId && typeof data.chatId === "string")
 					openChat(data.chatId);
 			};
@@ -276,6 +285,13 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 							).data;
 				if (cancelled) return;
 				expoToken.current = token;
+				// Report the running build with the registration, so the
+				// dashboard's device table knows which build this phone is on.
+				const buildVersion = Application.nativeBuildVersion ?? null;
+				const versionCode =
+					buildVersion && /^\d+$/.test(buildVersion)
+						? Number(buildVersion)
+						: undefined;
 				const write = registration.then(async () => {
 					if (!cancelled)
 						await apiClient.push.register.mutate({
@@ -283,6 +299,11 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 							mutedChatIds: muted,
 							knocksEnabled: knockModes.length > 0,
 							knockModes,
+							...(Constants.expoConfig?.version
+								? { appVersion: Constants.expoConfig.version }
+								: {}),
+							...(versionCode ? { versionCode } : {}),
+							...(Updates.updateId ? { updateId: Updates.updateId } : {}),
 						});
 				});
 				registration = write.catch(() => {});
