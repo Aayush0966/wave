@@ -56,19 +56,22 @@ export default function MessageActions({
 					<Reply size={15} />
 				</button>
 			)}
-			{own && !unsent && message.messageType !== "CALL" && (
-				<button
-					type="button"
-					disabled={pending}
-					onClick={() =>
-						useChatStore.getState().setEditDraft(message.chatId, message)
-					}
-					className="rounded-full p-2 text-gray-500 hover:bg-gray-100 disabled:opacity-40 dark:hover:bg-gray-800"
-					aria-label="Edit message"
-				>
-					<Pencil size={15} />
-				</button>
-			)}
+			{own &&
+				!unsent &&
+				message.messageType !== "CALL" &&
+				message.messageType !== "IMAGE" && (
+					<button
+						type="button"
+						disabled={pending}
+						onClick={() =>
+							useChatStore.getState().setEditDraft(message.chatId, message)
+						}
+						className="rounded-full p-2 text-gray-500 hover:bg-gray-100 disabled:opacity-40 dark:hover:bg-gray-800"
+						aria-label="Edit message"
+					>
+						<Pencil size={15} />
+					</button>
+				)}
 			<Popover.Root
 				open={open}
 				onOpenChange={(next) => {

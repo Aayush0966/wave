@@ -24,16 +24,13 @@ export function useMessageJump({
 	messages,
 	list,
 	offset,
-	loadUntilMessage,
+	loadMessage,
 }: {
 	chatId: string;
 	messages: MessageFull[];
 	list: RefObject<FlatList<MessageFull> | null>;
 	offset: RefObject<number>;
-	loadUntilMessage: (
-		messageId: string,
-		signal: AbortSignal,
-	) => Promise<boolean>;
+	loadMessage: (messageId: string, signal: AbortSignal) => Promise<boolean>;
 }) {
 	const [highlightedId, setHighlightedId] = useState<string | null>(null);
 	const [jumping, setJumping] = useState(false);
@@ -109,19 +106,33 @@ export function useMessageJump({
 						if (visible.current.has(messageId)) finish();
 						else if (++attempts < 12) scroll();
 						else
-							finish("Couldn’t jump to this message. Try selecting it again.");
+							finish("Couldn’t position this message. Try selecting it again.");
 					}, 120);
 				};
 				setHighlightedId(null);
 				setJumping(true);
-				setFinding(
-					!useChatStore.getState().chatMessages[chatId]?.includes(messageId),
+				const index = rendered.current.findIndex(
+					(message) => message.id === messageId,
 				);
-				void loadUntilMessage(messageId, controller.signal).then((found) => {
-					if (controller.signal.aborted) return;
-					if (found) frame = requestAnimationFrame(scroll);
-					else finish("Couldn’t load this message. Try searching again.");
-				});
+				const anchor = visible.current.values().next().value ?? 0;
+				if (visible.current.has(messageId)) {
+					finish();
+					return;
+				}
+				if (index >= 0 && Math.abs(index - anchor) <= 10) {
+					frame = requestAnimationFrame(scroll);
+					return;
+				}
+				setFinding(true);
+				void loadMessage(messageId, controller.signal)
+					.then((found) => {
+						if (controller.signal.aborted) return;
+						if (found) frame = requestAnimationFrame(scroll);
+						else finish("This message is no longer available.");
+					})
+					.catch(() =>
+						finish("Couldn’t load this message. Try selecting it again."),
+					);
 			};
 			const unsubscribe = useChatStore.subscribe((state, previous) => {
 				if (state.messageFocus !== previous.messageFocus)
@@ -134,7 +145,7 @@ export function useMessageJump({
 				setJumping(false);
 				setFinding(false);
 			};
-		}, [chatId, list, loadUntilMessage, offset]),
+		}, [chatId, list, loadMessage, offset]),
 	);
 
 	useEffect(() => {

@@ -283,6 +283,23 @@ export const message = router({
 				input.cursor,
 			);
 		}),
+	context: protectedProcedure
+		.input(
+			z.object({
+				chatId: z.string().min(1),
+				messageId: z.string().min(1),
+				direction: z.enum(["around", "older", "newer"]).default("around"),
+			}),
+		)
+		.query(async ({ input, ctx }) => {
+			const participant = await requireChatParticipant(ctx, input.chatId);
+			return ctx.repos.message.context(
+				input.chatId,
+				participant.id,
+				input.messageId,
+				input.direction,
+			);
+		}),
 	search: protectedProcedure
 		.input(searchMessagesSchema)
 		.query(async ({ input, ctx }) => {

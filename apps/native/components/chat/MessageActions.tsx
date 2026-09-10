@@ -431,18 +431,21 @@ function Overlay({
 									}}
 								/>
 							)}
-							{own && !unsent && message.messageType !== "CALL" && (
-								<MenuItem
-									label="Edit"
-									icon="create-outline"
-									onPress={() => {
-										useChatStore
-											.getState()
-											.setEditDraft(message.chatId, message);
-										close();
-									}}
-								/>
-							)}
+							{own &&
+								!unsent &&
+								message.messageType !== "CALL" &&
+								message.messageType !== "IMAGE" && (
+									<MenuItem
+										label="Edit"
+										icon="create-outline"
+										onPress={() => {
+											useChatStore
+												.getState()
+												.setEditDraft(message.chatId, message);
+											close();
+										}}
+									/>
+								)}
 							{!unsent && sticker && !own && stickerUrl ? (
 								<MenuItem
 									label="Save sticker"

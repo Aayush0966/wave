@@ -20,7 +20,14 @@ import { chatRoomCache } from "@/lib/chat-prefetch";
 import { toast } from "@/lib/toast";
 import { trpc } from "@/lib/trpc-client";
 
-type Kind = "all" | "links" | "media";
+const kinds = {
+	all: "All",
+	media: "Media",
+	photos: "Photos",
+	videos: "Videos",
+	links: "Links",
+} as const;
+type Kind = keyof typeof kinds;
 type Filters = {
 	query: string;
 	from: string;
@@ -100,19 +107,31 @@ export default function MessageLibrary() {
 		before: "",
 	});
 	const [filters, setFilters] = useState<Filters | null>(null);
+	const [sharedSender, setSharedSender] = useState<string>();
 	const [showFilters, setShowFilters] = useState(false);
 	const [filterError, setFilterError] = useState("");
 	const insets = useSafeAreaInsets();
 	const ownId = authClient.useSession().data?.user.id;
 	const people = useChatStore((state) => state.chats);
 	const utils = trpc.useUtils();
+	const conversation = trpc.chat.getChatById.useQuery(
+		{ chatId: chatId ?? "" },
+		{ ...chatRoomCache, enabled: view === "shared" && !!chatId },
+	);
+	const sharedPeople = [
+		{ id: undefined, name: "Everyone" },
+		...(conversation.data?.chatParticipants.map(({ user }) => ({
+			id: user.id,
+			name: user.id === ownId ? "You" : user.name,
+		})) ?? []),
+	];
 	const results = trpc.message.browse.useInfiniteQuery(
 		{
 			view,
 			chatId,
 			kind,
 			query: filters?.query,
-			personId: filters?.personId,
+			personId: view === "shared" ? sharedSender : filters?.personId,
 			from: filters?.from || undefined,
 			before: filters?.before || undefined,
 		},
@@ -289,21 +308,34 @@ export default function MessageLibrary() {
 								)}
 							</>
 						)}
+						{view === "shared" && (
+							<>
+								<Text variant="label">Sent by</Text>
+								<ScrollView
+									horizontal
+									contentContainerClassName="flex-row gap-2"
+								>
+									{sharedPeople.map(({ id, name }) => (
+										<Button
+											key={id ?? "everyone"}
+											label={name}
+											compact
+											variant={id === sharedSender ? "primary" : "secondary"}
+											onPress={() => setSharedSender(id)}
+										/>
+									))}
+								</ScrollView>
+							</>
+						)}
 						{view !== "saved" && (
-							<View className="flex-row gap-2">
+							<ScrollView horizontal contentContainerClassName="flex-row gap-2">
 								{(view === "search"
 									? (["all", "media", "links"] as const)
-									: (["media", "links"] as const)
+									: (["media", "photos", "videos", "links"] as const)
 								).map((value) => (
 									<Button
 										key={value}
-										label={
-											value === "all"
-												? "All"
-												: value === "media"
-													? "Media"
-													: "Links"
-										}
+										label={kinds[value]}
 										compact
 										variant={kind === value ? "primary" : "secondary"}
 										onPress={() => {
@@ -312,7 +344,7 @@ export default function MessageLibrary() {
 										}}
 									/>
 								))}
-							</View>
+							</ScrollView>
 						)}
 					</View>
 				}
@@ -340,7 +372,7 @@ export default function MessageLibrary() {
 								view === "saved"
 									? "No saved messages"
 									: view === "shared"
-										? `No shared ${kind === "media" ? "media" : "links"}`
+										? `No shared ${kinds[kind].toLowerCase()}`
 										: "No matching messages"
 							}
 							description={
@@ -368,14 +400,16 @@ export default function MessageLibrary() {
 								className="gap-1"
 							>
 								<Text variant="label">
-									{item.sender.user.name} ·{" "}
-									{new Date(item.createdAt).toLocaleDateString()}
+									{item.sender.user.id === ownId
+										? "You"
+										: item.sender.user.name}{" "}
+									· {new Date(item.createdAt).toLocaleDateString()}
 								</Text>
 								<Text variant="body" numberOfLines={3}>
 									{item.content || mediaLabel(item.messageType) || "Message"}
 								</Text>
 							</Pressable>
-							{view === "shared" && media && attachment && kind === "media" && (
+							{view === "shared" && media && attachment && kind !== "links" && (
 								<Pressable
 									accessibilityRole="button"
 									accessibilityLabel={

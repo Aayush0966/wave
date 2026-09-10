@@ -18,6 +18,9 @@ model User {
   chatParticipants ChatParticipant[]
   lastSeenAt       DateTime?
   lastActiveAt     DateTime?
+  onlineSince      DateTime?
+  lastOpenedAt     DateTime?
+  lastBackgroundAt DateTime?
   activeState      String?
   lastClient       String?
   timeZone         String?

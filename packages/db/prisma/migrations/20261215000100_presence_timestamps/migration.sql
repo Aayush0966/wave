@@ -1,0 +1,4 @@
+ALTER TABLE "user"
+ADD COLUMN "onlineSince" TIMESTAMP(3),
+ADD COLUMN "lastOpenedAt" TIMESTAMP(3),
+ADD COLUMN "lastBackgroundAt" TIMESTAMP(3);

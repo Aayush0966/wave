@@ -80,7 +80,7 @@ export const browseMessagesSchema = z
 		personId: z.string().min(1).optional(),
 		from: z.iso.datetime().optional(),
 		before: z.iso.datetime().optional(),
-		kind: z.enum(["all", "links", "media"]).default("all"),
+		kind: z.enum(["all", "links", "media", "photos", "videos"]).default("all"),
 		cursor: z.string().min(1).optional(),
 	})
 	.refine((input) => input.view !== "shared" || !!input.chatId);

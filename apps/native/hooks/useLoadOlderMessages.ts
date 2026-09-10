@@ -69,16 +69,5 @@ export function useLoadOlderMessages({
 		inFlight.current = run();
 		return inFlight.current;
 	}, [chatId, utils]);
-	const loadUntilMessage = useCallback(
-		async (messageId: string, signal: AbortSignal) => {
-			while (active.current && !signal.aborted) {
-				if (useChatStore.getState().chatMessages[chatId]?.includes(messageId))
-					return true;
-				if (!(await loadMore())) return false;
-			}
-			return false;
-		},
-		[chatId, loadMore],
-	);
-	return { loadMore, loadUntilMessage, isLoading, hasMore, loadFailed };
+	return { loadMore, isLoading, hasMore, loadFailed };
 }

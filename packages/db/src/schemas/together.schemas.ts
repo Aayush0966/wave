@@ -72,6 +72,7 @@ export const MAX_STICKERS = 120;
 export const CLIENT_KINDS = ["ios", "android", "web"] as const;
 export type ClientKind = (typeof CLIENT_KINDS)[number];
 export const ACTIVE_STATES = ["active", "background"] as const;
+export const PRESENCE_FRESH_MS = 150_000;
 export type ActiveState = (typeof ACTIVE_STATES)[number];
 export const heartbeatSchema = z.object({
 	state: z.enum(ACTIVE_STATES),

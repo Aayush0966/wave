@@ -30,6 +30,62 @@ import VoicePlayer, { pausePlayingVoice, WaveBars } from "./VoicePlayer";
 const WaveCamera = dynamic(() => import("./WaveCamera"), { ssr: false });
 const ExpressionPicker = dynamic(() => import("./ExpressionPicker"));
 
+type Attachment = (File & { voice?: VoiceShape }) | CatalogGif;
+type DraftAttachment = { asset: Attachment; id: string };
+
+function AttachmentPreview({
+	asset,
+	disabled,
+	onRemove,
+}: {
+	asset: Attachment;
+	disabled: boolean;
+	onRemove: () => void;
+}) {
+	const [preview, setPreview] = useState<string>();
+	useEffect(() => {
+		if ("gifId" in asset) {
+			setPreview(gifPath(asset.gifId));
+			return;
+		}
+		const url = URL.createObjectURL(asset);
+		setPreview(url);
+		return () => URL.revokeObjectURL(url);
+	}, [asset]);
+	return (
+		<li className="relative flex shrink-0 items-center gap-2 rounded-xl bg-gray-100 p-2 pr-10 dark:bg-gray-800">
+			{preview &&
+				(asset.type.startsWith("image/") ? (
+					<img
+						src={preview}
+						alt={asset.name}
+						loading="lazy"
+						className="h-20 max-w-36 rounded-lg object-contain"
+					/>
+				) : asset.type.startsWith("audio/") ? (
+					<VoicePlayer
+						src={preview}
+						waveform={"voice" in asset ? asset.voice?.waveform : undefined}
+						durationMs={"voice" in asset ? asset.voice?.durationMs : undefined}
+					/>
+				) : (
+					<video src={preview} controls className="h-24 max-w-52 rounded-lg">
+						<track kind="captions" />
+					</video>
+				))}
+			<button
+				type="button"
+				disabled={disabled}
+				aria-label={`Remove ${asset.name}`}
+				onClick={onRemove}
+				className="absolute top-1 right-1 rounded-full p-1.5 hover:bg-gray-200 dark:hover:bg-gray-700"
+			>
+				<X size={16} />
+			</button>
+		</li>
+	);
+}
+
 type MessageComposerProps = {
 	action: (formData: FormData) => Promise<MessageFull | null | undefined>;
 	chatId: string;
@@ -75,23 +131,19 @@ const MessageComposer = ({
 	);
 	const fileRef = useRef<HTMLInputElement>(null);
 	const inputRef = useRef<HTMLInputElement>(null);
-	const [file, setFile] = useState<
-		(File & { voice?: VoiceShape }) | CatalogGif | null
-	>(null);
-	const [preview, setPreview] = useState<string | null>(null);
+	const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
 	const [content, setContent] = useState("");
 	const [sending, setSending] = useState(false);
 	const sendingRef = useRef(false);
 	const [error, setError] = useState<string | null>(null);
 	const [emojiOpen, setEmojiOpen] = useState(false);
 	const [cameraOpen, setCameraOpen] = useState(false);
-	const selectFile = (
-		selected: (File & { voice?: VoiceShape }) | CatalogGif,
-	) => {
-		sendKey.current = null;
-		setFile(selected);
+	const selectFiles = (files: Attachment[]) => {
+		const selected = files.map((asset) => ({ asset, id: crypto.randomUUID() }));
+		setAttachments((current) => [...current, ...selected]);
 		setError(null);
 	};
+	const selectFile = (file: Attachment) => selectFiles([file]);
 	const voice = useVoiceRecording(
 		startBrowserVoiceRecording,
 		selectFile,
@@ -128,7 +180,6 @@ const MessageComposer = ({
 		if (edit) {
 			if (!previousEdit.current) normalDraft.current = contentRef.current;
 			setContent(edit.content || "");
-			setFile(null);
 			setEmojiOpen(false);
 		} else if (previousEdit.current) {
 			setContent(normalDraft.current);
@@ -144,131 +195,135 @@ const MessageComposer = ({
 		}
 	}, [replyId]);
 
-	useEffect(() => {
-		if (!file) {
-			setPreview(null);
-			return;
+	const sendOne = async (
+		caption: string,
+		clientMessageId: string,
+		asset?: Attachment,
+	) => {
+		const temporaryMessageId = `temp-${clientMessageId}`;
+		const form = new FormData();
+		form.set("content", caption);
+		form.set("clientMessageId", clientMessageId);
+		if (reply) form.set("replyToId", reply.id);
+		const now = new Date();
+		const preview =
+			asset &&
+			("gifId" in asset ? gifPath(asset.gifId) : URL.createObjectURL(asset));
+		const voice = asset && "voice" in asset ? asset.voice : undefined;
+		const store = useChatStore.getState();
+		try {
+			store.sendMessage({
+				content: caption,
+				chatId,
+				senderId,
+				messageType: !asset
+					? "TEXT"
+					: asset.type.startsWith("image/")
+						? "IMAGE"
+						: asset.type.startsWith("video/")
+							? "VIDEO"
+							: "AUDIO",
+				id: temporaryMessageId,
+				messageStatus: "PENDING",
+				deliveredAt: null,
+				callStatus: null,
+				callKind: null,
+				callDurationSeconds: null,
+				createdAt: now,
+				updatedAt: now,
+				seenBy: [],
+				reacts: [],
+				deletedBy: [],
+				MessageAttachment: preview
+					? [
+							{
+								id: temporaryMessageId,
+								messageId: temporaryMessageId,
+								attachmentUrl: preview,
+								durationMs: voice?.durationMs ?? null,
+								waveform: voice?.waveform ?? [],
+								storage: null,
+								objectKey: null,
+								sizeBytes: null,
+								mimeType: null,
+							},
+						]
+					: [],
+				clientMessageId,
+				editedAt: null,
+				replyToId: reply?.id ?? null,
+				replyTo: reply ?? null,
+			});
+			let message: MessageFull | null | undefined;
+			if (asset) {
+				form.set("chatId", chatId);
+				if ("gifId" in asset) form.set("gifId", asset.gifId);
+				else form.set("file", asset);
+				if (voice) form.set("voice", JSON.stringify(voice));
+				message = deserializeMessage(await sendChatMedia(form));
+			} else {
+				message = await action(form);
+			}
+			if (!message)
+				throw new Error("Message could not be sent. Please try again.");
+			store.replaceMessage(message, temporaryMessageId);
+			store.incrementUnreadCount(chatId, 0, message);
+		} catch (error) {
+			store.removePendingMessage(temporaryMessageId);
+			throw error;
+		} finally {
+			if (preview?.startsWith("blob:")) URL.revokeObjectURL(preview);
 		}
-		if ("gifId" in file) {
-			setPreview(gifPath(file.gifId));
-			return;
-		}
-		const url = URL.createObjectURL(file);
-		setPreview(url);
-		return () => URL.revokeObjectURL(url);
-	}, [file]);
+	};
 
+	const hasAttachments = attachments.length > 0;
 	const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
 		event.preventDefault();
 		if (
 			blocked ||
 			recording ||
 			sendingRef.current ||
-			(!content.trim() && !file)
+			(!content.trim() && (!!edit || !hasAttachments))
 		)
 			return;
 		sendingRef.current = true;
-		const submittedContent = content;
 		setSending(true);
 		setError(null);
 		setEmojiOpen(false);
-		const clientMessageId = sendKey.current ?? crypto.randomUUID();
-		sendKey.current = clientMessageId;
-		const temporaryMessageId = `temp-${clientMessageId}`;
-		const formData = new FormData();
-		formData.set("content", content.trim());
-		formData.set("clientMessageId", clientMessageId);
-		if (reply) formData.set("replyToId", reply.id);
-		if (!edit) setContent("");
+		const caption = content.trim();
+		let sendingFile: string | undefined;
 		try {
-			if (!edit) {
-				const attachmentUrl =
-					file && ("gifId" in file ? gifPath(file.gifId) : preview);
-				const now = new Date();
-				useChatStore.getState().sendMessage({
-					content: content.trim(),
-					chatId,
-					senderId,
-					messageType: !file
-						? "TEXT"
-						: "gifId" in file || file.type.startsWith("image/")
-							? "IMAGE"
-							: file.type.startsWith("video/")
-								? "VIDEO"
-								: "AUDIO",
-					id: temporaryMessageId,
-					messageStatus: "PENDING",
-					deliveredAt: null,
-					callStatus: null,
-					callKind: null,
-					callDurationSeconds: null,
-					createdAt: now,
-					updatedAt: now,
-					seenBy: [],
-					reacts: [],
-					deletedBy: [],
-					MessageAttachment: attachmentUrl
-						? [
-								{
-									id: temporaryMessageId,
-									messageId: temporaryMessageId,
-									attachmentUrl,
-									durationMs:
-										file && "voice" in file
-											? (file.voice?.durationMs ?? null)
-											: null,
-									waveform:
-										file && "voice" in file ? (file.voice?.waveform ?? []) : [],
-									storage: null,
-									objectKey: null,
-									sizeBytes: null,
-									mimeType: null,
-								},
-							]
-						: [],
-					clientMessageId,
-					editedAt: null,
-					replyToId: reply?.id ?? null,
-					replyTo: reply ?? null,
-				});
-			}
+			const store = useChatStore.getState();
 			if (edit) {
 				const saved = await editMutation.mutateAsync({
 					messageId: edit.id,
-					content: content.trim(),
+					content: caption,
 				});
-				useChatStore.getState().updateMessage(deserializeMessage(saved));
-				useChatStore.getState().setEditDraft(chatId, null);
-			} else if (file) {
-				if ("gifId" in file) formData.set("gifId", file.gifId);
-				else {
-					formData.set("file", file);
-					if (file.voice) formData.set("voice", JSON.stringify(file.voice));
+				store.updateMessage(deserializeMessage(saved));
+				store.setEditDraft(chatId, null);
+			} else if (hasAttachments) {
+				// Keep the caption on the first item and keep unsent files in the draft if an upload fails.
+				for (const [index, { asset, id }] of attachments.entries()) {
+					sendingFile = asset.name;
+					await sendOne(index === 0 ? caption : "", id, asset);
+					setAttachments((current) => current.filter((item) => item.id !== id));
+					if (index === 0) setContent("");
 				}
-				formData.set("chatId", chatId);
-				const message = deserializeMessage(await sendChatMedia(formData));
-				useChatStore.getState().replaceMessage(message, temporaryMessageId);
-				useChatStore.getState().incrementUnreadCount(chatId, 0, message);
 			} else {
-				const message = await action(formData);
-				if (!message)
-					throw new Error("Message could not be sent. Please try again.");
-				useChatStore.getState().replaceMessage(message, temporaryMessageId);
-				useChatStore.getState().incrementUnreadCount(chatId, 0, message);
+				sendKey.current ??= crypto.randomUUID();
+				await sendOne(caption, sendKey.current);
+				setContent("");
 			}
 			sendKey.current = null;
 			stopTyping();
-			if (!edit) useChatStore.getState().setReplyDraft(chatId, null);
-			setFile(null);
-			if (fileRef.current) fileRef.current.value = "";
-		} catch (error) {
-			if (!edit) setContent(submittedContent);
-			useChatStore.getState().removePendingMessage(temporaryMessageId);
-			setError(
-				error instanceof Error
-					? error.message
-					: "Could not send. Please try again.",
-			);
+			if (reply && useChatStore.getState().replyDrafts[chatId]?.id === reply.id)
+				store.setReplyDraft(chatId, null);
+		} catch (cause) {
+			const message =
+				cause instanceof Error
+					? cause.message
+					: "Could not send. Please try again.";
+			setError(sendingFile ? `${sendingFile} — ${message}` : message);
 		} finally {
 			sendingRef.current = false;
 			setSending(false);
@@ -313,48 +368,25 @@ const MessageComposer = ({
 					</button>
 				</div>
 			)}
-			{file && preview && (
-				<div className="mb-2 flex items-center gap-3 rounded-xl bg-gray-100 p-3 dark:bg-gray-800">
-					{file.type.startsWith("image/") ? (
-						<img
-							src={preview}
-							alt="Selected attachment"
-							className="h-24 max-w-48 rounded-lg object-contain"
+			{!edit && hasAttachments && (
+				<ul
+					className="mb-2 flex gap-2 overflow-x-auto py-1"
+					aria-label="Selected attachments"
+				>
+					{attachments.map(({ asset, id }) => (
+						<AttachmentPreview
+							key={id}
+							asset={asset}
+							disabled={sending || blocked}
+							onRemove={() => {
+								setAttachments((current) =>
+									current.filter((item) => item.id !== id),
+								);
+								setError(null);
+							}}
 						/>
-					) : file.type.startsWith("audio/") ? (
-						<VoicePlayer
-							key={preview}
-							src={preview}
-							waveform={
-								"voice" in file && file.voice ? file.voice.waveform : undefined
-							}
-							durationMs={
-								"voice" in file && file.voice
-									? file.voice.durationMs
-									: undefined
-							}
-						/>
-					) : (
-						<video src={preview} controls className="h-32 max-w-64 rounded-lg">
-							<track kind="captions" />
-						</video>
-					)}
-					<span className="min-w-0 flex-1 truncate text-sm">{file.name}</span>
-					<button
-						type="button"
-						disabled={sending || blocked}
-						aria-label="Remove attachment"
-						onClick={() => {
-							setFile(null);
-							sendKey.current = null;
-							setError(null);
-							if (fileRef.current) fileRef.current.value = "";
-						}}
-						className="rounded-full p-2 hover:bg-gray-200 dark:hover:bg-gray-700"
-					>
-						<X size={18} />
-					</button>
-				</div>
+					))}
+				</ul>
 			)}
 			{error && (
 				<p role="alert" className="mb-2 text-red-600 text-sm">
@@ -402,8 +434,9 @@ const MessageComposer = ({
 								}
 					}
 					onLibrary={() => {
-						if (fileRef.current) {
+						if (!edit && fileRef.current) {
 							fileRef.current.accept = "image/gif";
+							fileRef.current.multiple = false;
 							fileRef.current.click();
 						}
 					}}
@@ -467,16 +500,18 @@ const MessageComposer = ({
 						className="hidden"
 						disabled={sending || blocked}
 						onChange={(event) => {
-							const selected = event.target.files?.[0];
-							if (!selected) return;
-							const validation = validateMedia(selected);
-							if (validation) {
-								toast.error(validation);
-								event.target.value = "";
-								return;
+							const files = Array.from(event.currentTarget.files ?? []);
+							event.currentTarget.value = "";
+							const accepted: File[] = [];
+							for (const file of files) {
+								const validation = validateMedia(file);
+								if (validation) toast.error(`${file.name} — ${validation}`);
+								else accepted.push(file);
 							}
-							selectFile(selected);
-							setEmojiOpen(false);
+							if (accepted.length) {
+								selectFiles(accepted);
+								setEmojiOpen(false);
+							}
 						}}
 					/>
 					<button
@@ -496,10 +531,11 @@ const MessageComposer = ({
 						type="button"
 						disabled={sending || blocked || !!edit}
 						aria-label="Attach photo or video"
-						title="Share image or video (up to 25 MB)"
+						title="Share photos or videos (up to 25 MB each)"
 						onClick={() => {
 							if (fileRef.current) {
 								fileRef.current.accept = MEDIA_ACCEPT;
+								fileRef.current.multiple = true;
 								fileRef.current.click();
 							}
 						}}
@@ -535,12 +571,12 @@ const MessageComposer = ({
 						placeholder={
 							edit
 								? "Edit message…"
-								: file
+								: hasAttachments
 									? "Add a caption..."
 									: "Type a message..."
 						}
 					/>
-					{!edit && !file && !content.trim() && !sending ? (
+					{!edit && !hasAttachments && !content.trim() && !sending ? (
 						<button
 							type="button"
 							aria-label="Record voice message"
@@ -557,7 +593,11 @@ const MessageComposer = ({
 					) : (
 						<button
 							type="submit"
-							disabled={blocked || sending || (!content.trim() && !file)}
+							disabled={
+								blocked ||
+								sending ||
+								(!content.trim() && (!!edit || !hasAttachments))
+							}
 							aria-label={sending ? "Sending message" : "Send message"}
 							className="rounded-full bg-emerald-600 p-2 text-white hover:bg-emerald-700 disabled:opacity-50"
 						>
