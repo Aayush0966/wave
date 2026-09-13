@@ -4,6 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { Suspense } from "react";
 import ChatHeaderActions from "@/components/dashboard/chat/ChatHeaderActions";
 import ChatPresence from "@/components/dashboard/chat/ChatPresence";
 import ChatSearch from "@/components/dashboard/chat/ChatSearch";
@@ -12,7 +13,7 @@ import MessageComposer from "../../../../components/dashboard/chat/MessageCompos
 import MessageList from "../../../../components/dashboard/chat/MessageList";
 import { sendMessage } from "./actions";
 
-const page = async ({ params }: { params: Promise<{ chatId: string }> }) => {
+const ChatPage = async ({ params }: { params: Promise<{ chatId: string }> }) => {
 	const chatId = (await params)?.chatId;
 	const session = await getServerSession();
 	if (!session) {
@@ -127,4 +128,10 @@ const page = async ({ params }: { params: Promise<{ chatId: string }> }) => {
 		</div>
 	);
 };
-export default page;
+export default function Page(props: { params: Promise<{ chatId: string }> }) {
+	return (
+		<Suspense fallback={<div className="p-6">Loading chat…</div>}>
+			<ChatPage {...props} />
+		</Suspense>
+	);
+}
