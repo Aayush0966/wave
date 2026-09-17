@@ -300,7 +300,10 @@ const MessageComposer = ({
 		},
 		[sendTyping],
 	);
-	const [file, setFile] = useState<PickedMedia | null>(null);
+	const [files, setFiles] = useState<PickedMedia[]>([]);
+	const file = files[0] ?? null;
+	const setFile = (media: PickedMedia | null) =>
+		setFiles(media ? [media] : []);
 	const savedDraft = useChatDrafts((state) =>
 		state.userId === userId && state.ready
 			? (state.drafts[chatId] ?? "")
@@ -356,6 +359,10 @@ const MessageComposer = ({
 	const selectFile = (media: PickedMedia) => {
 		sendGate.resetDraft();
 		setFile(media);
+	};
+	const selectFiles = (medias: PickedMedia[]) => {
+		sendGate.resetDraft();
+		setFiles(medias);
 	};
 	const recordVoice = useNativeVoiceRecorder();
 	const voice = useVoiceRecording(recordVoice, selectFile, toast.error);
@@ -416,7 +423,7 @@ const MessageComposer = ({
 				toast.error(result.error);
 				return;
 			}
-			selectFile(result.media);
+			selectFiles(result.medias);
 			setEmojiOpen(false);
 		} catch {
 			if (pickerRequest.current === request) {
@@ -508,22 +515,28 @@ const MessageComposer = ({
 			!sendGate.claim(action)
 		)
 			return;
-		const item = {
+		const items = (files.length ? files : [null]).map((entry, index) => ({
 			id: Crypto.randomUUID(),
 			chatId,
 			senderId,
-			text: action === "draft" ? content.trim() : (quickEmoji ?? ""),
-			file,
-			reply: reply ?? null,
+			text:
+				index === 0
+					? action === "draft"
+						? content.trim()
+						: (quickEmoji ?? "")
+					: "",
+			file: entry,
+			reply: index === 0 ? (reply ?? null) : null,
 			editId: edit?.id,
-		};
+		}));
 		savingSubmission.current = true;
-		if (item.file?.kind === "video") setPreparingVideo(true);
+		if (files.some((entry) => entry.kind === "video"))
+			setPreparingVideo(true);
 		try {
-			await sendSubmission(item);
+			for (const item of items) await sendSubmission(item);
 			stopTyping();
 			setEmojiOpen(false);
-			setFile((current) => (current === file ? null : current));
+			setFiles((current) => (current === files ? [] : current));
 			if (contentRef.current === content && action === "draft") {
 				if (!edit) setChatDraft(userId, chatId, "");
 				setContent("");
@@ -543,12 +556,12 @@ const MessageComposer = ({
 			sendGate.resetDraft();
 		} finally {
 			savingSubmission.current = false;
-			if (item.file?.kind === "video") setPreparingVideo(false);
+			setPreparingVideo(false);
 		}
 	};
 
 	const canSchedule =
-		!blocked && !edit && !file && !recording && !!content.trim();
+		!blocked && !edit && !files.length && !recording && !!content.trim();
 	const draft = edit || reply;
 	return (
 		<View
@@ -637,9 +650,15 @@ const MessageComposer = ({
 			{gallery && focused && !blocked && !edit && (
 				<ChatGallery
 					gifOnly={gallery === "gif"}
+					multiple={gallery !== "gif"}
 					onClose={closeGallery}
 					onPick={(media) => {
 						selectFile(media);
+						setEmojiOpen(false);
+						closeGallery();
+					}}
+					onPickMultiple={(medias) => {
+						selectFiles(medias);
 						setEmojiOpen(false);
 						closeGallery();
 					}}
@@ -704,7 +723,9 @@ const MessageComposer = ({
 								/>
 								<View className="flex-1">
 									<Text variant="label" numberOfLines={1}>
-										{file.type === "image/gif" ? "GIF" : "Photo"} ready to send
+										{files.length > 1
+										? `${files.length} items ready to send`
+										: `${file.type === "image/gif" ? "GIF" : "Photo"} ready to send`}
 									</Text>
 									<Text variant="caption" tone="muted">
 										Add a caption below, or send it as is.

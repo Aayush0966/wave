@@ -117,12 +117,14 @@ function GalleryTile({
 	size,
 	preview,
 	disabled,
+	selectedIndex,
 	onPress,
 }: {
 	item: AssetMetadata;
 	size: number;
 	preview: boolean;
 	disabled: boolean;
+	selectedIndex?: number;
 	onPress: () => void;
 }) {
 	const video = item.mediaType === MediaType.VIDEO;
@@ -140,6 +142,16 @@ function GalleryTile({
 			className="items-center justify-center overflow-hidden rounded-lg bg-raised active:opacity-70"
 		>
 			<GalleryThumbnail item={item} enabled={preview} />
+			{selectedIndex !== undefined && (
+				<View
+					pointerEvents="none"
+					className="absolute top-1.5 right-1.5 h-6 w-6 items-center justify-center rounded-full bg-accent"
+				>
+					<Text variant="meta" style={{ color: "white" }}>
+						{selectedIndex + 1}
+					</Text>
+				</View>
+			)}
 			{video && (
 				<View
 					pointerEvents="none"
@@ -345,6 +357,7 @@ function GalleryGrid({
 	gifOnly,
 	photoOnly,
 	busy,
+	selectedIds,
 	onPick,
 }: {
 	filter: Filter;
@@ -352,6 +365,7 @@ function GalleryGrid({
 	gifOnly: boolean;
 	photoOnly: boolean;
 	busy: boolean;
+	selectedIds?: ReadonlyMap<string, number>;
 	onPick: (item: AssetMetadata) => void;
 }) {
 	const { width, height } = useWindowDimensions();
@@ -443,6 +457,7 @@ function GalleryGrid({
 					size={size}
 					preview={shown.has(item.id)}
 					disabled={busy}
+					selectedIndex={selectedIds?.get(item.id)}
 					onPress={() => onPick(item)}
 				/>
 			)}
@@ -495,16 +510,20 @@ export default function ChatGallery({
 	gifOnly,
 	photoOnly = false,
 	visible = true,
+	multiple = false,
 	onClose,
 	onClosed,
 	onPick,
+	onPickMultiple,
 }: {
 	gifOnly: boolean;
 	photoOnly?: boolean;
 	visible?: boolean;
+	multiple?: boolean;
 	onClose: () => void;
 	onClosed?: () => void;
 	onPick: (media: PickedMedia, cacheUri?: string) => void;
+	onPickMultiple?: (medias: PickedMedia[]) => void;
 }) {
 	const { colors } = useTheme();
 	const [permission, setPermission] = useState<PermissionResponse>();
@@ -514,6 +533,7 @@ export default function ChatGallery({
 	const [opening, setOpening] = useState(false);
 	const [revision, setRevision] = useState(0);
 	const [error, setError] = useState("");
+	const [selected, setSelected] = useState<AssetMetadata[]>([]);
 	const choosing = useRef(false);
 	const active = useRef(visible);
 	const close = () => {
@@ -551,21 +571,19 @@ export default function ChatGallery({
 		};
 	}, [loadPermission, visible]);
 
-	const choose = async (item: AssetMetadata) => {
-		if (!active.current || choosing.current) return;
-		choosing.current = true;
-		setOpening(true);
-		setError("");
+	const prepare = async (
+		item: AssetMetadata,
+	): Promise<PickedMedia | null> => {
 		let cached: File | undefined;
 		let retained = false;
 		try {
 			const asset = new Asset(item.id);
 			let uri = Platform.OS === "android" ? item.id : await asset.getUri();
 			let name = item.filename ?? (await asset.getFilename());
-			if (!active.current) return;
+			if (!active.current) return null;
 			if (photoOnly && /\.gif$/i.test(name)) {
 				if (active.current) setError("Choose a still photo.");
-				return;
+				return null;
 			}
 			if (
 				/\.(heic|heif)$/i.test(name) &&
@@ -588,7 +606,7 @@ export default function ChatGallery({
 					context.release();
 				}
 			}
-			if (!active.current) return;
+			if (!active.current) return null;
 			const result = readSelectedMedia(
 				{
 					uri,
@@ -599,7 +617,7 @@ export default function ChatGallery({
 			);
 			if ("error" in result) {
 				if (active.current) setError(result.error);
-				return;
+				return null;
 			}
 			if (Platform.OS === "android" && !cached) {
 				cached = new File(
@@ -609,15 +627,55 @@ export default function ChatGallery({
 				await new File(uri).copy(cached);
 				result.media.uri = cached.uri;
 			}
-			if (active.current) {
-				retained = true;
-				onPick(result.media, cached?.uri);
-			}
+			retained = true;
+			return result.media;
 		} catch {
 			if (active.current)
 				setError("Couldn’t open this item. Try another photo or video.");
+			return null;
 		} finally {
 			if (!retained && cached?.exists) cached.delete();
+		}
+	};
+
+	const choose = async (item: AssetMetadata) => {
+		if (!active.current || choosing.current) return;
+		choosing.current = true;
+		setOpening(true);
+		setError("");
+		try {
+			const media = await prepare(item);
+			if (media && active.current) onPick(media, media.uri);
+		} finally {
+			choosing.current = false;
+			if (active.current) setOpening(false);
+		}
+	};
+
+	const toggle = (item: AssetMetadata) => {
+		setSelected((current) =>
+			current.some((entry) => entry.id === item.id)
+				? current.filter((entry) => entry.id !== item.id)
+				: [...current, item],
+		);
+	};
+
+	const chooseMany = async () => {
+		if (!active.current || choosing.current || !selected.length) return;
+		choosing.current = true;
+		setOpening(true);
+		setError("");
+		try {
+			const medias: PickedMedia[] = [];
+			for (const item of selected) {
+				const media = await prepare(item);
+				if (media) medias.push(media);
+			}
+			if (medias.length && active.current) {
+				if (onPickMultiple) onPickMultiple(medias);
+				else onPick(medias[0], medias[0].uri);
+			}
+		} finally {
 			choosing.current = false;
 			if (active.current) setOpening(false);
 		}
@@ -739,7 +797,14 @@ export default function ChatGallery({
 							gifOnly={gifOnly}
 							photoOnly={photoOnly}
 							busy={opening}
-							onPick={(item) => void choose(item)}
+							selectedIds={
+								multiple
+									? new Map(selected.map((item, index) => [item.id, index]))
+									: undefined
+							}
+							onPick={(item) =>
+								multiple ? toggle(item) : void choose(item)
+							}
 						/>
 					)}
 				</>
@@ -774,6 +839,13 @@ export default function ChatGallery({
 						/>
 					)}
 				</View>
+			)}
+			{multiple && selected.length > 0 && (
+				<Button
+					label={`Add ${selected.length} ${selected.length === 1 ? "item" : "items"}`}
+					pending={opening}
+					onPress={() => void chooseMany()}
+				/>
 			)}
 			{opening && (
 				<ActivityIndicator
