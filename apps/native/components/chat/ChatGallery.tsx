@@ -673,7 +673,7 @@ export default function ChatGallery({
 			}
 			if (medias.length && active.current) {
 				if (onPickMultiple) onPickMultiple(medias);
-				else onPick(medias[0], medias[0].uri);
+				else if (medias[0]) onPick(medias[0], medias[0].uri);
 			}
 		} finally {
 			choosing.current = false;
