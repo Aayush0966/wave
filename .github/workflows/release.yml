@@ -15,31 +15,6 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  baseline_signer:
-    if: github.ref == 'refs/heads/ci/wave-github-apk'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Read the baseline production signing certificate
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          set +o pipefail
-          yes | "$sdk" --licenses >/dev/null
-          set -o pipefail
-          "$sdk" --channel=3 'build-tools;37.0.0'
-          # Fetch the pinned baseline by asset ID; rolling-release paths can change.
-          curl --fail --location --retry 3 -H 'Accept: application/octet-stream' -H "Authorization: Bearer $GH_TOKEN" \
-            https://api.github.com/repos/Aayush0966/wave/releases/assets/867023251 -o baseline.apk
-          echo '2f865844cb712635adfca5613b042b4ff46ad41f9bc8b91f4da43e69ef8cf391  baseline.apk' | sha256sum -c
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs baseline.apk
-
   test:
     runs-on: ubuntu-latest
     steps:
@@ -167,6 +142,8 @@ jobs:
           fs.writeFileSync('app.json', JSON.stringify(config));
           NODE
           pnpm exec expo prebuild --platform android --no-install
+          # The runner already has the JDK that React Native requests.
+          sed -i '/org\.gradle\.toolchains\.foojay-resolver-convention/d' ../../node_modules/@react-native/gradle-plugin/settings.gradle.kts
           python3 - <<'PY'
           from pathlib import Path
           p = Path("android/app/build.gradle")
@@ -234,10 +211,10 @@ jobs:
           "$tools/apksigner" sign --ks "$keydir/release.jks" --ks-key-alias "$WAVE_KEY_ALIAS" \
             --ks-pass env:WAVE_STORE_PASSWORD --key-pass env:WAVE_KEY_PASSWORD \
             --out wave-production.apk "$keydir/aligned.apk"
-          "$tools/apksigner" verify --print-certs wave-production.apk > "$keydir/new-certs"
-          expected='PENDING_BASELINE_VERIFICATION'
+          "$tools/apksigner" verify --verbose --print-certs wave-production.apk > "$keydir/new-certs"
+          expected='895f5ccf9d4eeeeb34b4badba6bbeadf1bccb77ac604689e1d9f5d259911adab'
           [[ "$expected" =~ ^[[:xdigit:]]{64}$ ]]
-          mapfile -t actual < <(sed -n 's/^Signer #[0-9]\+ certificate SHA-256 digest: //p' "$keydir/new-certs")
+          mapfile -t actual < <(sed -n 's/^V2 Signer: certificate SHA-256 digest: //p' "$keydir/new-certs")
           [[ "${#actual[@]}" == 1 && "${actual[0]}" == "$expected" ]]
           "$tools/aapt" dump badging wave-production.apk | sed -n '1p' > "$keydir/package"
           code=$(sed -n "s/^package: name='com\.aayush\.wave' versionCode='\([0-9]*\)'.*/\1/p" "$keydir/package")
