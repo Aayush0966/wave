@@ -1,9 +1,9 @@
 "use client";
 import type { Chat } from "@wave/state";
-import { avatars } from "@wave/ui";
 import { Ban, BellOff, Pin } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useState } from "react";
+import PersonAvatar from "@/components/dashboard/PersonAvatar";
 import { formatChatTime } from "@/lib/format-chat-time";
 
 const ChatBox = ({
@@ -28,20 +28,27 @@ const ChatBox = ({
 
 	return (
 		<div
-			className={`group flex min-h-20 min-w-0 items-center rounded-xl py-4 pr-9 pl-3 transition-colors ${active ? "bg-emerald-50 ring-1 ring-emerald-200 dark:bg-emerald-950/40 dark:ring-emerald-800" : "hover:bg-gray-100 dark:hover:bg-white/5"}`}
+			className={`group flex min-h-19 min-w-0 items-center rounded-[20px] border py-3 pr-9 pl-3 transition-all duration-300 ${active ? "border-gold-bright/45 bg-raised shadow-soft" : "border-transparent hover:translate-x-0.5 hover:bg-raised/60"}`}
 		>
-			<div className="relative h-14 w-14 shrink-0">
-				<Image
-					alt="profile image"
-					src={chat.image || avatars.defaultAvatar}
-					unoptimized={chat.image?.startsWith("/api/user/avatar/")}
-					width={56}
-					height={56}
-					className="rounded-full object-cover ring-2 ring-gray-200 transition-all duration-200 group-hover:ring-gray-300 dark:ring-gray-700 dark:group-hover:ring-gray-600"
-				/>
+			<div className="relative h-12 w-12 shrink-0">
+				{chat.image ? (
+					<Image
+						alt="profile image"
+						src={chat.image}
+						unoptimized={chat.image?.startsWith("/api/user/avatar/")}
+						width={48}
+						height={48}
+						className="h-12 w-12 rounded-full object-cover ring-2 ring-line transition-all duration-300 group-hover:ring-gold-bright/60"
+					/>
+				) : (
+					<PersonAvatar
+						name={chat.title || chat.name || "?"}
+						className="h-12 w-12"
+					/>
+				)}
 			</div>
 
-			<div className="ml-4 flex min-w-0 flex-1 flex-col justify-center space-y-1">
+			<div className="ml-3 flex min-w-0 flex-1 flex-col justify-center space-y-1">
 				<div className="flex items-center justify-between">
 					<div className="flex min-w-0 items-center gap-1.5">
 						<h3 className="truncate font-semibold text-gray-900 text-sm dark:text-text-primary">
@@ -89,7 +96,7 @@ const ChatBox = ({
 						{chat.lastMessage || "Start a conversation"}
 					</p>
 					{chat.unseenMessageCount > 0 && (
-						<div className="ml-3 flex h-5 min-w-5 items-center justify-center rounded-full bg-emerald-600 px-1 font-semibold text-white text-xs">
+						<div className="ml-3 flex h-5 min-w-5 animate-pop items-center justify-center rounded-full bg-terra px-1 font-semibold text-surface text-xs">
 							{chat.unseenMessageCount > 99 ? "99+" : chat.unseenMessageCount}
 							<span className="sr-only"> unread messages</span>
 						</div>

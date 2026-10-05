@@ -57,7 +57,7 @@ export default function ChatSearch({
 					type="button"
 					aria-label="Search messages"
 					title="Search messages"
-					className="rounded-full p-2 text-gray-500 hover:bg-gray-100 dark:text-text-secondary dark:hover:bg-background-tertiary"
+					className="rounded-full p-2 text-gray-500 hover:bg-raised dark:text-text-secondary"
 				>
 					<Search size={20} />
 				</button>
@@ -69,7 +69,7 @@ export default function ChatSearch({
 					sideOffset={8}
 					collisionPadding={12}
 					aria-label="Search this conversation"
-					className="z-50 w-80 max-w-(--radix-popover-content-available-width) overflow-hidden rounded-xl border border-gray-200 bg-white text-night-800 shadow-[0_4px_16px_rgb(0_0_0_/0.12)] outline-none dark:border-gray-700 dark:bg-background-secondary dark:text-text-primary"
+					className="z-50 w-80 max-w-(--radix-popover-content-available-width) overflow-hidden rounded-3xl border border-line bg-surface text-ink shadow-float outline-none"
 				>
 					<div className="flex items-center gap-2 border-gray-100 border-b px-3 dark:border-gray-700">
 						<Search
@@ -93,14 +93,14 @@ export default function ChatSearch({
 									setInput("");
 									setQuery("");
 								}}
-								className="rounded p-1 text-gray-400 hover:bg-gray-100 dark:hover:bg-background-tertiary"
+								className="rounded p-1 text-gray-400 hover:bg-raised"
 							>
 								<X size={14} />
 							</button>
 						)}
 						<Popover.Close
 							aria-label="Close search"
-							className="rounded px-1.5 py-1 text-gray-400 text-xs hover:bg-gray-100 dark:hover:bg-background-tertiary"
+							className="rounded px-1.5 py-1 text-gray-400 text-xs hover:bg-raised"
 						>
 							Esc
 						</Popover.Close>
@@ -152,7 +152,7 @@ export default function ChatSearch({
 										setOpen(false);
 									}}
 									key={message.id}
-									className="block w-full border-gray-100 border-b px-3 py-3 text-left outline-none last:border-0 hover:bg-gray-50 focus-visible:bg-gray-100 dark:border-gray-700/60 dark:focus-visible:bg-background-tertiary dark:hover:bg-background-tertiary"
+									className="block w-full border-gray-100 border-b px-3 py-3 text-left outline-none last:border-0 hover:bg-raised focus-visible:bg-raised dark:border-gray-700/60"
 								>
 									<span className="flex min-w-0 items-center justify-between gap-3">
 										<span className="truncate font-medium text-gray-700 text-xs dark:text-gray-200">
@@ -184,7 +184,7 @@ export default function ChatSearch({
 							type="button"
 							disabled={results.isFetchingNextPage}
 							onClick={() => void results.fetchNextPage()}
-							className="w-full border-gray-100 border-t py-2.5 text-gray-500 text-xs hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:hover:bg-background-tertiary"
+							className="w-full border-gray-100 border-t py-2.5 text-gray-500 text-xs hover:bg-raised disabled:opacity-50 dark:border-gray-700"
 						>
 							{results.isFetchingNextPage ? "Loading…" : "Load more"}
 						</button>

@@ -24,7 +24,10 @@ export async function proxy(request: NextRequest) {
 		return NextResponse.redirect(new URL("/auth/signin", request.url));
 	}
 
-	if (matchingRoute?.type === "public" && session) {
+	if (
+		session &&
+		(matchingRoute?.type === "public" || request.nextUrl.pathname === "/")
+	) {
 		return NextResponse.redirect(new URL("/dashboard", request.url));
 	}
 	return NextResponse.next();

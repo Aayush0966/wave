@@ -1,15 +1,17 @@
 "use client";
 import type { MessageFull } from "@wave/db";
 import { useChatStore } from "@wave/state";
-import dynamic from "next/dynamic";
+import { ArrowDown } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { BottleArt } from "@/components/brand/Illustrations";
 import { deserializeMessage } from "@/lib/deserialize-message";
 import { trpc } from "@/lib/trpc-client";
 import { useChatRoom } from "../../../hooks/useChatRoom";
 import { useLoadOlderMessages } from "../../../hooks/useLoadOlderMessages";
 import PersonAvatar from "../PersonAvatar";
 import Message from "./Message";
+import TypingBubble from "./TypingBubble";
 
 type MessageListType = {
 	initialMessages: MessageFull[];
@@ -20,7 +22,37 @@ type MessageListType = {
 	participantNames?: Readonly<Record<string, string>>;
 	participantPhotos?: Readonly<Record<string, string | null>>;
 };
-const GhostAnimation = dynamic(() => import("../GhostAnimation"));
+const GROUP_WINDOW_MS = 3 * 60 * 1000;
+
+function sameDay(a: Date, b: Date) {
+	return a.toDateString() === b.toDateString();
+}
+
+function grouped(a: MessageFull | undefined, b: MessageFull | undefined) {
+	if (!a || !b || a.messageType === "SYSTEM" || b.messageType === "SYSTEM")
+		return false;
+	const first = new Date(a.createdAt);
+	const second = new Date(b.createdAt);
+	return (
+		a.senderId === b.senderId &&
+		sameDay(first, second) &&
+		second.getTime() - first.getTime() < GROUP_WINDOW_MS
+	);
+}
+
+function dayLabel(date: Date) {
+	const today = new Date();
+	if (sameDay(date, today)) return "Today";
+	today.setDate(today.getDate() - 1);
+	if (sameDay(date, today)) return "Yesterday";
+	return date.toLocaleDateString(undefined, {
+		weekday: "short",
+		day: "numeric",
+		month: "short",
+		year:
+			date.getFullYear() === new Date().getFullYear() ? undefined : "numeric",
+	});
+}
 const EMPTY_IDS: string[] = [];
 type History = { ids: string[]; hasOlder: boolean; hasNewer: boolean };
 
@@ -61,6 +93,14 @@ const MessageList = ({
 	participantPhotos = {},
 }: MessageListType) => {
 	const contentRef = useRef<HTMLDivElement>(null);
+	const [awayFromBottom, setAwayFromBottom] = useState(false);
+	// Day labels use the visitor's timezone, so they render after mount.
+	const [mounted, setMounted] = useState(false);
+	const mountedAt = useRef(Number.POSITIVE_INFINITY);
+	useEffect(() => {
+		mountedAt.current = Date.now();
+		setMounted(true);
+	}, []);
 	const followBottom = useRef(true);
 	const containerRef = useRef<HTMLDivElement>(null);
 	// 1. Seed Zustand store on mount / chat switch
@@ -272,6 +312,9 @@ const MessageList = ({
 
 	const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
 		const target = e.currentTarget;
+		setAwayFromBottom(
+			target.scrollHeight - target.scrollTop - target.clientHeight > 320,
+		);
 		if (
 			!history &&
 			!finding &&
@@ -293,11 +336,11 @@ const MessageList = ({
 	return (
 		<>
 			{history && (
-				<div className="flex shrink-0 items-center justify-between gap-2 border-gray-200 border-b px-4 py-2 text-xs dark:border-gray-700">
+				<div className="flex shrink-0 items-center justify-between gap-2 border-line border-b px-4 py-2 text-xs">
 					<span>Viewing earlier messages</span>
 					<button
 						type="button"
-						className="font-medium text-emerald-700 dark:text-emerald-400"
+						className="font-medium text-gold-ink"
 						onClick={() => {
 							request.current?.abort();
 							setFinding(false);
@@ -311,96 +354,146 @@ const MessageList = ({
 					</button>
 				</div>
 			)}
-			<div
-				ref={containerRef}
-				onScroll={handleScroll}
-				onWheel={(event) => {
-					if (event.deltaY < 0) followBottom.current = false;
-				}}
-				onTouchStart={() => {
-					followBottom.current = false;
-				}}
-				onPointerDown={() => {
-					followBottom.current = false;
-				}}
-				onKeyDownCapture={(event) => {
-					if (["ArrowUp", "PageUp", "Home"].includes(event.key))
+			<div className="relative flex min-h-0 flex-1 flex-col">
+				<div
+					ref={containerRef}
+					onScroll={handleScroll}
+					onWheel={(event) => {
+						if (event.deltaY < 0) followBottom.current = false;
+					}}
+					onTouchStart={() => {
 						followBottom.current = false;
-				}}
-				className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8"
-			>
-				<div ref={contentRef} className="flex min-h-full flex-col gap-3">
-					{history?.hasOlder && (
-						<button
-							type="button"
-							disabled={!!paging || finding}
-							className="self-center rounded px-3 py-2 text-xs hover:bg-gray-100 dark:hover:bg-gray-800"
-							onClick={() => void pageHistory("older")}
-						>
-							{paging === "older" ? "Loading…" : "Load older messages"}
-						</button>
-					)}
-					{(finding || (!history && isLoading)) && (
-						<div className="py-2 text-center text-gray-500 text-xs dark:text-gray-400">
-							{finding ? "Finding message…" : "Loading older messages…"}
-						</div>
-					)}
-					{messages.length ? (
-						messages.map((message) => {
-							const readers = readReceipts.get(message.id);
-							return (
-								<div
-									key={message.id}
-									id={`message-${message.id}`}
-									className={`rounded-2xl transition-colors ${highlightedId === message.id ? "bg-emerald-50 ring-2 ring-emerald-500/50 dark:bg-emerald-950/30" : ""}`}
-								>
-									{message.messageType === "SYSTEM" ? (
-										<p className="px-8 py-2 text-center text-muted-foreground text-xs">
-											{message.content}
-										</p>
-									) : (
-										<Message message={message} currentUserId={senderId} />
-									)}
-									{readers && (
-										<div className="mt-1 flex justify-end gap-1 px-1">
-											{readers.map((readerId) => {
-												const readerName = participantNames[readerId] ?? "Seen";
-												return (
-													<span
-														key={readerId}
-														title={`Seen by ${readerName}`}
-														className="inline-flex"
-													>
-														<PersonAvatar
-															name={readerName}
-															image={participantPhotos[readerId]}
-															className="size-4 text-[9px]"
-														/>
-													</span>
-												);
-											})}
-										</div>
-									)}
-								</div>
-							);
-						})
-					) : (
-						<div className="m-auto max-w-sm text-center text-gray-500 text-sm dark:text-gray-400">
-							No messages yet. Start the conversation below.
-							<GhostAnimation />
-						</div>
-					)}
-					{history?.hasNewer && (
-						<button
-							type="button"
-							disabled={!!paging || finding}
-							className="self-center rounded px-3 py-2 text-xs hover:bg-gray-100 dark:hover:bg-gray-800"
-							onClick={() => void pageHistory("newer")}
-						>
-							{paging === "newer" ? "Loading…" : "Load newer messages"}
-						</button>
-					)}
+					}}
+					onPointerDown={() => {
+						followBottom.current = false;
+					}}
+					onKeyDownCapture={(event) => {
+						if (["ArrowUp", "PageUp", "Home"].includes(event.key))
+							followBottom.current = false;
+					}}
+					className="hz-paper min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8"
+				>
+					<div ref={contentRef} className="flex min-h-full flex-col gap-3">
+						{history?.hasOlder && (
+							<button
+								type="button"
+								disabled={!!paging || finding}
+								className="self-center rounded px-3 py-2 text-xs hover:bg-raised"
+								onClick={() => void pageHistory("older")}
+							>
+								{paging === "older" ? "Loading…" : "Load older messages"}
+							</button>
+						)}
+						{(finding || (!history && isLoading)) && (
+							<div className="py-2 text-center text-gray-500 text-xs dark:text-gray-400">
+								{finding ? "Finding message…" : "Loading older messages…"}
+							</div>
+						)}
+						{messages.length ? (
+							messages.map((message, index) => {
+								const readers = readReceipts.get(message.id);
+								const previous = messages[index - 1];
+								const created = new Date(message.createdAt);
+								const newDay =
+									mounted &&
+									(!previous ||
+										!sameDay(new Date(previous.createdAt), created));
+								const joinedTop = mounted && grouped(previous, message);
+								const joinedBottom =
+									mounted && !readers && grouped(message, messages[index + 1]);
+								const fresh = !history && created.getTime() > mountedAt.current;
+								return (
+									<div
+										key={
+											message.clientMessageId
+												? `${message.senderId}:${message.clientMessageId}`
+												: message.id
+										}
+										id={`message-${message.id}`}
+										className={`rounded-3xl transition-colors ${joinedTop ? "-mt-2" : ""} ${fresh ? "animate-msg-in" : ""} ${highlightedId === message.id ? "bg-raised ring-2 ring-gold-bright/60" : ""}`}
+									>
+										{newDay && (
+											<div className="flex items-center gap-3 pt-2 pb-4 text-[11px] text-muted-ink uppercase tracking-[0.18em]">
+												<span className="h-px flex-1 bg-line" />
+												{dayLabel(created)}
+												<span className="h-px flex-1 bg-line" />
+											</div>
+										)}
+										{message.messageType === "SYSTEM" ? (
+											<p className="px-8 py-2 text-center text-muted-foreground text-xs">
+												{message.content}
+											</p>
+										) : (
+											<Message
+												message={message}
+												currentUserId={senderId}
+												joinedTop={joinedTop}
+												joinedBottom={joinedBottom}
+											/>
+										)}
+										{readers && (
+											<div className="mt-1 flex justify-end gap-1 px-1">
+												{readers.map((readerId) => {
+													const readerName =
+														participantNames[readerId] ?? "Seen";
+													return (
+														<span
+															key={readerId}
+															title={`Seen by ${readerName}`}
+															className="inline-flex"
+														>
+															<PersonAvatar
+																name={readerName}
+																image={participantPhotos[readerId]}
+																className="size-4 text-[9px]"
+															/>
+														</span>
+													);
+												})}
+											</div>
+										)}
+									</div>
+								);
+							})
+						) : (
+							<div className="m-auto max-w-sm animate-rise text-center">
+								<BottleArt className="w-56" />
+								<p className="mt-4 font-display text-3xl">Nothing here yet</p>
+								<p className="mt-1 text-muted-ink text-sm">
+									Send the first message and set it afloat.
+								</p>
+							</div>
+						)}
+						{!history && <TypingBubble chatId={chatId} senderId={senderId} />}
+						{history?.hasNewer && (
+							<button
+								type="button"
+								disabled={!!paging || finding}
+								className="self-center rounded px-3 py-2 text-xs hover:bg-raised"
+								onClick={() => void pageHistory("newer")}
+							>
+								{paging === "newer" ? "Loading…" : "Load newer messages"}
+							</button>
+						)}
+					</div>
 				</div>
+				{awayFromBottom && !history && (
+					<button
+						type="button"
+						aria-label="Jump to latest message"
+						onClick={() => {
+							const container = containerRef.current;
+							followBottom.current = true;
+							container?.scrollTo({
+								top: container.scrollHeight,
+								behavior: "smooth",
+							});
+						}}
+						className="hz-button absolute right-5 bottom-4 flex size-11 animate-pop items-center justify-center rounded-full"
+					>
+						<ArrowDown size={19} aria-hidden="true" />
+					</button>
+				)}
 			</div>
 		</>
 	);

@@ -1,8 +1,9 @@
 "use client";
 import type { Chat } from "@wave/state";
-import { ArrowUpRight, Search, Users } from "lucide-react";
+import { ArrowUpRight, Search } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
+import { BoatArt, LighthouseArt } from "@/components/brand/Illustrations";
 import PersonAvatar from "./PersonAvatar";
 
 export default function PeopleList({ chats }: { chats: Chat[] }) {
@@ -32,17 +33,17 @@ export default function PeopleList({ chats }: { chats: Chat[] }) {
 						placeholder="Search people…"
 						value={search}
 						onChange={(event) => setSearch(event.target.value)}
-						className="h-10 w-full rounded-lg border border-gray-200 bg-transparent pr-3 pl-9 text-sm outline-none focus:border-emerald-500 dark:border-gray-700"
+						className="h-11 w-full rounded-2xl border border-line bg-card pr-3 pl-9 text-sm outline-none transition-all focus:border-gold-bright focus:ring-4 focus:ring-gold-bright/15"
 					/>
 				</div>
 			)}
 			{visible.length ? (
-				<ul className="divide-y divide-gray-100 dark:divide-gray-700/60">
+				<ul className="hz-stagger grid gap-3 sm:grid-cols-2">
 					{visible.map((chat) => (
 						<li key={chat.otherUserId}>
 							<Link
 								href={`/dashboard/chat/${chat.id}`}
-								className="flex items-center gap-3 rounded-lg px-2 py-4 outline-none hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-emerald-500 dark:hover:bg-background-tertiary"
+								className="flex items-center gap-3 rounded-3xl border border-line bg-card p-4 outline-none transition-all duration-300 hover:-translate-y-0.5 hover:shadow-float focus-visible:ring-2 focus-visible:ring-gold-bright"
 							>
 								<PersonAvatar
 									name={chat.name || "Unknown"}
@@ -68,14 +69,10 @@ export default function PeopleList({ chats }: { chats: Chat[] }) {
 			) : (
 				<div
 					role="status"
-					className="rounded-xl border border-gray-200 px-5 py-12 text-center dark:border-gray-700"
+					className="rounded-[28px] border border-line bg-card px-5 py-12 text-center"
 				>
-					<Users
-						size={24}
-						aria-hidden="true"
-						className="mx-auto mb-3 text-gray-400"
-					/>
-					<p className="font-medium text-sm">
+					{term ? <LighthouseArt /> : <BoatArt />}
+					<p className="mt-3 font-display text-2xl">
 						{term ? "No people found" : "No conversations yet"}
 					</p>
 					<p className="mt-1 text-gray-500 text-xs dark:text-text-secondary">

@@ -1,15 +1,20 @@
-import GhostAnimation from "@/components/dashboard/GhostAnimation";
+import { Suspense } from "react";
+import HorizonScene from "@/components/brand/HorizonScene";
+import HomeGreeting from "@/components/dashboard/chat/HomeGreeting";
+import { getServerSession } from "@/lib/trpc-server";
+
+async function Greeting() {
+	const session = await getServerSession();
+	return <HomeGreeting name={session?.user.name ?? ""} />;
+}
 
 export default function DashboardPage() {
 	return (
-		<div className="flex flex-1 items-center justify-center">
-			<div className="text-center text-gray-500 dark:text-gray-400">
-				<div className="mx-auto mb-4 flex flex-wrap items-center justify-center gap-2">
-					<GhostAnimation />
-
-					<p className="text-lg">Select a chat to start messaging</p>
-				</div>
-			</div>
+		<div className="hz-paper flex flex-1 items-center justify-center gap-8 overflow-y-auto p-8 xl:justify-between xl:px-16">
+			<Suspense fallback={null}>
+				<Greeting />
+			</Suspense>
+			<HorizonScene className="hidden h-[min(80%,40rem)] shrink-0 animate-rise xl:block" />
 		</div>
 	);
 }

@@ -12,9 +12,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
 			className="toaster group"
 			style={
 				{
-					"--normal-bg": "var(--popover)",
-					"--normal-text": "var(--popover-foreground)",
-					"--normal-border": "var(--border)",
+					"--normal-bg": "var(--hz-card)",
+					"--normal-text": "var(--hz-text)",
+					"--normal-border": "var(--hz-border)",
 				} as React.CSSProperties
 			}
 			{...props}
