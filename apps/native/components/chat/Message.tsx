@@ -77,8 +77,8 @@ export function MessageBubble({
 	const seen = message.seenBy.some(
 		(receipt) => receipt.chatParticipantId !== message.senderId,
 	);
-	const big = 20;
-	const tight = 6;
+	const big = 24;
+	const tight = 8;
 	const corners = own
 		? {
 				borderTopRightRadius: groupedWithOlder ? tight : big,

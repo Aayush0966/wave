@@ -187,9 +187,9 @@ export default function ChatsScreen() {
 									haptics.tap();
 									setUnreadOnly(unread);
 								}}
-								className={`h-8 justify-center rounded-full px-3.5 ${selected ? "bg-foreground" : "bg-raised"}`}
+								className={`h-8 justify-center rounded-full px-3.5 ${selected ? "bg-bubble-own" : "border border-border bg-surface"}`}
 							>
-								<Text variant="label" tone={selected ? "inverse" : "muted"}>
+								<Text variant="label" tone={selected ? "onAccent" : "muted"}>
 									{unread ? `Unread ${unreadChats}` : `All ${allChats.length}`}
 								</Text>
 							</Pressable>
@@ -262,7 +262,7 @@ export default function ChatsScreen() {
 							setMenuChat(chat);
 							setMenuOpen(true);
 						}}
-						className="active:bg-raised"
+						className="mx-4 mb-2.5 rounded-[24px] border border-border bg-surface active:bg-raised"
 					>
 						<ChatBox
 							chat={chat}
