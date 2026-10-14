@@ -45,41 +45,13 @@ export default function PeerAbout({
 				? "eye-off-outline"
 				: described?.kind === "online"
 					? "radio-button-on"
-					: described?.kind === "background"
-						? "moon-outline"
-						: "time-outline",
+					: "time-outline",
 		label: "Status",
-		value:
-			described?.kind === "offline" ? "Offline" : (described?.detail ?? ""),
+		value: described?.detail ?? "",
 		live: described?.live,
 	};
 	const rows = [
 		status,
-		...(
-			[
-				[
-					"Online since",
-					"radio-button-on",
-					described?.kind === "offline" ? null : peer.onlineSince,
-				],
-				["Last opened Wave", "phone-portrait-outline", peer.lastOpenedAt],
-				["Last went to background", "moon-outline", peer.lastBackgroundAt],
-				["Last seen", "time-outline", peer.lastSeenAt],
-			] as const
-		).flatMap(([label, icon, at]) =>
-			at
-				? [
-						{
-							label,
-							icon,
-							value: new Date(at).toLocaleString([], {
-								dateStyle: "medium",
-								timeStyle: "medium",
-							}),
-						},
-					]
-				: [],
-		),
 		...(local
 			? [
 					{
@@ -101,36 +73,38 @@ export default function PeerAbout({
 			: []),
 	];
 	return (
-		<Animated.View entering={FadeIn.duration(200)} className="gap-2">
-			<Text variant="label" accessibilityRole="header">
-				About
-			</Text>
-			<View className="overflow-hidden rounded-2xl bg-raised">
-				{rows.map((row, index) => (
-					<View
-						key={row.label}
-						accessible
-						accessibilityLabel={`${row.label}: ${row.value}`}
-						className={`flex-row items-center gap-3 px-4 py-3 ${index ? "border-border border-t" : ""}`}
-					>
-						<Ionicons
-							name={row.icon}
-							size={18}
-							color={"live" in row && row.live ? colors.accent : colors.muted}
-						/>
-						<View className="flex-1">
-							<Text variant="meta" tone="muted">
-								{row.label}
-							</Text>
-							<Text variant="label">{row.value}</Text>
-							{"hint" in row && row.hint ? (
-								<Text variant="caption" tone="subtle">
-									{row.hint}
+		<Animated.View entering={FadeIn.duration(200)}>
+			<View className="gap-2">
+				<Text variant="label" accessibilityRole="header">
+					About
+				</Text>
+				<View className="overflow-hidden rounded-2xl bg-raised">
+					{rows.map((row, index) => (
+						<View
+							key={row.label}
+							accessible
+							accessibilityLabel={`${row.label}: ${row.value}`}
+							className={`flex-row items-center gap-3 px-4 py-3 ${index ? "border-border border-t" : ""}`}
+						>
+							<Ionicons
+								name={row.icon}
+								size={18}
+								color={"live" in row && row.live ? colors.accent : colors.muted}
+							/>
+							<View className="flex-1">
+								<Text variant="meta" tone="muted">
+									{row.label}
 								</Text>
-							) : null}
+								<Text variant="label">{row.value}</Text>
+								{"hint" in row && row.hint ? (
+									<Text variant="caption" tone="subtle">
+										{row.hint}
+									</Text>
+								) : null}
+							</View>
 						</View>
-					</View>
-				))}
+					))}
+				</View>
 			</View>
 		</Animated.View>
 	);

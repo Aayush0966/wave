@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HeaderArt } from "@/components/ui/HeaderArt";
 import { useTabBarSpace } from "@/components/ui/TabBar";
 import { Text } from "@/components/ui/Text";
+import { ThreadsBackground } from "@/components/ui/ThreadsBackground";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useTheme } from "@/lib/theme";
 
@@ -30,13 +31,16 @@ export function PageHeader({
 	description,
 	action,
 	scrollY,
+	animated = false,
 }: {
 	title: string;
 	description: string;
 	action?: ReactNode;
 	scrollY: SharedValue<number>;
+	animated?: boolean;
 }) {
 	const insets = useSafeAreaInsets();
+	const { colors, dark } = useTheme();
 	// The large title drifts up and fades as the compact title takes over.
 	const fade = useAnimatedStyle(() => ({
 		opacity: interpolate(scrollY.value, [0, 48], [1, 0], Extrapolation.CLAMP),
@@ -57,6 +61,16 @@ export function PageHeader({
 			style={{ paddingTop: insets.top + 30 }}
 		>
 			<HeaderArt />
+			{animated && (
+				<ThreadsBackground
+					color={colors.accent}
+					accent={colors.warning}
+					from={colors.accentSoft}
+					to={colors.background}
+					opacity={dark ? 0.55 : 0.4}
+					angle={-6}
+				/>
+			)}
 			<Animated.View style={[{ flex: 1 }, fade]}>
 				<Text variant="display" accessibilityRole="header">
 					{title}

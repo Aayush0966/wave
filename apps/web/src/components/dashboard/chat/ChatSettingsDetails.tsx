@@ -57,35 +57,21 @@ function Activity({ peerId }: { peerId: string }) {
 			</p>
 		);
 
-	const times = [
-		["Online since", info.state === "offline" ? null : info.onlineSince],
-		["Last opened Wave", info.lastOpenedAt],
-		["Last went to background", info.lastBackgroundAt],
-		["Last seen", info.lastSeenAt],
-	] as const;
-	const status =
-		info.state === "active"
-			? "Using Wave"
-			: info.state === "background"
-				? "Wave in background"
-				: "Offline";
+	const online = info.state === "active";
 	return (
 		<dl className="divide-y divide-gray-200 rounded-xl border border-gray-200 text-sm dark:divide-gray-700 dark:border-gray-700">
 			<div className="flex items-center justify-between gap-4 px-4 py-3">
-				<dt>Current status</dt>
-				<dd className="font-medium">{status}</dd>
+				<dt>{online || !info.lastSeenAt ? "Status" : "Last seen"}</dt>
+				<dd className="text-right font-medium">
+					{online ? (
+						"Online"
+					) : info.lastSeenAt ? (
+						<LocalTime at={info.lastSeenAt} />
+					) : (
+						"Offline"
+					)}
+				</dd>
 			</div>
-			{times.map(([label, at]) => (
-				<div
-					key={label}
-					className="flex items-center justify-between gap-4 px-4 py-3"
-				>
-					<dt>{label}</dt>
-					<dd className="text-right text-gray-500 dark:text-text-secondary">
-						{at ? <LocalTime at={at} /> : "—"}
-					</dd>
-				</div>
-			))}
 		</dl>
 	);
 }
