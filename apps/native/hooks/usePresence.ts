@@ -163,14 +163,8 @@ export function usePeerPresence(
 	};
 }
 
-const clientNames: Record<string, string> = {
-	ios: "iPhone",
-	android: "phone",
-	web: "the web",
-};
-
 export type PresenceStatus = {
-	kind: "hidden" | "online" | "background" | "offline";
+	kind: "hidden" | "online" | "offline";
 	/** Short line for the chat header. */
 	label: string;
 	/** Longer line for the conversation settings sheet. */
@@ -180,14 +174,8 @@ export type PresenceStatus = {
 
 /**
  * The one place that turns presence into words, so the chat header and the settings
- * sheet can never disagree.
- *
- * - online: Wave is open on their screen right now.
- * - background: Wave is still running but they switched to another app (or locked the
- *   phone) in the last few minutes. We can't see what they do elsewhere, only that Wave
- *   is alive and not in front.
- * - offline: Wave stopped reporting: swiped away, killed by the OS, or no internet.
- *   "Last seen" is the last time Wave was actually open in front of them.
+ * sheet can never disagree. There are only two: "Online" while Wave is open on their
+ * screen, and "Last seen" otherwise.
  */
 export function describePresence(
 	peer: PeerPresence | null,
@@ -205,7 +193,6 @@ export function describePresence(
 					: `${first} keeps last seen private`,
 			live: false,
 		};
-	const on = peer.client && clientNames[peer.client];
 	// A realtime "online" can outlive the app if it was killed before saying goodbye;
 	// heartbeats arrive every minute, so silence this long means it's gone.
 	const stale =
@@ -215,25 +202,16 @@ export function describePresence(
 	if (state === "active")
 		return {
 			kind: "online",
-			label: on ? `Online on ${on}` : "Online",
-			detail: on ? `Online on ${on}` : "Online",
+			label: "Online",
+			detail: "Online",
 			live: true,
 		};
 	const seenAt = peer.lastActiveAt ?? peer.lastSeenAt;
 	const seen = seenAt ? formatLastSeen(seenAt, now) : null;
-	if (state === "background")
-		return {
-			kind: "background",
-			label: "Away · Wave in background",
-			detail: seen
-				? `Away · Wave in background, last opened ${seen}`
-				: "Away · Wave in background",
-			live: false,
-		};
 	return {
 		kind: "offline",
 		label: seen ? `Last seen ${seen}` : "Offline",
-		detail: seen ? `Last seen ${seen}${on ? ` on ${on}` : ""}` : "A while ago",
+		detail: seen ? `Last seen ${seen}` : "Offline",
 		live: false,
 	};
 }

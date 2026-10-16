@@ -15,7 +15,7 @@ export function SearchField({
 }) {
 	const { colors } = useTheme();
 	return (
-		<View className="h-11 flex-row items-center gap-2 rounded-md bg-raised px-3">
+		<View className="h-12 flex-row items-center gap-2 rounded-full border border-border bg-surface px-4">
 			<Ionicons name="search" size={17} color={colors.muted} />
 			<TextInput
 				accessibilityLabel={label}

@@ -108,38 +108,39 @@ export default function PlacesPanel({
 					entering={FadeIn.duration(160)}
 					exiting={FadeOut.duration(120)}
 					layout={LinearTransition.duration(180)}
-					className="flex-row items-center gap-3 rounded-lg bg-surface px-3 py-2"
 				>
-					<Text style={{ fontSize: 20 }}>{place.emoji}</Text>
-					<View className="flex-1">
-						<Text variant="label" numberOfLines={1}>
-							{place.name}
-							{nearby?.id === place.id ? " · You're here" : ""}
-						</Text>
-						<Text variant="meta" tone="muted">
-							{radiusLabel(place.radius)} around ·{" "}
-							{place.alerts ? "Alerts on" : "Alerts off"}
-						</Text>
+					<View className="flex-row items-center gap-3 rounded-lg bg-surface px-3 py-2">
+						<Text style={{ fontSize: 20 }}>{place.emoji}</Text>
+						<View className="flex-1">
+							<Text variant="label" numberOfLines={1}>
+								{place.name}
+								{nearby?.id === place.id ? " · You're here" : ""}
+							</Text>
+							<Text variant="meta" tone="muted">
+								{radiusLabel(place.radius)} around ·{" "}
+								{place.alerts ? "Alerts on" : "Alerts off"}
+							</Text>
+						</View>
+						<Switch
+							accessibilityLabel={`Arrival alerts for ${place.name}`}
+							value={place.alerts}
+							onValueChange={(alerts) => {
+								haptics.tap();
+								save.mutate({ ...place, chatId, alerts });
+							}}
+							trackColor={{ true: colors.bubbleOwn, false: colors.raised }}
+							thumbColor="#FFFFFF"
+							ios_backgroundColor={colors.raised}
+						/>
+						<Pressable
+							accessibilityRole="button"
+							accessibilityLabel={`Remove ${place.name}`}
+							hitSlop={8}
+							onPress={() => remove.mutate({ id: place.id })}
+						>
+							<Ionicons name="trash-outline" size={18} color={colors.subtle} />
+						</Pressable>
 					</View>
-					<Switch
-						accessibilityLabel={`Arrival alerts for ${place.name}`}
-						value={place.alerts}
-						onValueChange={(alerts) => {
-							haptics.tap();
-							save.mutate({ ...place, chatId, alerts });
-						}}
-						trackColor={{ true: colors.bubbleOwn, false: colors.raised }}
-						thumbColor="#FFFFFF"
-						ios_backgroundColor={colors.raised}
-					/>
-					<Pressable
-						accessibilityRole="button"
-						accessibilityLabel={`Remove ${place.name}`}
-						hitSlop={8}
-						onPress={() => remove.mutate({ id: place.id })}
-					>
-						<Ionicons name="trash-outline" size={18} color={colors.subtle} />
-					</Pressable>
 				</Animated.View>
 			))}
 

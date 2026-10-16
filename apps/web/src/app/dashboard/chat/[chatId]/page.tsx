@@ -1,5 +1,4 @@
 import { TRPCError } from "@trpc/server";
-import { avatars } from "@wave/ui";
 import { ArrowLeft } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -8,12 +7,18 @@ import { Suspense } from "react";
 import ChatHeaderActions from "@/components/dashboard/chat/ChatHeaderActions";
 import ChatPresence from "@/components/dashboard/chat/ChatPresence";
 import ChatSearch from "@/components/dashboard/chat/ChatSearch";
+import PersonAvatar from "@/components/dashboard/PersonAvatar";
+import { ConversationSkeleton } from "@/components/dashboard/Skeletons";
 import { getServerSession, trpc } from "@/lib/trpc-server";
 import MessageComposer from "../../../../components/dashboard/chat/MessageComposer";
 import MessageList from "../../../../components/dashboard/chat/MessageList";
 import { sendMessage } from "./actions";
 
-const ChatPage = async ({ params }: { params: Promise<{ chatId: string }> }) => {
+const ChatPage = async ({
+	params,
+}: {
+	params: Promise<{ chatId: string }>;
+}) => {
 	const chatId = (await params)?.chatId;
 	const session = await getServerSession();
 	if (!session) {
@@ -42,9 +47,9 @@ const ChatPage = async ({ params }: { params: Promise<{ chatId: string }> }) => 
 	const sendMessageForChat = sendMessage.bind(null, chatId, sender.id);
 
 	return (
-		<div className="flex min-w-0 flex-1 flex-col bg-white dark:bg-background-secondary">
+		<div className="flex min-w-0 flex-1 flex-col bg-surface">
 			{/* header */}
-			<div className="flex h-20 w-full shrink-0 items-center justify-between border-gray-200 border-b px-4 sm:px-8 dark:border-gray-700">
+			<div className="flex h-20 w-full shrink-0 items-center justify-between border-line border-b px-4 sm:px-8">
 				<div className="flex min-w-0 items-center gap-3">
 					<Link
 						href="/dashboard/chat"
@@ -53,15 +58,22 @@ const ChatPage = async ({ params }: { params: Promise<{ chatId: string }> }) => 
 					>
 						<ArrowLeft size={20} />
 					</Link>
-					<Image
-						src={otherParticipant?.user.image || avatars.defaultAvatar}
-						alt="User Avatar"
-						width={36}
-						height={36}
-						className="rounded-full"
-					/>
+					{otherParticipant?.user.image ? (
+						<Image
+							src={otherParticipant.user.image}
+							alt="User Avatar"
+							width={42}
+							height={42}
+							className="size-[42px] animate-pop rounded-full object-cover ring-2 ring-gold-bright/50"
+						/>
+					) : (
+						<PersonAvatar
+							name={otherParticipant?.user.name ?? "?"}
+							className="size-[42px] animate-pop"
+						/>
+					)}
 					<div className="min-w-0">
-						<span className="block truncate font-semibold text-base sm:text-lg">
+						<span className="block truncate font-display text-2xl leading-tight sm:text-3xl">
 							{otherParticipant?.user.name ?? session.user.name}
 						</span>
 						<ChatPresence chatId={chatId} senderId={sender.id} />
@@ -130,7 +142,7 @@ const ChatPage = async ({ params }: { params: Promise<{ chatId: string }> }) => 
 };
 export default function Page(props: { params: Promise<{ chatId: string }> }) {
 	return (
-		<Suspense fallback={<div className="p-6">Loading chat…</div>}>
+		<Suspense fallback={<ConversationSkeleton />}>
 			<ChatPage {...props} />
 		</Suspense>
 	);

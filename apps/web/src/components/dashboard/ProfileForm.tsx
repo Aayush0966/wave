@@ -60,7 +60,7 @@ export default function ProfileForm({ initialName }: { initialName: string }) {
 				}}
 				aria-invalid={!!error}
 				aria-describedby={error ? "profile-error" : undefined}
-				className="h-11 w-full rounded-lg border border-gray-200 bg-transparent px-3 text-sm outline-none focus:border-emerald-500 disabled:opacity-60 dark:border-gray-700"
+				className="h-12 w-full rounded-2xl border border-line bg-card px-4 text-sm outline-none transition-all focus:border-gold-bright focus:ring-4 focus:ring-gold-bright/15 disabled:opacity-60"
 			/>
 			{error && (
 				<p
@@ -75,7 +75,7 @@ export default function ProfileForm({ initialName }: { initialName: string }) {
 				<button
 					type="submit"
 					disabled={pending || trimmed === savedName}
-					className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 font-medium text-sm text-white outline-none hover:bg-emerald-700 focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 disabled:opacity-50"
+					className="hz-button flex items-center gap-2 rounded-full px-6 py-2.5 font-medium text-sm outline-none focus-visible:ring-2 focus-visible:ring-gold-bright disabled:opacity-50"
 				>
 					{pending && <Loader2 size={15} className="animate-spin" />}
 					{pending ? "Saving…" : "Save changes"}

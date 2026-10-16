@@ -42,7 +42,7 @@ export default function ExpressionPicker({
 	return (
 		<section
 			aria-label="Emoji and GIF picker"
-			className="mb-2 w-full max-w-md rounded-2xl border border-gray-200 bg-white p-3 shadow-md dark:border-gray-700 dark:bg-gray-900"
+			className="mb-2 w-full max-w-md animate-rise rounded-3xl border border-line bg-card p-3 shadow-float"
 		>
 			<div className="mb-2 flex items-center gap-2">
 				{(onGif ? ["Emoji", "GIFs"] : ["Emoji"]).map((label, i) => (
@@ -55,7 +55,7 @@ export default function ExpressionPicker({
 							setGroup(i ? "GIPHY" : "");
 							reset();
 						}}
-						className="rounded-full px-3 py-1.5 font-medium text-sm aria-pressed:bg-gray-100 dark:aria-pressed:bg-gray-800"
+						className="rounded-full px-3 py-1.5 font-medium text-sm aria-pressed:bg-raised"
 					>
 						{label}
 					</button>
@@ -79,7 +79,7 @@ export default function ExpressionPicker({
 						setQuery(e.target.value);
 						reset();
 					}}
-					className="min-w-0 flex-1 rounded-lg bg-gray-100 px-3 py-2 text-sm dark:bg-gray-800"
+					className="min-w-0 flex-1 rounded-lg bg-raised px-3 py-2 text-sm"
 				/>
 				<select
 					aria-label="Category"
@@ -88,7 +88,7 @@ export default function ExpressionPicker({
 						setGroup(e.target.value);
 						reset();
 					}}
-					className="max-w-36 rounded-lg bg-gray-100 px-2 text-sm dark:bg-gray-800"
+					className="max-w-36 rounded-lg bg-raised px-2 text-sm"
 				>
 					{groups.map((g) => (
 						<option key={g} value={g}>
@@ -108,7 +108,7 @@ export default function ExpressionPicker({
 							key={item.symbol}
 							aria-label={`Insert ${item.name}${showGifs ? " GIF" : ""}`}
 							title={item.name}
-							className="flex min-h-10 items-center justify-center rounded-lg text-2xl hover:bg-gray-100 dark:hover:bg-gray-800"
+							className="flex min-h-10 items-center justify-center rounded-lg text-2xl transition-transform hover:scale-125 hover:bg-raised"
 							onClick={() => (showGifs ? onGif?.(item) : onEmoji(item.symbol))}
 						>
 							{showGifs && item.gifId ? (

@@ -35,7 +35,7 @@ function ChatBox({
 	const unread = chat.unseenMessageCount > 0;
 	const label = chatLabel(chat, name);
 	return (
-		<View className="min-h-[76px] flex-row items-center gap-3.5 px-5 py-3">
+		<View className="min-h-[76px] flex-row items-center gap-3.5 px-3.5 py-3">
 			<Avatar name={label} image={chat.image} size="lg" online={online} />
 			<View className="flex-1 gap-0.5">
 				<View className="flex-row items-center gap-2">

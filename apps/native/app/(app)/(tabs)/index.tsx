@@ -6,6 +6,7 @@ import Animated, { Easing, LinearTransition } from "react-native-reanimated";
 import ChatBox, { chatLabel } from "@/components/chat/ChatBox";
 import ChatItemMenu from "@/components/chat/ChatItemMenu";
 import MemoriesRail from "@/components/chat/MemoriesRail";
+import SwipeableChat from "@/components/chat/SwipeableChat";
 import NotificationsOffBanner from "@/components/dashboard/NotificationsOffBanner";
 import {
 	CompactBar,
@@ -120,6 +121,7 @@ export default function ChatsScreen() {
 		<View>
 			<PageHeader
 				title="Messages"
+				animated
 				description={
 					loading
 						? "Loading conversations…"
@@ -187,9 +189,9 @@ export default function ChatsScreen() {
 									haptics.tap();
 									setUnreadOnly(unread);
 								}}
-								className={`h-8 justify-center rounded-full px-3.5 ${selected ? "bg-foreground" : "bg-raised"}`}
+								className={`h-8 justify-center rounded-full px-3.5 ${selected ? "bg-bubble-own" : "border border-border bg-surface"}`}
 							>
-								<Text variant="label" tone={selected ? "inverse" : "muted"}>
+								<Text variant="label" tone={selected ? "onAccent" : "muted"}>
 									{unread ? `Unread ${unreadChats}` : `All ${allChats.length}`}
 								</Text>
 							</Pressable>
@@ -241,37 +243,44 @@ export default function ChatsScreen() {
 					/>
 				}
 				renderItem={({ item: chat }) => (
-					<Pressable
-						accessibilityRole="button"
-						accessibilityLabel={`${chatLabel(chat, name)}${chat.unseenMessageCount ? `, ${chat.unseenMessageCount} unread` : ""}`}
-						accessibilityHint="Long press for conversation options"
-						accessibilityActions={[{ name: "longpress", label: "Options" }]}
-						onAccessibilityAction={() => {
-							setMenuChat(chat);
-							setMenuOpen(true);
-						}}
-						onPressIn={() => {
-							const preference = preferences[chat.id];
-							if (preference?.wallpaper === "photo")
-								warmWallpaperPhoto(preference.wallpaperImage);
-							void prefetchChat(utils, chat.id);
-						}}
-						onPress={() => openChat(chat.id)}
-						onLongPress={() => {
-							haptics.lift();
-							setMenuChat(chat);
-							setMenuOpen(true);
-						}}
-						className="active:bg-raised"
+					<SwipeableChat
+						preference={preferences[chat.id]}
+						onUpdate={(change) => void updatePreference(chat.id, change)}
 					>
-						<ChatBox
-							chat={chat}
-							name={name}
-							now={now}
-							pinned={preferences[chat.id]?.pinned}
-							muted={preferences[chat.id]?.muted}
-						/>
-					</Pressable>
+						{(tap) => (
+							<Pressable
+								accessibilityRole="button"
+								accessibilityLabel={`${chatLabel(chat, name)}${chat.unseenMessageCount ? `, ${chat.unseenMessageCount} unread` : ""}`}
+								accessibilityHint="Long press for conversation options"
+								accessibilityActions={[{ name: "longpress", label: "Options" }]}
+								onAccessibilityAction={() => {
+									setMenuChat(chat);
+									setMenuOpen(true);
+								}}
+								onPressIn={() => {
+									const preference = preferences[chat.id];
+									if (preference?.wallpaper === "photo")
+										warmWallpaperPhoto(preference.wallpaperImage);
+									void prefetchChat(utils, chat.id);
+								}}
+								onPress={tap(() => openChat(chat.id))}
+								onLongPress={() => {
+									haptics.lift();
+									setMenuChat(chat);
+									setMenuOpen(true);
+								}}
+								className="rounded-[24px] border border-border bg-surface active:bg-raised"
+							>
+								<ChatBox
+									chat={chat}
+									name={name}
+									now={now}
+									pinned={preferences[chat.id]?.pinned}
+									muted={preferences[chat.id]?.muted}
+								/>
+							</Pressable>
+						)}
+					</SwipeableChat>
 				)}
 				ListEmptyComponent={
 					loading ? undefined : (

@@ -50,7 +50,7 @@ export default function MessageActions({
 					onClick={() =>
 						useChatStore.getState().setReplyDraft(message.chatId, message)
 					}
-					className="rounded-full p-2 text-gray-500 hover:bg-gray-100 disabled:opacity-40 dark:hover:bg-gray-800"
+					className="rounded-full p-2 text-gray-500 hover:bg-raised disabled:opacity-40"
 					aria-label="Reply to message"
 				>
 					<Reply size={15} />
@@ -66,7 +66,7 @@ export default function MessageActions({
 						onClick={() =>
 							useChatStore.getState().setEditDraft(message.chatId, message)
 						}
-						className="rounded-full p-2 text-gray-500 hover:bg-gray-100 disabled:opacity-40 dark:hover:bg-gray-800"
+						className="rounded-full p-2 text-gray-500 hover:bg-raised disabled:opacity-40"
 						aria-label="Edit message"
 					>
 						<Pencil size={15} />
@@ -103,7 +103,7 @@ export default function MessageActions({
 							if (busy) event.preventDefault();
 						}}
 						aria-busy={busy}
-						className="z-50 max-h-(--radix-popover-content-available-height) w-44 max-w-(--radix-popover-content-available-width) overflow-y-auto rounded-lg border border-gray-200 bg-white p-1 text-night-800 shadow-[0_4px_12px_rgb(0_0_0_/0.12)] outline-none dark:border-gray-700 dark:bg-background-secondary dark:text-text-primary"
+						className="z-50 max-h-(--radix-popover-content-available-height) w-44 max-w-(--radix-popover-content-available-width) overflow-y-auto rounded-lg border border-line bg-card p-1 text-ink shadow-[0_4px_12px_rgb(0_0_0_/0.12)] outline-none"
 					>
 						<h3 id={titleId} className="sr-only">
 							Delete message?
@@ -118,7 +118,7 @@ export default function MessageActions({
 								setError(null);
 								hide.mutate({ chatId: message.chatId, messageId: message.id });
 							}}
-							className="flex min-h-9 w-full items-center gap-2 rounded px-2.5 py-2 text-left text-xs outline-none hover:bg-gray-100 focus-visible:bg-gray-100 disabled:opacity-50 dark:focus-visible:bg-background-tertiary dark:hover:bg-background-tertiary"
+							className="flex min-h-9 w-full items-center gap-2 rounded px-2.5 py-2 text-left text-xs outline-none hover:bg-raised focus-visible:bg-raised disabled:opacity-50"
 						>
 							{hide.isPending && <Loader2 size={12} className="animate-spin" />}
 							{hide.isPending ? "Deleting…" : "Delete for me"}
@@ -131,7 +131,7 @@ export default function MessageActions({
 									setError(null);
 									remove.mutate({ messageId: message.id });
 								}}
-								className="flex min-h-9 w-full items-center gap-2 rounded px-2.5 py-2 text-left text-red-600 text-xs outline-none hover:bg-gray-100 focus-visible:bg-gray-100 disabled:opacity-50 dark:text-red-400 dark:focus-visible:bg-background-tertiary dark:hover:bg-background-tertiary"
+								className="flex min-h-9 w-full items-center gap-2 rounded px-2.5 py-2 text-left text-red-600 text-xs outline-none hover:bg-raised focus-visible:bg-raised disabled:opacity-50 dark:text-red-400"
 							>
 								{remove.isPending && (
 									<Loader2 size={12} className="animate-spin" />

@@ -125,7 +125,7 @@ export default function ChatItemMenu({
 						onCloseAutoFocus={(event) => {
 							if (details) event.preventDefault();
 						}}
-						className="z-50 min-w-44 rounded-lg border border-gray-200 bg-white p-1 text-night-800 shadow-[0_4px_12px_rgb(0_0_0_/0.12)] outline-none dark:border-gray-700 dark:bg-background-secondary dark:text-text-primary"
+						className="z-50 min-w-44 rounded-lg border border-line bg-card p-1 text-ink shadow-[0_4px_12px_rgb(0_0_0_/0.12)] outline-none"
 					>
 						{detailsUserId && (
 							<>
@@ -218,7 +218,7 @@ export default function ChatItemMenu({
 			>
 				<AlertDialog.Portal>
 					<AlertDialog.Overlay className="fixed inset-0 z-50 bg-black/30" />
-					<AlertDialog.Content className="fixed top-1/2 left-1/2 z-50 w-[calc(100%_-_2rem)] max-w-xs -translate-x-1/2 -translate-y-1/2 rounded-xl border border-gray-200 bg-white p-4 text-night-800 shadow-lg outline-none dark:border-gray-700 dark:bg-background-secondary dark:text-text-primary">
+					<AlertDialog.Content className="fixed top-1/2 left-1/2 z-50 w-[calc(100%_-_2rem)] max-w-xs -translate-x-1/2 -translate-y-1/2 rounded-xl border border-line bg-card p-4 text-ink shadow-lg outline-none">
 						<AlertDialog.Title className="font-semibold text-sm">
 							{confirmation === "remove"
 								? "Remove conversation?"

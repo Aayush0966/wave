@@ -17,7 +17,7 @@ export default function UnsendMessage({ message }: { message: MessageFull }) {
 			type="button"
 			disabled={mutation.isPending || message.id.startsWith("temp-")}
 			onClick={() => mutation.mutate({ messageId: message.id })}
-			className="flex items-center gap-1 rounded-full px-2 py-1 text-gray-500 text-xs hover:bg-gray-100 disabled:opacity-40 dark:hover:bg-gray-800"
+			className="flex items-center gap-1 rounded-full px-2 py-1 text-gray-500 text-xs hover:bg-raised disabled:opacity-40"
 			title="Remove this message for everyone"
 		>
 			<Undo2 size={14} />

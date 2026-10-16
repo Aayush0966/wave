@@ -12,9 +12,11 @@ export function pausePlayingVoice() {
 export function WaveBars({
 	levels,
 	progress = 0,
+	animated = false,
 }: {
 	levels?: number[];
 	progress?: number;
+	animated?: boolean;
 }) {
 	const bars =
 		levels?.length === VOICE_BARS
@@ -28,10 +30,11 @@ export function WaveBars({
 			{bars.map((level, i) => (
 				<span
 					key={i}
-					className="w-[3px] rounded-full bg-current"
+					className={`w-[3px] rounded-full bg-current transition-[height,opacity] duration-200 ${animated ? "animate-bar" : ""}`}
 					style={{
 						height: 3 + (25 * level) / 100,
 						opacity: i < progress * VOICE_BARS ? 1 : 0.42,
+						animationDelay: animated ? `${(i % 7) * -130}ms` : undefined,
 					}}
 				/>
 			))}
@@ -110,7 +113,7 @@ export default function VoicePlayer({
 				type="button"
 				aria-label={active ? "Pause voice message" : "Play voice message"}
 				onClick={() => (active ? audio.current?.pause() : play())}
-				className="flex size-10 shrink-0 items-center justify-center rounded-full bg-current/10"
+				className="flex size-10 shrink-0 items-center justify-center rounded-full bg-current/15 transition-transform hover:scale-110 active:scale-90"
 			>
 				{active ? <Pause size={17} /> : <Play size={17} />}
 			</button>
@@ -119,6 +122,7 @@ export default function VoicePlayer({
 					<WaveBars
 						levels={waveform}
 						progress={duration ? elapsed / duration : 0}
+						animated={active}
 					/>
 					<input
 						type="range"

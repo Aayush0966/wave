@@ -39,7 +39,7 @@ export default function ChatNotifications({
 			onClick={toggle}
 			aria-pressed={enabled}
 			className={cn(
-				"m-3 flex items-center gap-2 rounded-lg border border-gray-200 p-2 text-gray-500 text-xs dark:border-gray-700",
+				"m-3 flex items-center gap-2 rounded-full border border-line px-3 py-2 text-muted-ink text-xs transition-colors hover:bg-raised hover:text-ink",
 				className,
 			)}
 		>
