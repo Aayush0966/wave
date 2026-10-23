@@ -50,35 +50,6 @@ jobs:
       - run: pnpm --filter native run check-types
       - run: pnpm --filter native test
 
-  ios_ota:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10.17.1
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-      - uses: expo/expo-github-action@v8
-        with:
-          eas-version: latest
-          token: ${{ secrets.EXPO_TOKEN }}
-      - run: pnpm install --frozen-lockfile
-      - name: Publish iOS OTA update to production
-        working-directory: apps/native
-        env:
-          COMMIT_MSG: ${{ github.event.head_commit.message }}
-          EXPO_PUBLIC_SERVER_URL: ${{ secrets.EXPO_PUBLIC_SERVER_URL }}
-          EXPO_PUBLIC_PUSHER_KEY: ${{ secrets.EXPO_PUBLIC_PUSHER_KEY }}
-          EXPO_PUBLIC_PUSHER_CLUSTER: ${{ secrets.EXPO_PUBLIC_PUSHER_CLUSTER }}
-          EXPO_PUBLIC_GIPHY_API_KEY: ${{ secrets.EXPO_PUBLIC_GIPHY_API_KEY }}
-        run: eas update --platform ios --branch production --non-interactive --message "$COMMIT_MSG"
-
-
   build_android:
     needs: test
     runs-on: ubuntu-24.04
@@ -86,7 +57,6 @@ jobs:
     environment: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_apk && github.ref == 'refs/heads/main' && 'wave-android-production' || 'wave-android-ci' }}
     env:
       EXPO_NO_TELEMETRY: '1'
-      WAVE_ANDROID_APK_ONLY: '1'
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
       - uses: actions/checkout@v4

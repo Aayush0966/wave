@@ -1,7 +1,6 @@
 import { create } from "@wave/state";
 import * as Application from "expo-application";
 import Constants from "expo-constants";
-import * as Updates from "expo-updates";
 import { Platform } from "react-native";
 import {
 	clearPendingErrorReport,
@@ -102,10 +101,8 @@ function getDeviceInfo(): DeviceInfo {
 		appVersion: Constants.expoConfig?.version ?? null,
 		buildVersion: Application.nativeBuildVersion ?? null,
 		platform: Platform.OS,
-		runtimeVersion: Updates.runtimeVersion
-			? String(Updates.runtimeVersion)
-			: null,
-		updateId: Updates.updateId ?? null,
+		runtimeVersion: null,
+		updateId: null,
 	};
 }
 

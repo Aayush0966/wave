@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fetchNativeUpdate } from "../lib/native-update-release.ts";
-import { summarizeUpdates } from "../lib/update-status.ts";
+import { summarizeUpdate } from "../lib/update-status.ts";
 
 // The manifest fetch reads the server URL from env (lazily, inside
 // fetchNativeUpdate), so dummy values are enough here — every request
@@ -80,21 +80,19 @@ test("reports unavailable and inconsistent manifests as failures", async () => {
 	);
 });
 
-test("manual result keeps partial failures visible and preserves available updates", () => {
+test("manual result keeps failures visible and preserves available updates", () => {
 	const failed = {
 		status: "failed",
 		message: "Couldn’t check for an Android update.",
 	};
-	const current = { status: "current" };
-	const unsupported = { status: "unsupported" };
-	assert.equal(summarizeUpdates(failed, current), failed.message);
-	assert.equal(summarizeUpdates(unsupported, current), "You’re up to date.");
-	assert.match(
-		summarizeUpdates(failed, { status: "ready" }),
-		/Restart to apply it.*Couldn’t check/,
+	assert.equal(summarizeUpdate(failed), failed.message);
+	assert.equal(summarizeUpdate({ status: "current" }), "You’re up to date.");
+	assert.equal(
+		summarizeUpdate({ status: "unsupported" }),
+		"Updates are unavailable in this build.",
 	);
 	assert.match(
-		summarizeUpdates({ status: "available" }, { status: "ready" }),
-		/Android update.*Restart/,
+		summarizeUpdate({ status: "available" }),
+		/Android update is available/,
 	);
 });
