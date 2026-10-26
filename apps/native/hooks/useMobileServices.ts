@@ -14,7 +14,6 @@ import type {
 	NotificationPermissionsStatus,
 	NotificationResponse,
 } from "expo-notifications";
-import * as Updates from "expo-updates";
 import { useEffect, useRef } from "react";
 import { AppState, Platform, Vibration } from "react-native";
 import { activeChat } from "@/lib/active-chat";
@@ -303,7 +302,6 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 								? { appVersion: Constants.expoConfig.version }
 								: {}),
 							...(versionCode ? { versionCode } : {}),
-							...(Updates.updateId ? { updateId: Updates.updateId } : {}),
 						});
 				});
 				registration = write.catch(() => {});

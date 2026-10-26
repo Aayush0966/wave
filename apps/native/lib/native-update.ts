@@ -30,10 +30,6 @@ function removeCachedApk(file: File) {
 }
 
 async function findNativeUpdate() {
-	const { channel } = await import("expo-updates");
-	// GitHub Actions APK builds are APK-only (expo-updates disabled, no
-	// channel), so a null channel must still check for a newer APK.
-	if (channel && channel !== "production") return "unsupported" as const;
 	const { nativeBuildVersion } = await import("expo-application");
 	if (
 		!nativeBuildVersion ||
