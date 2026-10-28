@@ -1,0 +1,47 @@
+name: Upload APK asset to Cloudflare R2
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Release tag holding the APK asset
+        type: string
+        required: true
+      asset_name:
+        description: APK asset file name on that release
+        type: string
+        required: true
+      object_key:
+        description: R2 object key to write in the wave-apk bucket
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  upload:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Download APK asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          ASSET_NAME: ${{ inputs.asset_name }}
+          OBJECT_KEY: ${{ inputs.object_key }}
+        run: |
+          case "$OBJECT_KEY" in
+            *[!A-Za-z0-9._-]*|'') echo "Invalid object key"; exit 1 ;;
+          esac
+          case "$ASSET_NAME" in
+            */*|'') echo "Invalid asset name"; exit 1 ;;
+          esac
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$ASSET_NAME"
+          mv "$ASSET_NAME" "$OBJECT_KEY"
+          ls -l "$OBJECT_KEY"
+      - name: Upload APK to Cloudflare R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          OBJECT_KEY: ${{ inputs.object_key }}
+        run: |
+          aws s3 cp "$OBJECT_KEY" "s3://wave-apk/$OBJECT_KEY" --endpoint-url https://3842aea42088c5553e7d8ea9e349c545.r2.cloudflarestorage.com --content-type application/vnd.android.package-archive --no-progress
+          echo "Uploaded https://dl.lowkeybuilds.dev/$OBJECT_KEY"
