@@ -1,13 +1,9 @@
-name: Upload APK asset to Cloudflare R2
+name: Upload APK to Cloudflare R2
 on:
   workflow_dispatch:
     inputs:
-      release_tag:
-        description: Release tag holding the APK asset
-        type: string
-        required: true
-      asset_name:
-        description: APK asset file name on that release
+      source_url:
+        description: HTTPS URL of the APK to upload
         type: string
         required: true
       object_key:
@@ -21,22 +17,21 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Download APK asset
+      - name: Download APK
         env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
-          ASSET_NAME: ${{ inputs.asset_name }}
+          SOURCE_URL: ${{ inputs.source_url }}
           OBJECT_KEY: ${{ inputs.object_key }}
         run: |
           case "$OBJECT_KEY" in
             *[!A-Za-z0-9._-]*|'') echo "Invalid object key"; exit 1 ;;
           esac
-          case "$ASSET_NAME" in
-            */*|'') echo "Invalid asset name"; exit 1 ;;
+          case "$SOURCE_URL" in
+            https://*) ;;
+            *) echo "Source URL must be https"; exit 1 ;;
           esac
-          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$ASSET_NAME"
-          mv "$ASSET_NAME" "$OBJECT_KEY"
+          curl -fL --retry 3 -o "$OBJECT_KEY" "$SOURCE_URL"
           ls -l "$OBJECT_KEY"
+          sha256sum "$OBJECT_KEY"
       - name: Upload APK to Cloudflare R2
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
