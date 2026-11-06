@@ -38,6 +38,7 @@ import {
 } from "react-native-safe-area-context";
 import { Text } from "@/components/ui/Text";
 import {
+	type ClipRange,
 	cameraZoom,
 	fittedPhoto,
 	type PhotoSticker,
@@ -47,7 +48,7 @@ import {
 	canMuteCameraVideo,
 	canRenderCameraStickers,
 	deleteCapture,
-	muteCameraVideo,
+	renderEdits,
 } from "@/lib/camera-editing";
 import { capturedMedia, type PickedMedia } from "@/lib/chat-media";
 import { haptics } from "@/lib/haptics";
@@ -69,7 +70,7 @@ const unifiedCamera =
 	isAndroid &&
 	requireOptionalNativeModule<{ supportsUnifiedCamera?: boolean }>("ExpoCamera")
 		?.supportsUnifiedCamera;
-const holdDelay = 200;
+const holdDelay = 160;
 const white = "#FFFFFF";
 const glass = "rgba(13, 15, 20, 0.92)";
 const recordingRed = "#FF526B";
@@ -107,6 +108,7 @@ function Control({
 }
 
 function Shutter({
+	tapVideo,
 	ready,
 	taking,
 	recording,
@@ -116,6 +118,7 @@ function Shutter({
 	onTouchStart,
 	onZoomDrag,
 }: {
+	tapVideo: boolean;
 	ready: boolean;
 	taking: boolean;
 	recording: boolean;
@@ -132,14 +135,18 @@ function Shutter({
 		video.value = withTiming(recording ? 1 : 0, { duration: 160 });
 	}, [recording, video]);
 	const ring = useAnimatedStyle(() => ({
-		borderColor: interpolateColor(video.value, [0, 1], [white, recordingRed]),
+		borderColor: interpolateColor(
+			video.value,
+			[0, 1],
+			[tapVideo ? recordingRed : white, recordingRed],
+		),
 		transform: [{ scale: 1 - pressed.value * 0.07 + video.value * 0.05 }],
 	}));
 	const disc = useAnimatedStyle(() => ({
 		backgroundColor: interpolateColor(
 			video.value,
 			[0, 1],
-			[white, recordingRed],
+			[tapVideo ? recordingRed : white, recordingRed],
 		),
 		borderRadius: interpolate(video.value, [0, 1], [31, 13]),
 		transform: [{ scale: interpolate(video.value, [0, 1], [1, 0.57]) }],
@@ -147,8 +154,14 @@ function Shutter({
 	return (
 		<Pressable
 			accessibilityRole="button"
-			accessibilityLabel="Take photo"
-			accessibilityHint="Hold for video, slide up or down to zoom, then release to stop"
+			accessibilityLabel={
+				tapVideo ? (recording ? "Finish video" : "Record video") : "Take photo"
+			}
+			accessibilityHint={
+				tapVideo
+					? "Tap to start or finish recording"
+					: "Hold for video, slide up or down to zoom, then release to stop"
+			}
 			accessibilityState={{ busy: taking, disabled: !ready && !taking }}
 			disabled={!ready && !taking}
 			delayLongPress={holdDelay}
@@ -165,10 +178,10 @@ function Shutter({
 			}}
 			onPressOut={() => {
 				pressed.value = withSpring(0, { damping: 16, stiffness: 260 });
-				onRelease();
+				if (!tapVideo) onRelease();
 			}}
-			onPress={onPhoto}
-			onLongPress={onHold}
+			onPress={tapVideo ? (recording ? onRelease : onHold) : onPhoto}
+			onLongPress={tapVideo ? undefined : onHold}
 			style={styles.shutterTouch}
 		>
 			<Animated.View
@@ -197,6 +210,8 @@ export default function WaveCamera({
 	const [microphone, , refreshMicrophone] = useMicrophonePermissions();
 	const [facing, setFacing] = useState<CameraType>("back");
 	const [videoMode, setVideoMode] = useState(isIOS);
+	const [tapVideo, setTapVideo] = useState(false);
+	const tapVideoRef = useRef(false);
 	const unifiedReady = useRef(false);
 	const [torch, setTorch] = useState(false);
 	const [muted, setMuted] = useState(false);
@@ -285,7 +300,7 @@ export default function WaveCamera({
 				setTaking(false);
 				setRecording(false);
 				setFinishing(false);
-				setVideoMode(isIOS);
+				setVideoMode(isIOS || tapVideoRef.current);
 				setLive(false);
 			}
 		});
@@ -329,7 +344,7 @@ export default function WaveCamera({
 		setTaking(false);
 		setRecording(false);
 		setFinishing(false);
-		setVideoMode(isIOS);
+		setVideoMode(isIOS || tapVideoRef.current);
 		setMessage("");
 		setReviewError("");
 		setPreview(null);
@@ -341,7 +356,7 @@ export default function WaveCamera({
 		setTaking(false);
 		setRecording(false);
 		setFinishing(false);
-		if (!isIOS && !unifiedReady.current) {
+		if (!isIOS && !unifiedReady.current && !tapVideo) {
 			setReady(false);
 			setVideoMode(false);
 		}
@@ -465,7 +480,7 @@ export default function WaveCamera({
 		setSeconds(null);
 		setMessage("");
 		haptics.lift();
-		if (isIOS || unifiedReady.current) {
+		if (isIOS || unifiedReady.current || videoMode) {
 			void startVideo(current);
 		} else {
 			// CameraX switches its capture output in place, preserving the preview view.
@@ -547,6 +562,7 @@ export default function WaveCamera({
 		caption: string,
 		stickers: PhotoSticker[],
 		muted: boolean,
+		range: ClipRange,
 	) => {
 		if (!preview || sendInProgress.current) return;
 		const original = preview.media;
@@ -556,18 +572,20 @@ export default function WaveCamera({
 		setSending(true);
 		setReviewError("");
 		try {
-			if (muted) editedUri = await muteCameraVideo(original.uri);
-			else if (stickers.length)
-				editedUri = await renderStickers(
-					original.uri,
-					stickers.map(({ emoji, x, y, size }) => ({ emoji, x, y, size })),
-				);
+			editedUri = await renderEdits(
+				original.uri,
+				original.kind === "video",
+				stickers,
+				muted,
+				range,
+				renderStickers,
+			);
 			if (!present.current) return;
 			const media = editedUri
 				? capturedMedia(
 						editedUri,
-						muted ? "video" : "image",
-						original.durationMs,
+						original.kind === "video" ? "video" : "image",
+						range.endMs ? range.endMs - range.startMs : original.durationMs,
 					)
 				: original;
 			await onSend(media, caption);
@@ -602,13 +620,17 @@ export default function WaveCamera({
 	const shutterHint = recording
 		? finishing
 			? "Saving video…"
-			: "Slide to zoom · Release to finish"
+			: tapVideo
+				? "Tap to finish"
+				: "Slide to zoom · Release to finish"
 		: taking
 			? "Taking photo…"
 			: ready
-				? zoom > 0
-					? `Zoom ${Math.round(zoom * 100)}% · Pinch to adjust`
-					: "Pinch to zoom · Double-tap to flip · Hold for video"
+				? tapVideo
+					? "Tap to record video"
+					: zoom > 0
+						? `Zoom ${Math.round(zoom * 100)}% · Pinch to adjust`
+						: "Pinch to zoom · Double-tap to flip · Hold for video"
 				: "Opening camera…";
 	return (
 		<Modal
@@ -637,9 +659,7 @@ export default function WaveCamera({
 							sending={sending}
 							error={reviewError}
 							onRetake={retake}
-							onSend={(caption, stickers, muted) =>
-								void sendCapture(caption, stickers, muted)
-							}
+							onSend={sendCapture}
 						/>
 						{stickerJob && <CameraStickerExport job={stickerJob} />}
 					</SafeAreaProvider>
@@ -794,6 +814,7 @@ export default function WaveCamera({
 							>
 								{permission?.granted !== false && (
 									<Shutter
+										tapVideo={tapVideo}
 										ready={ready}
 										taking={taking}
 										recording={recording}
@@ -811,14 +832,35 @@ export default function WaveCamera({
 									/>
 								)}
 								{permission?.granted && (
-									<View style={styles.cameraSwitch}>
-										<Control
-											icon="camera-reverse-outline"
-											label="Flip camera"
-											disabled={!ready || taking}
-											onPress={flipCamera}
-										/>
-									</View>
+									<>
+										<View style={{ position: "absolute", left: 0, top: 26 }}>
+											<Control
+												icon={tapVideo ? "camera-outline" : "videocam-outline"}
+												label={tapVideo ? "Switch to photo" : "Switch to video"}
+												disabled={!ready || taking}
+												onPress={() => {
+													const next = !tapVideo;
+													setTapVideo(next);
+													tapVideoRef.current = next;
+													haptics.tap();
+													setMessage("");
+													// Prepare video before the shutter tap on single-output lenses.
+													if (!isIOS && !unifiedReady.current) {
+														setReady(false);
+														setVideoMode(next);
+													}
+												}}
+											/>
+										</View>
+										<View style={styles.cameraSwitch}>
+											<Control
+												icon="camera-reverse-outline"
+												label="Flip camera"
+												disabled={!ready || taking}
+												onPress={flipCamera}
+											/>
+										</View>
+									</>
 								)}
 								{(message || permission?.granted !== false) && (
 									<View pointerEvents="none" style={styles.footerLabel}>

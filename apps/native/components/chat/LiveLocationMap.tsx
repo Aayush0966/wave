@@ -127,6 +127,7 @@ export function LiveLocationMap({
 	height = mapHeight,
 	route,
 	cursor,
+	cursorLabel,
 	slideCursor = false,
 }: {
 	points: MapPinPoint[];
@@ -134,6 +135,7 @@ export function LiveLocationMap({
 	height?: number;
 	route?: MapRoute;
 	cursor?: Coordinates;
+	cursorLabel?: string;
 	slideCursor?: boolean;
 }) {
 	const { colors } = useTheme();
@@ -339,6 +341,30 @@ export function LiveLocationMap({
 							</View>
 						);
 					})}
+				{cursorPixel &&
+					cursorLabel &&
+					cursorPixel.x >= 0 &&
+					cursorPixel.x <= width &&
+					cursorPixel.y >= 0 &&
+					cursorPixel.y <= height && (
+						<View
+							pointerEvents="none"
+							style={{
+								position: "absolute",
+								top:
+									cursorPixel.y > 46 ? cursorPixel.y - 45 : cursorPixel.y + 12,
+								left: Math.max(6, Math.min(width - 190, cursorPixel.x - 70)),
+								width: 140,
+								alignItems: "center",
+							}}
+						>
+							<View className="rounded-xl border border-border bg-surface px-2 py-1">
+								<Text variant="meta" numberOfLines={1}>
+									{cursorLabel}
+								</Text>
+							</View>
+						</View>
+					)}
 				{viewport?.pins.map(({ x, y }, index) => {
 					const point = points[index];
 					if (!point?.accuracy || point.accuracy < 4) return null;

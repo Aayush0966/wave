@@ -47,3 +47,16 @@ export function etaLabel(meters: number, speed: number | null | undefined) {
 		? `~${Math.round(minutes / 60)} h ${mode}`
 		: `~${minutes} min ${mode}`;
 }
+
+export function formatAddress(
+	place: import("expo-location").LocationGeocodedAddress | undefined,
+) {
+	if (!place) return "";
+	const parts = [
+		place.street || place.district || place.name,
+		place.city || place.subregion || place.region,
+	]
+		.map((part) => part?.trim())
+		.filter((part): part is string => !!part);
+	return [...new Set(parts)].join(", ");
+}
