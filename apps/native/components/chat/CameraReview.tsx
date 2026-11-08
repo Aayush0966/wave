@@ -29,6 +29,7 @@ import {
 import { cameraEditor } from "@/lib/camera-editing";
 import type { PickedMedia } from "@/lib/chat-media";
 import { trpc } from "@/lib/trpc-client";
+import { playLocalClip } from "@/lib/video-buffer";
 import StickerImage from "./StickerImage";
 
 export type CapturedPreview = {
@@ -236,7 +237,7 @@ function ReviewVideo({
 }) {
 	const player = useVideoPlayer(media.uri, (video) => {
 		video.timeUpdateEventInterval = 0.1;
-		video.play();
+		playLocalClip(video);
 	});
 	const loaded = useEvent(player, "sourceLoad");
 	const { status } = useEvent(player, "statusChange", {
