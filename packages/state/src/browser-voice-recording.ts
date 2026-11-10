@@ -94,6 +94,8 @@ export async function startBrowserVoiceRecording(): Promise<
 			/* Recording still works without a live meter. */
 		}
 		return {
+			pause: () => recorder.pause(),
+			resume: () => recorder.resume(),
 			getLevel: () => {
 				analyser?.getFloatTimeDomainData(frames);
 				let peak = 0;

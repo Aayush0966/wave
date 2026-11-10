@@ -47,6 +47,7 @@ import { sendSubmission } from "@/lib/message-outbox";
 import { motion } from "@/lib/theme";
 import { toast } from "@/lib/toast";
 import { trpc } from "@/lib/trpc-client";
+import { afterFirstFrame, startStreaming } from "@/lib/video-buffer";
 
 function Video({
 	url,
@@ -82,7 +83,7 @@ function PlayingVideo({
 	onRetry: () => void;
 	startAt: number;
 }) {
-	const player = useVideoPlayer(source);
+	const player = useVideoPlayer(source, startStreaming);
 	const { status } = useEvent(player, "statusChange", {
 		status: player.status,
 	});
@@ -96,6 +97,7 @@ function PlayingVideo({
 	if (status === "error") return <VideoFailure onRetry={onRetry} />;
 	return (
 		<VideoView
+			onFirstFrameRender={() => afterFirstFrame(player)}
 			player={player}
 			nativeControls
 			contentFit="contain"

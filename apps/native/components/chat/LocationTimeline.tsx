@@ -1,24 +1,33 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { timelineDay } from "@wave/db/schemas/location-timeline";
+import * as Location from "expo-location";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import { haptics } from "@/lib/haptics";
+import { formatAddress } from "@/lib/location-format";
 import { useTheme } from "@/lib/theme";
+import {
+	gapMs,
+	namedPlace,
+	routeKey,
+	routeLegs,
+	routePoints,
+	type TrackPoint,
+} from "@/lib/today-route";
 import { trpc } from "@/lib/trpc-client";
 import {
 	LiveLocationMap,
 	locationColors,
 	type MapPinPoint,
+	type MapPlace,
 } from "./LiveLocationMap";
 
 type Person = "own" | "peer";
-type TrackPoint = { latitude: number; longitude: number; sampledAt: string };
 
 const mapPins: MapPinPoint[] = [];
-const gapMs = 20 * 60_000;
 
 function splitTrack(points: TrackPoint[]) {
 	const segments: { key: string; points: TrackPoint[] }[] = [];
@@ -38,15 +47,22 @@ function splitTrack(points: TrackPoint[]) {
 }
 
 function RoutePlayback({
-	points,
+	points: samples,
+	places,
 	timeZone,
 	person,
 }: {
 	points: TrackPoint[];
+	places: MapPlace[];
 	timeZone: string;
 	person: Person;
 }) {
 	const { colors } = useTheme();
+	const points = useMemo(() => routePoints(samples), [samples]);
+	const legs = useMemo(() => routeLegs(points, places), [points, places]);
+	const [limit, setLimit] = useState(5);
+	const [labels, setLabels] = useState<Record<string, string>>({});
+	const resolved = useRef(new Set<string>());
 	const reduceMotion = useReducedMotion();
 	const route = useMemo(
 		() => ({
@@ -88,6 +104,54 @@ function RoutePlayback({
 		setPlaying(false);
 		setIndex(Math.min(lastIndex, Math.max(0, next)));
 	};
+	const visibleLegs = legs.slice(-limit).reverse();
+	// Resolve only visible endpoints and the paused cursor. No per-frame
+	// geocoding or persistent location cache, and no permission prompt.
+	const keys = [
+		...new Set(
+			[
+				...(playing ? [] : [selected]),
+				...visibleLegs.flatMap((l) => [l.to, l.from]),
+			]
+				.map((i) => points[i])
+				.filter((p): p is TrackPoint => !!p && !namedPlace(p, places))
+				.map(routeKey),
+		),
+	].join("|");
+	useEffect(() => {
+		let cancelled = false;
+		const resolve = async () => {
+			for (const key of keys.split("|")) {
+				if (cancelled || !key || resolved.current.has(key)) continue;
+				const [latitude, longitude] = key.split(", ").map(Number);
+				if (latitude === undefined || longitude === undefined) continue;
+				try {
+					const [address] = await Location.reverseGeocodeAsync({
+						latitude,
+						longitude,
+					});
+					const name = formatAddress(address);
+					if (cancelled) return;
+					if (name) setLabels((current) => ({ ...current, [key]: name }));
+				} catch {
+					// Keep a useful coordinate label offline.
+				}
+				resolved.current.add(key);
+				await new Promise((resolve) => setTimeout(resolve, 350));
+			}
+		};
+		const debounce = setTimeout(() => void resolve(), 300);
+		return () => {
+			cancelled = true;
+			clearTimeout(debounce);
+		};
+	}, [keys]);
+	const label = (p: TrackPoint) => {
+		const place = namedPlace(p, places);
+		return place
+			? `${place.emoji} ${place.name}`
+			: labels[routeKey(p)] || routeKey(p);
+	};
 	if (!point || !first || !last) return null;
 
 	const startTime = Date.parse(first.sampledAt);
@@ -106,6 +170,7 @@ function RoutePlayback({
 				points={mapPins}
 				route={route}
 				cursor={point}
+				cursorLabel={label(point)}
 				slideCursor={slide}
 				height={232}
 			/>
@@ -114,7 +179,7 @@ function RoutePlayback({
 					<View className="shrink">
 						<Text variant="heading">{time(point)}</Text>
 						<Text variant="caption" tone="muted">
-							Recorded point {selected + 1} of {points.length}
+							{label(point)}
 						</Text>
 					</View>
 					{lastIndex > 0 && (
@@ -214,16 +279,77 @@ function RoutePlayback({
 					</View>
 				)}
 			</View>
-			{route.segments.length > 1 && (
+			{!legs.length ? (
 				<Text variant="caption" tone="muted">
-					Gaps mark times when Wave had no usable location updates.
+					Starting location · New stops appear after 100 m of movement.
 				</Text>
+			) : (
+				<View className="gap-2">
+					<Text variant="label">Today’s trips</Text>
+					{visibleLegs.map((leg) => {
+						const a = points[leg.from];
+						const b = points[leg.to];
+						if (!a || !b) return null;
+						const distance =
+							leg.meters < 1000
+								? `${Math.round(leg.meters)} m`
+								: `${(leg.meters / 1000).toFixed(1)} km`;
+						return (
+							<View
+								key={b.sampledAt}
+								className="rounded-2xl border border-border px-3 py-2"
+								style={{
+									backgroundColor:
+										selected > leg.from && selected <= leg.to
+											? colors.accentSoft
+											: colors.raised,
+								}}
+							>
+								{[a, b].map((stop, i) => (
+									<Pressable
+										key={stop.sampledAt}
+										accessibilityRole="button"
+										accessibilityLabel={`Show ${label(stop)} at ${time(stop)} on map`}
+										onPress={() => seek(i === 0 ? leg.from : leg.to)}
+										className="min-h-11 flex-row items-center gap-2"
+									>
+										<Ionicons
+											name={i === 0 ? "ellipse-outline" : "location"}
+											size={16}
+											color={colors.accentInk}
+										/>
+										<Text variant="label" className="flex-1" numberOfLines={2}>
+											{label(stop)}
+										</Text>
+										<Text variant="caption" tone="muted">
+											{time(stop)}
+										</Text>
+									</Pressable>
+								))}
+								<Text variant="caption" tone="muted" className="pb-1 pl-6">
+									{leg.gap
+										? "Location changed · Path unknown"
+										: `≈ ${distance} between samples`}
+								</Text>
+							</View>
+						);
+					})}
+					{legs.length > limit && (
+						<Button
+							label="Show earlier trips"
+							variant="secondary"
+							compact
+							onPress={() => setLimit(limit + 5)}
+						/>
+					)}
+				</View>
 			)}
 		</View>
 	);
 }
 
 export function LocationTimeline({
+	places,
 	chatId,
 	peerName,
 	ownLive,
@@ -232,6 +358,7 @@ export function LocationTimeline({
 	now,
 }: {
 	chatId: string;
+	places: MapPlace[];
 	peerName: string;
 	ownLive: boolean;
 	peerLive: boolean;
@@ -319,8 +446,9 @@ export function LocationTimeline({
 				</Text>
 			) : visible?.points.length ? (
 				<RoutePlayback
-					key={`${person}-${visible.day}`}
+					key={`${chatId}-${person}-${visible.day}`}
 					points={visible.points}
+					places={places}
 					timeZone={visible.timeZone}
 					person={person}
 				/>

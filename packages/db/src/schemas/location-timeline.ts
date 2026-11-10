@@ -1,3 +1,5 @@
+export const ROUTE_STEP_METERS = 100;
+
 export function timelineDay(timeZone: string, at: Date) {
 	const parts = new Intl.DateTimeFormat("en-CA", {
 		timeZone,

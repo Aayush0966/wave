@@ -63,6 +63,16 @@ test("route sampling excludes coarse fixes and limits redundant points", () => {
 	);
 	assert.equal(
 		shouldRecordPoint({ ...fix, sampledAt: new Date(900_000) }, fix),
-		true,
+		false,
+	);
+	assert.equal(shouldRecordPoint({ ...later, latitude: 27.00089 }, fix), false);
+	assert.equal(shouldRecordPoint({ ...later, latitude: 27.00091 }, fix), true);
+	assert.equal(
+		shouldRecordPoint({ ...later, latitude: 27.003, accuracy: 51 }, fix),
+		false,
+	);
+	assert.equal(
+		shouldRecordPoint({ ...later, accuracy: Number.NaN }, null),
+		false,
 	);
 });

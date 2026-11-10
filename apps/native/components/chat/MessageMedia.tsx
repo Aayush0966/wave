@@ -20,6 +20,7 @@ import { mediaSource } from "@/lib/chat-media";
 import { MESSAGE_LONG_PRESS_MS } from "@/lib/message-format";
 import { pushOnce } from "@/lib/navigation";
 import { useTheme } from "@/lib/theme";
+import { afterFirstFrame, startStreaming } from "@/lib/video-buffer";
 import VoicePlayer from "./VoicePlayer";
 
 const MAX_WIDTH = 248;
@@ -291,10 +292,14 @@ function PlayingVideo({
 	source: VideoSource;
 	openViewer: (time: number) => void;
 }) {
-	const player = useVideoPlayer(source, (video) => video.play());
+	const player = useVideoPlayer(source, (video) => {
+		startStreaming(video);
+		video.play();
+	});
 	return (
 		<>
 			<VideoView
+				onFirstFrameRender={() => afterFirstFrame(player)}
 				player={player}
 				nativeControls={false}
 				surfaceType="textureView"
