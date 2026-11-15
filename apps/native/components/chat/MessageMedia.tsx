@@ -57,7 +57,7 @@ function SharedImage({
 	// Fit the actual image, including tall screenshots, within the chat viewport.
 	const [ratio, setRatio] = useState(() => imageRatios.get(url) ?? 4 / 3);
 	const isGif = !!gifCredit(url) || /\.gif(?:$|[?#])/i.test(url);
-	const maxWidth = Math.min(isGif ? 310 : MAX_WIDTH, window.width * 0.8 - 24);
+	const maxWidth = Math.min(isGif ? 310 : 380, window.width * 0.86 - 12);
 	const maxHeight = Math.min(344, window.height * 0.48);
 	const width = Math.min(maxWidth, maxHeight * ratio);
 	const height = width / ratio;

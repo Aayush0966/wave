@@ -51,9 +51,31 @@ export default function ChatPresence({
 				key={label}
 				entering={FadeIn.duration(180)}
 				exiting={FadeOut.duration(120)}
-				style={{ position: "absolute", left: 0, right: 0 }}
+				style={{
+					position: "absolute",
+					left: 0,
+					right: 0,
+					flexDirection: "row",
+					alignItems: "center",
+					gap: 5,
+				}}
 			>
-				<Text variant="meta" tone={live ? "accent" : "muted"} numberOfLines={1}>
+				{live && (
+					<View
+						style={{
+							width: 8,
+							height: 8,
+							borderRadius: 4,
+							backgroundColor: "#18A475",
+						}}
+					/>
+				)}
+				<Text
+					variant="caption"
+					className="shrink leading-4"
+					tone={live ? "default" : "muted"}
+					numberOfLines={1}
+				>
 					{label}
 				</Text>
 			</Animated.View>

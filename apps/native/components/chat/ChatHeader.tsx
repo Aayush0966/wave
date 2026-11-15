@@ -1,5 +1,4 @@
 import type { CallKind } from "@wave/db/schemas/call.schemas";
-import { useChatStore } from "@wave/state";
 import { router } from "expo-router";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -7,6 +6,7 @@ import { Avatar } from "@/components/ui/Avatar";
 import { IconButton } from "@/components/ui/IconButton";
 import { PressableScale } from "@/components/ui/PressableScale";
 import { Text } from "@/components/ui/Text";
+import { useTheme } from "@/lib/theme";
 import ChatPresence from "./ChatPresence";
 
 export default function ChatHeader({
@@ -27,14 +27,10 @@ export default function ChatHeader({
 	onCall?: (kind: CallKind) => void;
 }) {
 	const insets = useSafeAreaInsets();
-	const online = useChatStore(
-		(state) =>
-			!!senderId &&
-			!!state.presenceByChat[chatId]?.some((id) => id !== senderId),
-	);
+	const { landscape } = useTheme();
 	return (
 		<View
-			className="flex-row items-center border-border border-b-hairline bg-background pr-2 pl-1"
+			className="flex-row items-center bg-background pr-2 pl-1"
 			style={{
 				paddingTop: insets.top + 4,
 				paddingBottom: 8,
@@ -65,12 +61,12 @@ export default function ChatHeader({
 					minHeight: 44,
 				}}
 			>
-				<Avatar name={name} image={image} size="sm" online={online} />
+				<Avatar name={name} image={image} size={landscape ? "md" : "sm"} />
 				<View className="min-w-0 flex-1">
 					<Text
 						variant="title"
 						numberOfLines={1}
-						className="text-[22px] leading-[26px]"
+						className="text-[24px] leading-[28px]"
 					>
 						{name}
 					</Text>

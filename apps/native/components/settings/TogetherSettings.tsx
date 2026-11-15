@@ -46,6 +46,8 @@ function Row({
 
 /** Message effects on this device, and whether people can see when you were last around. */
 export default function TogetherSettings() {
+	const memories = usePreferencesStore((state) => state.memoriesEnabled);
+	const setMemories = usePreferencesStore((state) => state.setMemoriesEnabled);
 	const effects = usePreferencesStore((state) => state.effectsEnabled);
 	const setEffects = usePreferencesStore((state) => state.setEffectsEnabled);
 	const utils = trpc.useUtils();
@@ -64,6 +66,12 @@ export default function TogetherSettings() {
 	});
 	return (
 		<View className="gap-5">
+			<Row
+				title="On this day"
+				description="Show memories from past conversations in your chat list on this device."
+				value={memories}
+				onChange={setMemories}
+			/>
 			<Row
 				title="Message effects"
 				description="Play hearts, confetti and fireworks when a message says it. Double-tap any message to send a heart."

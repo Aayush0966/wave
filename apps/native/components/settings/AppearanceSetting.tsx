@@ -67,7 +67,13 @@ export default function AppearanceSetting() {
 										style={{ backgroundColor: sample.accent }}
 									/>
 								</View>
-								<Text variant="label">{appThemeNames[theme]}</Text>
+								<Text variant="label">
+									{theme === "wave"
+										? dark
+											? "Wave · Moonrise"
+											: "Wave · Koshi"
+										: appThemeNames[theme]}
+								</Text>
 								{selected && (
 									<Ionicons
 										name="checkmark"

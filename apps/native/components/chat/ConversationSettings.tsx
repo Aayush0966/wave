@@ -29,7 +29,7 @@ import { PressableScale } from "@/components/ui/PressableScale";
 import { Sheet, type SheetAction } from "@/components/ui/Sheet";
 import { Text } from "@/components/ui/Text";
 import { deleteCapture } from "@/lib/camera-editing";
-import { conversationColors, wallpaperNames } from "@/lib/chat-appearance";
+import { wallpaperNames } from "@/lib/chat-appearance";
 import { chatThemeArt } from "@/lib/chat-theme-art";
 import { haptics } from "@/lib/haptics";
 import { useTheme } from "@/lib/theme";
@@ -168,13 +168,12 @@ export default function ConversationSettings({
 	onUpdate: (change: Partial<ChatPreference>) => void;
 	onClose: () => void;
 }) {
-	const { dark, colors } = useTheme();
+	const { colors } = useTheme();
 	const { height } = useWindowDimensions();
 	const insets = useSafeAreaInsets();
 	const theme = preference?.theme ?? "wave";
 	const wallpaper = preference?.wallpaper;
 	const quickEmoji = preference?.quickEmoji ?? "👍";
-	const preview = conversationColors(theme, dark);
 	const menu = useChatMenuActions({
 		chat: chat ?? null,
 		preference,
@@ -376,11 +375,11 @@ export default function ConversationSettings({
 						</View>
 						<View
 							className="self-end rounded-2xl rounded-br-sm px-3 py-1"
-							style={{ backgroundColor: preview.bubbleOwn }}
+							style={{ backgroundColor: colors.bubbleOwn }}
 						>
 							<Text
 								variant="caption"
-								style={{ color: preview.bubbleOwnForeground }}
+								style={{ color: colors.bubbleOwnForeground }}
 							>
 								{preference?.hideQuickEmoji ? "Sounds good!" : quickEmoji}
 							</Text>
@@ -389,7 +388,7 @@ export default function ConversationSettings({
 					<View className="gap-2">
 						<View className="flex-row items-center justify-between gap-2">
 							<Text variant="heading" accessibilityRole="header">
-								Animated themes
+								Chat theme
 							</Text>
 							{themeSaving && (
 								<Text
@@ -401,6 +400,27 @@ export default function ConversationSettings({
 								</Text>
 							)}
 						</View>
+						{theme !== "wave" && (
+							<PressableScale
+								accessibilityRole="button"
+								accessibilityState={{ disabled: themeSaving }}
+								disabled={themeSaving}
+								onPress={() => select({ theme: "wave" })}
+								className="min-h-12 flex-row items-center gap-3 rounded-2xl bg-raised px-3 py-2"
+							>
+								<Ionicons
+									name="contrast-outline"
+									size={20}
+									color={colors.accent}
+								/>
+								<View className="flex-1">
+									<Text variant="label">Use app theme</Text>
+									<Text variant="meta" tone="muted">
+										Resets the chat background for both of you
+									</Text>
+								</View>
+							</PressableScale>
+						)}
 						<View className="flex-row flex-wrap justify-between gap-y-3">
 							{chatThemes.filter(isAnimatedChatTheme).map((choice) => {
 								const selected = choice === theme;
