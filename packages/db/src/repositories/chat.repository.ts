@@ -334,14 +334,41 @@ const CreateChatRepository = (db: PrismaClient) => {
 					time: lastMessage?.createdAt?.toISOString() || null,
 					lastMessageSentBy: lastMessage?.senderId || "",
 					lastMessageId: lastMessage?.id,
+					lastMessageType: lastMessage?.deletedBy.length
+						? undefined
+						: lastMessage?.messageType,
 					lastMessage: lastMessage?.deletedBy.length
 						? "Message unsent"
 						: lastMessage?.content || mediaLabel(lastMessage?.messageType),
 				};
 			});
-			const chatList = await Promise.all(chatListPromises);
+			const chatList = (await Promise.all(chatListPromises)).filter(
+				(item) => item !== null,
+			);
+			const photoIds = chatList.flatMap((chat) =>
+				chat.lastMessageType === "IMAGE" &&
+				chat.lastMessageId &&
+				!chat.isBlocked
+					? [chat.lastMessageId]
+					: [],
+			);
+			// Only fetch attachment paths for visible last photos, in one batch.
+			const photos = photoIds.length
+				? await db.messageAttachment.findMany({
+						where: { messageId: { in: photoIds } },
+						select: { messageId: true, attachmentUrl: true },
+					})
+				: [];
+			const byMessage = new Map(
+				photos.map((photo) => [photo.messageId, photo.attachmentUrl]),
+			);
 			return chatList
-				.filter((item) => item !== null)
+				.map((item) => {
+					const lastPhotoUrl = item.lastMessageId
+						? byMessage.get(item.lastMessageId)
+						: undefined;
+					return lastPhotoUrl ? { ...item, lastPhotoUrl } : item;
+				})
 				.sort(
 					(a, b) =>
 						new Date(b.time ?? 0).getTime() - new Date(a.time ?? 0).getTime(),

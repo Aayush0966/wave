@@ -10,8 +10,8 @@ import {
 	chatWallpapers,
 } from "@wave/state";
 import { useMemo } from "react";
-import { useColorScheme } from "react-native";
-import { useTheme } from "./theme";
+
+import { useAppTheme, useTheme } from "./theme";
 import { type Palette, palette } from "./theme-colors";
 
 const sceneColors: Record<
@@ -54,11 +54,17 @@ export function conversationColors(theme: ChatTheme, dark: boolean): Palette {
 }
 
 export function useConversationTheme(theme: ChatTheme) {
-	const system = useColorScheme();
-	const dark = isAnimatedChatTheme(theme) || system === "dark";
+	const app = useAppTheme();
 	return useMemo(
-		() => ({ dark, colors: conversationColors(theme, dark) }),
-		[dark, theme],
+		() =>
+			isAnimatedChatTheme(theme)
+				? {
+						dark: true,
+						landscape: false,
+						colors: conversationColors(theme, true),
+					}
+				: app,
+		[app, theme],
 	);
 }
 

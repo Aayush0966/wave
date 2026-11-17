@@ -1,6 +1,5 @@
 import { mediaLabel } from "@wave/db/schemas/media.schemas";
 import { useChatStore } from "@wave/state";
-import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
 import { type ReactNode, useState } from "react";
 import { FlatList, Linking, Pressable, ScrollView, View } from "react-native";
@@ -16,7 +15,6 @@ import { TextField } from "@/components/ui/TextField";
 import { useChatPreferences } from "@/hooks/useChatPreferences";
 import { authClient } from "@/lib/auth-client";
 import { resolveConversationTheme } from "@/lib/chat-appearance";
-import { mediaSource } from "@/lib/chat-media";
 import { chatRoomCache } from "@/lib/chat-prefetch";
 import { toast } from "@/lib/toast";
 import { trpc } from "@/lib/trpc-client";
@@ -87,7 +85,11 @@ function SharedLibraryTheme({
 }
 
 export default function MessageLibrary() {
-	const params = useLocalSearchParams<{ view?: string; chatId?: string }>();
+	const params = useLocalSearchParams<{
+		view?: string;
+		query?: string;
+		chatId?: string;
+	}>();
 	const view =
 		params.view === "saved"
 			? "saved"
@@ -102,12 +104,16 @@ export default function MessageLibrary() {
 				? "Shared media and links"
 				: "Search messages";
 	const [kind, setKind] = useState<Kind>(view === "shared" ? "media" : "all");
+	const initialQuery =
+		view === "search" && typeof params.query === "string" ? params.query : "";
 	const [draft, setDraft] = useState<Filters>({
-		query: "",
+		query: initialQuery,
 		from: "",
 		before: "",
 	});
-	const [filters, setFilters] = useState<Filters | null>(null);
+	const [filters, setFilters] = useState<Filters | null>(
+		initialQuery ? draft : null,
+	);
 	const [sharedSender, setSharedSender] = useState<string>();
 	const [showFilters, setShowFilters] = useState(false);
 	const [filterError, setFilterError] = useState("");
@@ -411,15 +417,19 @@ export default function MessageLibrary() {
 								</Text>
 							</Pressable>
 							{view === "shared" && media && attachment && kind !== "links" && (
-							<MessageMedia
-								attachments={item.MessageAttachment}
-								kind={item.messageType === "VIDEO" ? "VIDEO" : "IMAGE"}
-								alt={item.content || mediaLabel(item.messageType) || "Shared media"}
-								messageId={item.id}
-								chatId={item.chatId}
-							/>
-						)}
-						{link && (
+								<MessageMedia
+									attachments={item.MessageAttachment}
+									kind={item.messageType === "VIDEO" ? "VIDEO" : "IMAGE"}
+									alt={
+										item.content ||
+										mediaLabel(item.messageType) ||
+										"Shared media"
+									}
+									messageId={item.id}
+									chatId={item.chatId}
+								/>
+							)}
+							{link && (
 								<Button
 									label="Open link"
 									compact

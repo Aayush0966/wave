@@ -25,7 +25,7 @@ import {
 	MESSAGE_LONG_PRESS_MS,
 	mediaLabel,
 } from "@/lib/message-format";
-import { motion } from "@/lib/theme";
+import { motion, useTheme } from "@/lib/theme";
 import { DrawingCard } from "./DrawingGame";
 import HeartBurst from "./HeartBurst";
 import LocationBubble from "./LocationBubble";
@@ -69,7 +69,7 @@ export function MessageBubble({
 	participantNames: Readonly<Record<string, string>>;
 	currentUserId: string;
 }) {
-	const colors = useConversationColors();
+	const { colors, dark, landscape } = useTheme();
 	const replyHidden = useChatStore(
 		(state) => !!state.hiddenMessageIds[message.replyToId ?? ""],
 	);
@@ -78,7 +78,7 @@ export function MessageBubble({
 	const seen = message.seenBy.some(
 		(receipt) => receipt.chatParticipantId !== message.senderId,
 	);
-	const big = 24;
+	const big = landscape ? 16 : 24;
 	const tight = 8;
 	const corners = own
 		? {
@@ -103,7 +103,11 @@ export function MessageBubble({
 	const unframed = isPhoto || emojiOnly || isSticker;
 	const photoCaption = isPhoto && !!message.content?.trim();
 	const ownBubble = own && (!unframed || photoCaption);
-	const metaColor = ownBubble ? colors.bubbleOwnForeground : colors.muted;
+	const outsideTime =
+		landscape && (!dark || unframed || message.messageType === "AUDIO");
+	const metaColor =
+		ownBubble && !outsideTime ? colors.bubbleOwnForeground : colors.muted;
+	const incoming = landscape ? colors.surface : colors.raised;
 
 	if (unsent)
 		return (
@@ -126,189 +130,224 @@ export function MessageBubble({
 			</View>
 		);
 
-	return (
+	const metadata = (
 		<View
-			style={[
-				{
-					borderRadius: big,
-					backgroundColor: unframed
-						? "transparent"
-						: own
-							? colors.bubbleOwn
-							: colors.raised,
-					padding: hasMedia && !isPhoto && !isSticker ? 4 : 0,
-					overflow: "hidden",
-				},
-				corners,
-			]}
+			className="mt-0.5 flex-row items-center gap-1"
+			style={{
+				alignSelf: own || !outsideTime ? "flex-end" : "flex-start",
+				paddingHorizontal: outsideTime ? 10 : 0,
+			}}
 		>
-			{message.replyToId && (
-				<Pressable
-					accessibilityRole="button"
-					accessibilityLabel="Show the original message"
-					onPress={() =>
-						message.replyToId &&
-						useChatStore
-							.getState()
-							.focusMessage(message.chatId, message.replyToId)
-					}
-					style={{
-						margin: hasMedia ? 0 : 4,
-						marginBottom: hasMedia ? 4 : 0,
-						borderRadius: 14,
-						borderLeftWidth: 3,
-						borderLeftColor: ownBubble
-							? colors.bubbleOwnForeground
-							: colors.accent,
-						backgroundColor: ownBubble ? "rgba(0,0,0,0.14)" : colors.background,
-						paddingHorizontal: 10,
-						paddingVertical: 6,
-					}}
+			{effect && (
+				<Ionicons
+					name="sparkles"
+					size={11}
+					color={metaColor}
+					style={{ opacity: landscape ? 1 : 0.7 }}
+					accessibilityLabel="Has a screen effect. Tap to replay."
+				/>
+			)}
+			{message.editedAt && (
+				<Text
+					variant="meta"
+					style={{ color: metaColor, opacity: landscape ? 1 : 0.7 }}
 				>
-					<Text
-						variant="meta"
-						style={{
-							color: ownBubble ? colors.bubbleOwnForeground : colors.accentInk,
-						}}
-						numberOfLines={1}
-					>
-						{message.replyTo?.senderId === currentUserId
-							? "You"
-							: (message.replyTo &&
-									participantNames[message.replyTo.senderId]) ||
-								"Reply"}
-					</Text>
-					<Text
-						variant="caption"
-						numberOfLines={2}
-						style={{
-							color: ownBubble ? colors.bubbleOwnForeground : colors.muted,
-							opacity: 0.85,
-						}}
-					>
-						{(!replyHidden && message.replyTo?.content) ||
-							(!replyHidden && message.replyTo
-								? mediaLabel(message.replyTo.messageType)
-								: "Original message unavailable")}
-					</Text>
-				</Pressable>
+					edited ·
+				</Text>
 			)}
-			{isSticker && message.MessageAttachment[0] && (
-				<StickerImage
-					url={message.MessageAttachment[0].attachmentUrl}
-					pop={popSticker}
+			<Text
+				variant="meta"
+				style={{ color: metaColor, opacity: landscape ? 1 : 0.7 }}
+			>
+				{formatTime(message.createdAt)}
+			</Text>
+			{own && !seen && (
+				<Ionicons
+					name={status.icon}
+					size={14}
+					accessibilityLabel={status.label}
+					color={metaColor}
+					style={{ opacity: landscape ? 1 : 0.7 }}
 				/>
 			)}
-			{isLocation && message.MessageAttachment[0] && (
-				<LocationBubble
-					uri={message.MessageAttachment[0].attachmentUrl}
-					label={message.content}
-					foreground={own ? colors.bubbleOwnForeground : colors.foreground}
-					muted={own ? colors.bubbleOwnForeground : colors.muted}
-				/>
-			)}
-			{isDrawing && (
-				<DrawingCard chatId={message.chatId} messageId={message.id} />
-			)}
-			{hasMedia &&
-				message.messageType !== "STICKER" &&
-				message.messageType !== "LOCATION" &&
-				message.messageType !== "CALL" &&
-				message.messageType !== "DRAWING" &&
-				message.messageType !== "SYSTEM" && (
-					<MessageMedia
-						attachments={message.MessageAttachment}
-						kind={message.messageType}
-						pending={isSending}
-						clientMessageId={message.clientMessageId}
-						messageId={message.id}
-						chatId={message.chatId}
-						alignEnd={own}
-						onImageLongPress={onImageLongPress}
-						alt={message.content || "Shared image"}
-						foreground={own ? colors.bubbleOwnForeground : colors.foreground}
+		</View>
+	);
+	return (
+		<View>
+			<View
+				style={[
+					{
+						borderRadius: big,
+						backgroundColor: unframed
+							? "transparent"
+							: own
+								? colors.bubbleOwn
+								: incoming,
+						padding: hasMedia && !isPhoto && !isSticker ? 4 : 0,
+						overflow: "hidden",
+					},
+					corners,
+				]}
+			>
+				{message.replyToId && (
+					<Pressable
+						accessibilityRole="button"
+						accessibilityLabel="Show the original message"
+						onPress={() =>
+							message.replyToId &&
+							useChatStore
+								.getState()
+								.focusMessage(message.chatId, message.replyToId)
+						}
+						style={{
+							margin: hasMedia ? 0 : 4,
+							marginBottom: hasMedia ? 4 : 0,
+							borderRadius: 14,
+							borderLeftWidth: 3,
+							borderLeftColor: ownBubble
+								? colors.bubbleOwnForeground
+								: colors.accent,
+							backgroundColor: ownBubble
+								? "rgba(0,0,0,0.14)"
+								: colors.background,
+							paddingHorizontal: 10,
+							paddingVertical: 6,
+						}}
+					>
+						<Text
+							variant="meta"
+							style={{
+								color: ownBubble
+									? colors.bubbleOwnForeground
+									: colors.accentInk,
+							}}
+							numberOfLines={1}
+						>
+							{message.replyTo?.senderId === currentUserId
+								? "You"
+								: (message.replyTo &&
+										participantNames[message.replyTo.senderId]) ||
+									"Reply"}
+						</Text>
+						<Text
+							variant="caption"
+							numberOfLines={2}
+							style={{
+								color: ownBubble ? colors.bubbleOwnForeground : colors.muted,
+								opacity: 0.85,
+							}}
+						>
+							{(!replyHidden && message.replyTo?.content) ||
+								(!replyHidden && message.replyTo
+									? mediaLabel(message.replyTo.messageType)
+									: "Original message unavailable")}
+						</Text>
+					</Pressable>
+				)}
+				{isSticker && message.MessageAttachment[0] && (
+					<StickerImage
+						url={message.MessageAttachment[0].attachmentUrl}
+						pop={popSticker}
 					/>
 				)}
-			<View
-				style={{
-					paddingHorizontal: hasMedia && !photoCaption ? 10 : 14,
-					paddingTop:
-						message.content && !isLocation
-							? photoCaption || !hasMedia
-								? 9
-								: 6
-							: 4,
-					paddingBottom: hasMedia && !photoCaption ? 4 : 8,
-					...(photoCaption && {
-						alignSelf: own ? "flex-end" : "flex-start",
-						marginTop: 3,
-						borderRadius: big,
-						backgroundColor: own ? colors.bubbleOwn : colors.raised,
-						...corners,
-					}),
-				}}
-			>
-				{message.messageType === "CALL" ? (
-					<View className="flex-row items-center gap-2">
-						<Ionicons
-							name={
-								message.callKind === "video"
-									? "videocam-outline"
-									: "call-outline"
-							}
-							size={16}
-							color={ownBubble ? colors.bubbleOwnForeground : colors.foreground}
-						/>
-						<Text
-							variant="body"
-							className="shrink"
-							style={ownBubble && { color: colors.bubbleOwnForeground }}
-						>
-							{message.content}
-						</Text>
-					</View>
-				) : (
-					!!message.content &&
-					!isDrawing &&
-					!isLocation && (
-						<MessageText
-							content={message.content}
-							style={[
-								ownBubble && { color: colors.bubbleOwnForeground },
-								emojiOnly && { fontSize: 32, lineHeight: 43 },
-							]}
-						/>
-					)
+				{isLocation && message.MessageAttachment[0] && (
+					<LocationBubble
+						uri={message.MessageAttachment[0].attachmentUrl}
+						label={message.content}
+						foreground={own ? colors.bubbleOwnForeground : colors.foreground}
+						muted={own ? colors.bubbleOwnForeground : colors.muted}
+					/>
 				)}
-				<View className="mt-0.5 flex-row items-center justify-end gap-1 self-end">
-					{effect && (
-						<Ionicons
-							name="sparkles"
-							size={11}
-							color={metaColor}
-							style={{ opacity: 0.7 }}
-							accessibilityLabel="Has a screen effect. Tap to replay."
+				{isDrawing && (
+					<DrawingCard chatId={message.chatId} messageId={message.id} />
+				)}
+				{hasMedia &&
+					message.messageType !== "STICKER" &&
+					message.messageType !== "LOCATION" &&
+					message.messageType !== "CALL" &&
+					message.messageType !== "DRAWING" &&
+					message.messageType !== "SYSTEM" && (
+						<MessageMedia
+							attachments={message.MessageAttachment}
+							kind={message.messageType}
+							pending={isSending}
+							clientMessageId={message.clientMessageId}
+							messageId={message.id}
+							chatId={message.chatId}
+							alignEnd={own}
+							onImageLongPress={onImageLongPress}
+							alt={message.content || "Shared image"}
+							foreground={own ? colors.bubbleOwnForeground : colors.foreground}
 						/>
 					)}
-					{message.editedAt && (
-						<Text variant="meta" style={{ color: metaColor, opacity: 0.7 }}>
-							edited ·
-						</Text>
-					)}
-					<Text variant="meta" style={{ color: metaColor, opacity: 0.7 }}>
-						{formatTime(message.createdAt)}
-					</Text>
-					{own && !seen && (
-						<Ionicons
-							name={status.icon}
-							size={14}
-							accessibilityLabel={status.label}
-							color={metaColor}
-							style={{ opacity: 0.7 }}
-						/>
-					)}
-				</View>
+				{(!outsideTime ||
+					!!message.content ||
+					message.messageType === "CALL") && (
+					<View
+						style={{
+							paddingHorizontal: hasMedia && !photoCaption ? 10 : 14,
+							paddingTop:
+								message.content && !isLocation
+									? photoCaption || !hasMedia
+										? 9
+										: 6
+									: 4,
+							paddingBottom: hasMedia && !photoCaption ? 4 : 8,
+							...(photoCaption && {
+								alignSelf: own ? "flex-end" : "flex-start",
+								marginTop: 3,
+								borderRadius: big,
+								backgroundColor: own ? colors.bubbleOwn : incoming,
+								...corners,
+							}),
+						}}
+					>
+						{message.messageType === "CALL" ? (
+							<View className="flex-row items-center gap-2">
+								<Ionicons
+									name={
+										message.callKind === "video"
+											? "videocam-outline"
+											: "call-outline"
+									}
+									size={16}
+									color={
+										ownBubble ? colors.bubbleOwnForeground : colors.foreground
+									}
+								/>
+								<Text
+									variant="body"
+									className="shrink"
+									style={ownBubble && { color: colors.bubbleOwnForeground }}
+								>
+									{message.content}
+								</Text>
+							</View>
+						) : (
+							!!message.content &&
+							!isDrawing &&
+							!isLocation && (
+								<MessageText
+									content={message.content}
+									style={[
+										ownBubble && { color: colors.bubbleOwnForeground },
+										landscape &&
+											ownBubble &&
+											!dark && {
+												fontFamily: "InstrumentSerif_400Regular",
+												fontSize: 20,
+												lineHeight: 24,
+											},
+										emojiOnly && { fontSize: 32, lineHeight: 43 },
+									]}
+								/>
+							)
+						)}
+						{!outsideTime && metadata}
+					</View>
+				)}
 			</View>
+			{outsideTime && metadata}
 		</View>
 	);
 }
@@ -541,7 +580,7 @@ const Message = ({
 						}}
 						onLongPress={openActions}
 						style={{
-							maxWidth: "80%",
+							maxWidth: message.messageType === "IMAGE" ? "94%" : "84%",
 							opacity: showingInMenu
 								? 0
 								: pending && message.messageType !== "IMAGE"

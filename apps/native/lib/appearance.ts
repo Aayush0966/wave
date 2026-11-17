@@ -7,6 +7,7 @@ const APPEARANCE_KEY = "wave-appearance";
 const APP_THEME_KEY = "wave-app-theme";
 const BANNERS_KEY = "wave-chat-notifications";
 const HAPTICS_KEY = "wave-haptics";
+const MEMORIES_KEY = "wave-on-this-day";
 const EFFECTS_KEY = "wave-message-effects";
 
 type PreferencesStore = {
@@ -16,6 +17,8 @@ type PreferencesStore = {
 	hapticsEnabled: boolean;
 	/** Full-screen effects for words like "happy birthday". */
 	effectsEnabled: boolean;
+	memoriesEnabled: boolean;
+	setMemoriesEnabled: (enabled: boolean) => void;
 	setAppearance: (appearance: Appearance) => void;
 	setAppTheme: (appTheme: AppTheme) => Promise<boolean>;
 	setBannersEnabled: (enabled: boolean) => void;
@@ -31,6 +34,11 @@ export const usePreferencesStore = create<PreferencesStore>()((set) => ({
 	bannersEnabled: true,
 	hapticsEnabled: true,
 	effectsEnabled: true,
+	memoriesEnabled: true,
+	setMemoriesEnabled: (memoriesEnabled) => {
+		set({ memoriesEnabled });
+		void storage.set(MEMORIES_KEY, memoriesEnabled ? "on" : "off");
+	},
 	setAppearance: (appearance) => {
 		set({ appearance });
 		void storage.set(APPEARANCE_KEY, appearance);
@@ -59,13 +67,15 @@ export const usePreferencesStore = create<PreferencesStore>()((set) => ({
 
 /** Restores device preferences as the app starts. */
 export async function restorePreferences() {
-	const [appearance, appTheme, banners, haptics, effects] = await Promise.all([
-		storage.get(APPEARANCE_KEY),
-		storage.get(APP_THEME_KEY),
-		storage.get(BANNERS_KEY),
-		storage.get(HAPTICS_KEY),
-		storage.get(EFFECTS_KEY),
-	]);
+	const [appearance, appTheme, banners, haptics, effects, memories] =
+		await Promise.all([
+			storage.get(APPEARANCE_KEY),
+			storage.get(APP_THEME_KEY),
+			storage.get(BANNERS_KEY),
+			storage.get(HAPTICS_KEY),
+			storage.get(EFFECTS_KEY),
+			storage.get(MEMORIES_KEY),
+		]);
 	const saved: Appearance =
 		appearance === "light" || appearance === "dark" ? appearance : "system";
 	usePreferencesStore.setState({
@@ -74,5 +84,6 @@ export async function restorePreferences() {
 		bannersEnabled: banners !== "off",
 		hapticsEnabled: haptics !== "off",
 		effectsEnabled: effects !== "off",
+		memoriesEnabled: memories !== "off",
 	});
 }

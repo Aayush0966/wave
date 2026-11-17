@@ -18,6 +18,7 @@ import {
 	Pressable,
 	TextInput,
 	type TextInputInstance,
+	useWindowDimensions,
 	View,
 } from "react-native";
 import Animated, {
@@ -205,6 +206,7 @@ const MessageComposer = ({
 	sendOnEnter = false,
 }: MessageComposerProps) => {
 	const colors = useConversationColors();
+	const { width } = useWindowDimensions();
 	const blocked = useChatStore(
 		(state) =>
 			state.chats.find((chat) => chat.id === chatId)?.isBlocked ??
@@ -507,6 +509,13 @@ const MessageComposer = ({
 	};
 
 	const canFinish = voice.state === "recording" || voice.state === "paused";
+	const openCamera = () => {
+		pausePlayingVoice();
+		setActionsOpen(false);
+		setEmojiOpen(false);
+		Keyboard.dismiss();
+		setCameraOpen(true);
+	};
 	const tools: SheetAction[] = [
 		...(Platform.OS === "web"
 			? []
@@ -515,10 +524,7 @@ const MessageComposer = ({
 						label: "Camera",
 						icon: "camera-outline" as const,
 						disabled: usingCallMic,
-						onPress: () => {
-							pausePlayingVoice();
-							setCameraOpen(true);
-						},
+						onPress: openCamera,
 					},
 				]),
 		{
@@ -535,8 +541,6 @@ const MessageComposer = ({
 		<View
 			style={{
 				backgroundColor: colors.surface,
-				borderTopWidth: 0.5,
-				borderTopColor: colors.border,
 			}}
 		>
 			{blocked && (
@@ -877,7 +881,7 @@ const MessageComposer = ({
 						onPress={voice.togglePause}
 						style={{ opacity: canFinish ? 1 : 0.35 }}
 					>
-						<View className="h-12 w-12 items-center justify-center rounded-full bg-raised">
+						<View className="h-11 w-11 items-center justify-center">
 							<Ionicons
 								name={voice.state === "paused" ? "play" : "pause"}
 								size={23}
@@ -907,7 +911,7 @@ const MessageComposer = ({
 					</PressableScale>
 				</View>
 			) : (
-				<View className="flex-row items-end gap-1.5 px-2.5 py-2">
+				<View className="flex-row items-center gap-0.5 px-2 py-2">
 					{!edit && (
 						<PressableScale
 							accessibilityRole="button"
@@ -926,14 +930,14 @@ const MessageComposer = ({
 							<View className="h-12 w-12 items-center justify-center rounded-full bg-raised">
 								<Ionicons
 									name={actionsOpen ? "close" : "add"}
-									size={26}
-									color={colors.accentInk}
+									size={27}
+									color={colors.foreground}
 								/>
 							</View>
 						</PressableScale>
 					)}
 					<View
-						className={`flex-1 flex-row items-end border bg-raised pr-1 pl-4 ${isMultiline ? "rounded-2xl" : "rounded-[22px]"}`}
+						className={`flex-1 flex-row items-end border bg-background pl-3.5 ${isMultiline ? "rounded-2xl" : "rounded-[22px]"}`}
 						style={{
 							borderColor: inputFocused ? colors.accent : colors.border,
 						}}
@@ -977,7 +981,7 @@ const MessageComposer = ({
 										? "Edit message…"
 										: file
 											? "Add a caption…"
-											: "Message…"
+											: "Message"
 							}
 							placeholderTextColor={colors.subtle}
 							selectionColor={colors.accent}
@@ -1001,7 +1005,7 @@ const MessageComposer = ({
 										? "Close emoji and GIF picker"
 										: "Open emoji and GIF picker"
 								}
-								tone={emojiOpen ? "accent" : "muted"}
+								tone={emojiOpen ? "accent" : "default"}
 								disabled={blocked}
 								onPress={() => {
 									haptics.tap();
@@ -1016,6 +1020,19 @@ const MessageComposer = ({
 							/>
 						</View>
 					</View>
+					{Platform.OS !== "web" &&
+						!edit &&
+						!file &&
+						!showSend &&
+						(width >= 360 || !quickEmoji) && (
+							<IconButton
+								icon="camera-outline"
+								label="Open Wave camera"
+								size={24}
+								disabled={blocked || picking || usingCallMic}
+								onPress={openCamera}
+							/>
+						)}
 					{!edit && !file && (
 						<PressableScale
 							accessibilityRole="button"
@@ -1035,37 +1052,36 @@ const MessageComposer = ({
 								void voice.start();
 							}}
 						>
-							<View
-								className="h-12 w-12 items-center justify-center rounded-full"
-								style={{ backgroundColor: colors.accentSoft }}
-							>
+							<View className="h-11 w-11 items-center justify-center">
 								<Ionicons
 									name="mic-outline"
-									size={23}
-									color={colors.accentInk}
+									size={24}
+									color={colors.foreground}
 								/>
 							</View>
 						</PressableScale>
 					)}
-					<View className="pb-0.5">
-						<ComposerAction
-							showSend={showSend || !quickEmoji}
-							disabled={
-								blocked || picking || ((!!edit || !quickEmoji) && !hasDraft)
-							}
-							quickEmoji={quickEmoji}
-							onPress={() => void handleSubmit(showSend ? "draft" : "emoji")}
-							onLongPress={
-								canSchedule
-									? () => {
-											haptics.lift();
-											Keyboard.dismiss();
-											setScheduleDraft(content.trim());
-										}
-									: undefined
-							}
-						/>
-					</View>
+					{(showSend || quickEmoji) && (
+						<View>
+							<ComposerAction
+								showSend={showSend || !quickEmoji}
+								disabled={
+									blocked || picking || ((!!edit || !quickEmoji) && !hasDraft)
+								}
+								quickEmoji={quickEmoji}
+								onPress={() => void handleSubmit(showSend ? "draft" : "emoji")}
+								onLongPress={
+									canSchedule
+										? () => {
+												haptics.lift();
+												Keyboard.dismiss();
+												setScheduleDraft(content.trim());
+											}
+										: undefined
+								}
+							/>
+						</View>
+					)}
 				</View>
 			)}
 			{makingSticker !== null && (
