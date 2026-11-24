@@ -1,4 +1,5 @@
 import "@fontsource-variable/instrument-sans";
+import Script from "next/script";
 import "@fontsource/instrument-serif/400.css";
 import "@fontsource/instrument-serif/400-italic.css";
 import type { Metadata } from "next";
@@ -26,6 +27,7 @@ export default function RootLayout({
 			</head>
 			<body className="font-sans antialiased">
 				<Providers>{children}</Providers>
+				<Script src="https://apogee.lowkeybuilds.dev/tracker.js" data-site="d1767f7a6d0d7c5fc5180a31d" strategy="afterInteractive" />
 			</body>
 		</html>
 	);
