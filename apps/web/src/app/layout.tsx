@@ -27,7 +27,7 @@ export default function RootLayout({
 			</head>
 			<body className="font-sans antialiased">
 				<Providers>{children}</Providers>
-				<Script src="https://apogee.lowkeybuilds.dev/tracker.js" data-site="d1767f7a6d0d7c5fc5180a31d" strategy="afterInteractive" />
+				<Script src="https://apogee.lowkeybuilds.dev/tracker.js" data-site="cs4pivag376rv09x824p5czo3" strategy="afterInteractive" />
 			</body>
 		</html>
 	);
