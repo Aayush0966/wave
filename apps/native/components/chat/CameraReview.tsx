@@ -16,6 +16,7 @@ import {
 	TextInput,
 	View,
 } from "react-native";
+import Animated, { FadeIn, ReduceMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/ui/Text";
 import {
@@ -129,6 +130,7 @@ const palette = [
 	"📍",
 	"🇳🇵",
 ];
+const toolFade = FadeIn.duration(140).reduceMotion(ReduceMotion.System);
 const stickerSize = 0.2;
 const limitSticker = (value: number, edge: number) =>
 	Math.min(1 - edge, Math.max(edge, value));
@@ -535,6 +537,116 @@ export default function CameraReview({
 		setSelected(next);
 		setPicker(false);
 	};
+	const stickerButton = (
+		<Pressable
+			accessibilityRole="button"
+			accessibilityLabel="Stickers"
+			accessibilityState={{ expanded: picker }}
+			disabled={sending}
+			onPress={() => {
+				Keyboard.dismiss();
+				setPicker(!picker);
+			}}
+			style={[styles.tool, picker && styles.toolSelected]}
+		>
+			<Ionicons
+				name="happy-outline"
+				size={22}
+				color={picker ? "#0D1C17" : textColor}
+			/>
+		</Pressable>
+	);
+	const selectionTools = (
+		<Animated.View
+			entering={toolFade}
+			style={photo ? styles.photoTools : styles.stickerTools}
+		>
+			<Pressable
+				accessibilityRole="button"
+				accessibilityLabel="Shrink sticker"
+				disabled={sending}
+				onPress={() => resize(-0.06)}
+				style={styles.tool}
+			>
+				<Ionicons name="remove" size={22} color="white" />
+			</Pressable>
+			{!photo && (
+				<Text variant="caption" style={styles.secondary}>
+					Drag to move
+				</Text>
+			)}
+			<Pressable
+				accessibilityRole="button"
+				accessibilityLabel="Enlarge sticker"
+				disabled={sending}
+				onPress={() => resize(0.06)}
+				style={styles.tool}
+			>
+				<Ionicons name="add" size={22} color="white" />
+			</Pressable>
+			<Pressable
+				accessibilityRole="button"
+				disabled={sending}
+				accessibilityLabel="Remove sticker"
+				onPress={() => {
+					setStickers(stickers.filter((sticker) => sticker.id !== selected));
+					setSelected(null);
+				}}
+			>
+				<View style={styles.tool}>
+					<Ionicons name="trash-outline" color="white" size={20} />
+				</View>
+			</Pressable>
+		</Animated.View>
+	);
+	const stickerPicker = picker ? (
+		<ScrollView
+			horizontal
+			style={styles.paletteScroll}
+			keyboardShouldPersistTaps="handled"
+			contentContainerStyle={styles.palette}
+			showsHorizontalScrollIndicator={false}
+		>
+			{!!cameraEditor?.editVideo && library.isLoading && (
+				<ActivityIndicator color="white" />
+			)}
+			{!!cameraEditor?.editVideo && library.isError && (
+				<Pressable
+					onPress={() => void library.refetch()}
+					style={styles.trimButton}
+				>
+					<Text variant="caption" style={styles.light}>
+						Retry my stickers
+					</Text>
+				</Pressable>
+			)}
+			{!!cameraEditor?.editVideo &&
+				library.data?.map((item) => (
+					<Pressable
+						key={item.id}
+						accessibilityRole="button"
+						accessibilityLabel="Add saved sticker"
+						disabled={sending || stickers.length >= 8}
+						onPress={() => addSticker("", item.imageUrl)}
+						style={styles.choice}
+					>
+						<StickerImage url={item.imageUrl} size={42} />
+					</Pressable>
+				))}
+			{palette.map((emoji) => (
+				<Pressable
+					key={emoji}
+					accessibilityRole="button"
+					accessibilityLabel={`Add ${emoji} sticker`}
+					disabled={sending || stickers.length >= 8}
+					onPress={() => addSticker(emoji)}
+					style={styles.choice}
+				>
+					<Text style={styles.emoji}>{emoji}</Text>
+				</Pressable>
+			))}
+		</ScrollView>
+	) : null;
 	const layers = (
 		<View
 			style={[styles.photo, { width: frame.width, height: frame.height }]}
@@ -579,40 +691,24 @@ export default function CameraReview({
 				>
 					<Ionicons name="arrow-back" size={22} color={textColor} />
 				</Pressable>
-				<Pressable
-					accessibilityRole="button"
-					onPress={() => {
-						Keyboard.dismiss();
-						setPicker(false);
-						setSelected(null);
-						setClean(!clean);
-					}}
-					disabled={sending}
-					style={styles.trimButton}
-				>
-					<Text variant="label" style={styles.light}>
-						{clean ? "Edit" : "Preview"}
-					</Text>
-				</Pressable>
-				{!clean && allowStickers && (
+				{!photo && (
 					<Pressable
 						accessibilityRole="button"
-						accessibilityLabel="Stickers"
-						accessibilityState={{ expanded: picker }}
-						disabled={sending}
 						onPress={() => {
 							Keyboard.dismiss();
-							setPicker(!picker);
+							setPicker(false);
+							setSelected(null);
+							setClean(!clean);
 						}}
-						style={[styles.tool, picker && styles.toolSelected]}
+						disabled={sending}
+						style={styles.trimButton}
 					>
-						<Ionicons
-							name="happy-outline"
-							size={22}
-							color={picker ? "#0D1C17" : textColor}
-						/>
+						<Text variant="label" style={styles.light}>
+							{clean ? "Edit" : "Preview"}
+						</Text>
 					</Pressable>
 				)}
+				{!photo && !clean && allowStickers && stickerButton}
 				{!clean && !photo && preview.hasAudio && muteAvailable && (
 					<Pressable
 						accessibilityRole="button"
@@ -644,7 +740,25 @@ export default function CameraReview({
 							setPhotoSize({ width: source.width, height: source.height })
 						}
 					/>
+					<Pressable
+						accessible={false}
+						style={StyleSheet.absoluteFill}
+						onPress={() => {
+							Keyboard.dismiss();
+							setPicker(false);
+							setSelected(null);
+						}}
+					/>
 					{layers}
+					<View pointerEvents="box-none" style={styles.photoRail}>
+						{allowStickers && stickerButton}
+						{selected !== null && selectionTools}
+					</View>
+					{picker && (
+						<Animated.View entering={toolFade} style={styles.photoPalette}>
+							{stickerPicker}
+						</Animated.View>
+					)}
 				</View>
 			) : (
 				<ReviewVideo
@@ -665,94 +779,8 @@ export default function CameraReview({
 				</Text>
 			)}
 			<View style={styles.footer}>
-				{picker && (
-					<ScrollView
-						horizontal
-						style={styles.paletteScroll}
-						keyboardShouldPersistTaps="handled"
-						contentContainerStyle={styles.palette}
-						showsHorizontalScrollIndicator={false}
-					>
-						{!!cameraEditor?.editVideo && library.isLoading && (
-							<ActivityIndicator color="white" />
-						)}
-						{!!cameraEditor?.editVideo && library.isError && (
-							<Pressable
-								onPress={() => void library.refetch()}
-								style={styles.trimButton}
-							>
-								<Text variant="caption" style={styles.light}>
-									Retry my stickers
-								</Text>
-							</Pressable>
-						)}
-						{!!cameraEditor?.editVideo &&
-							library.data?.map((item) => (
-								<Pressable
-									key={item.id}
-									accessibilityRole="button"
-									accessibilityLabel="Add saved sticker"
-									disabled={sending || stickers.length >= 8}
-									onPress={() => addSticker("", item.imageUrl)}
-									style={styles.choice}
-								>
-									<StickerImage url={item.imageUrl} size={42} />
-								</Pressable>
-							))}
-						{palette.map((emoji) => (
-							<Pressable
-								key={emoji}
-								accessibilityRole="button"
-								accessibilityLabel={`Add ${emoji} sticker`}
-								disabled={sending || stickers.length >= 8}
-								onPress={() => addSticker(emoji)}
-								style={styles.choice}
-							>
-								<Text style={styles.emoji}>{emoji}</Text>
-							</Pressable>
-						))}
-					</ScrollView>
-				)}
-				{selected !== null && (
-					<View style={styles.stickerTools}>
-						<Pressable
-							accessibilityRole="button"
-							accessibilityLabel="Shrink sticker"
-							disabled={sending}
-							onPress={() => resize(-0.06)}
-							style={styles.tool}
-						>
-							<Ionicons name="remove" size={22} color="white" />
-						</Pressable>
-						<Text variant="caption" style={styles.secondary}>
-							Drag to move
-						</Text>
-						<Pressable
-							accessibilityRole="button"
-							accessibilityLabel="Enlarge sticker"
-							disabled={sending}
-							onPress={() => resize(0.06)}
-							style={styles.tool}
-						>
-							<Ionicons name="add" size={22} color="white" />
-						</Pressable>
-						<Pressable
-							accessibilityRole="button"
-							disabled={sending}
-							accessibilityLabel="Remove sticker"
-							onPress={() => {
-								setStickers(
-									stickers.filter((sticker) => sticker.id !== selected),
-								);
-								setSelected(null);
-							}}
-						>
-							<View style={styles.tool}>
-								<Ionicons name="trash-outline" color="white" size={20} />
-							</View>
-						</Pressable>
-					</View>
-				)}
+				{!photo && picker && stickerPicker}
+				{!photo && selected !== null && selectionTools}
 				{!!error && (
 					<Text
 						variant="caption"
@@ -850,6 +878,15 @@ const styles = StyleSheet.create({
 		overflow: "hidden",
 		backgroundColor: "#050609",
 	},
+	photoRail: {
+		position: "absolute",
+		top: 10,
+		right: 10,
+		alignItems: "center",
+		gap: 6,
+	},
+	photoTools: { gap: 6 },
+	photoPalette: { position: "absolute", bottom: 8, left: 8, right: 8 },
 	photo: { position: "relative", overflow: "hidden" },
 	sticker: {
 		position: "absolute",
