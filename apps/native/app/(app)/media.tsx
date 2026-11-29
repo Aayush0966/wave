@@ -1,0 +1,147 @@
+import { Image } from "expo-image";
+import { router, useLocalSearchParams } from "expo-router";
+import { useVideoPlayer, VideoView } from "expo-video";
+import { useWindowDimensions, View } from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import Animated, {
+	runOnJS,
+	useAnimatedStyle,
+	useSharedValue,
+	withSpring,
+	withTiming,
+} from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { IconButton } from "@/components/ui/IconButton";
+import { mediaSource } from "@/lib/chat-media";
+import { springs } from "@/lib/theme";
+
+function Video({ url }: { url: string }) {
+	const player = useVideoPlayer(mediaSource(url), (instance) =>
+		instance.play(),
+	);
+	return (
+		<VideoView
+			player={player}
+			nativeControls
+			contentFit="contain"
+			accessibilityLabel="Shared video"
+			style={{ flex: 1 }}
+		/>
+	);
+}
+
+/** Full-screen viewer: pinch or double-tap to zoom, drag down to close. */
+export default function MediaScreen() {
+	const { url, kind } = useLocalSearchParams<{ url: string; kind: string }>();
+	const insets = useSafeAreaInsets();
+	const { height } = useWindowDimensions();
+	const scale = useSharedValue(1);
+	const savedScale = useSharedValue(1);
+	const x = useSharedValue(0);
+	const y = useSharedValue(0);
+	const dim = useSharedValue(1);
+
+	const close = () => router.back();
+	const pinch = Gesture.Pinch()
+		.onUpdate((event) => {
+			scale.value = Math.max(1, Math.min(4, savedScale.value * event.scale));
+		})
+		.onEnd(() => {
+			savedScale.value = scale.value;
+			if (scale.value <= 1.02) {
+				x.value = withSpring(0, springs.snappy);
+				y.value = withSpring(0, springs.snappy);
+			}
+		});
+	const pan = Gesture.Pan()
+		.onChange((event) => {
+			x.value += event.changeX;
+			y.value += event.changeY;
+			if (scale.value <= 1)
+				dim.value = Math.max(0.3, 1 - Math.abs(y.value) / height);
+		})
+		.onEnd((event) => {
+			if (
+				scale.value <= 1 &&
+				(Math.abs(y.value) > 120 || Math.abs(event.velocityY) > 1000)
+			) {
+				dim.value = withTiming(0, { duration: 160 });
+				y.value = withTiming(
+					Math.sign(y.value || 1) * height,
+					{ duration: 180 },
+					() => runOnJS(close)(),
+				);
+				return;
+			}
+			if (scale.value <= 1) {
+				x.value = withSpring(0, springs.snappy);
+				y.value = withSpring(0, springs.snappy);
+				dim.value = withTiming(1);
+			}
+		});
+	const doubleTap = Gesture.Tap()
+		.numberOfTaps(2)
+		.onEnd(() => {
+			const zoomed = scale.value > 1;
+			scale.value = withSpring(zoomed ? 1 : 2.5, springs.soft);
+			savedScale.value = zoomed ? 1 : 2.5;
+			if (zoomed) {
+				x.value = withSpring(0, springs.soft);
+				y.value = withSpring(0, springs.soft);
+			}
+		});
+	const gestures = Gesture.Simultaneous(pinch, pan, doubleTap);
+
+	const backdrop = useAnimatedStyle(() => ({ opacity: dim.value }));
+	const content = useAnimatedStyle(() => ({
+		transform: [
+			{ translateX: x.value },
+			{ translateY: y.value },
+			{ scale: scale.value },
+		],
+	}));
+
+	if (!url) return null;
+	return (
+		<View className="flex-1">
+			<Animated.View
+				style={[
+					{ position: "absolute", inset: 0, backgroundColor: "#000" },
+					backdrop,
+				]}
+			/>
+			{kind === "video" ? (
+				<View
+					style={{
+						flex: 1,
+						paddingTop: insets.top + 56,
+						paddingBottom: insets.bottom,
+					}}
+				>
+					<Video url={url} />
+				</View>
+			) : (
+				<GestureDetector gesture={gestures}>
+					<Animated.View style={[{ flex: 1 }, content]}>
+						<Image
+							source={mediaSource(url)}
+							contentFit="contain"
+							accessibilityLabel="Shared image"
+							style={{ flex: 1 }}
+						/>
+					</Animated.View>
+				</GestureDetector>
+			)}
+			<View style={{ position: "absolute", top: insets.top + 8, right: 12 }}>
+				<View className="rounded-full bg-black/50">
+					<IconButton
+						icon="close"
+						label="Close"
+						tone="onMedia"
+						onPress={close}
+					/>
+				</View>
+			</View>
+		</View>
+	);
+}
