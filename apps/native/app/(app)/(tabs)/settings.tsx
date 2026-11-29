@@ -1,0 +1,53 @@
+import Constants from "expo-constants";
+import { View } from "react-native";
+import PageContent from "@/components/dashboard/PageContent";
+import LogoutButton from "@/components/LogoutButton";
+import AppearanceSetting from "@/components/settings/AppearanceSetting";
+import BannerSetting from "@/components/settings/BannerSetting";
+import BlockedPeople from "@/components/settings/BlockedPeople";
+import { Text } from "@/components/ui/Text";
+
+function Section({
+	title,
+	children,
+	first = false,
+}: {
+	title?: string;
+	children: React.ReactNode;
+	first?: boolean;
+}) {
+	return (
+		<View className={first ? "" : "mt-6 border-border border-t-hairline pt-6"}>
+			{title ? (
+				<Text variant="label" tone="muted" accessibilityRole="header">
+					{title}
+				</Text>
+			) : null}
+			{children}
+		</View>
+	);
+}
+
+export default function SettingsScreen() {
+	return (
+		<PageContent title="Settings" description="Just the essentials.">
+			<Section title="Appearance" first>
+				<AppearanceSetting />
+			</Section>
+			<Section>
+				<BannerSetting />
+			</Section>
+			<Section title="Blocked people">
+				<BlockedPeople />
+			</Section>
+			<Section title="Account">
+				<View className="mt-3">
+					<LogoutButton />
+				</View>
+			</Section>
+			<Text variant="meta" tone="subtle" className="mt-8 text-center">
+				Wave {Constants.expoConfig?.version ?? ""}
+			</Text>
+		</PageContent>
+	);
+}

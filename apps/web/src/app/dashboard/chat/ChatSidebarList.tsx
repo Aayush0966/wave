@@ -1,10 +1,9 @@
 "use client";
-import type { MessageFull } from "@wave/db";
-import { type Chat, retainChatChannel, useChatStore } from "@wave/state";
+import { type Chat, useChatStore, useSharedChatList } from "@wave/state";
 import { MessageCircle, Search, X } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import ChatBox from "@/components/dashboard/chat/ChatBox";
 import ChatItemMenu from "@/components/dashboard/chat/ChatItemMenu";
@@ -34,7 +33,6 @@ export default function ChatSidebarList({
 	const router = useRouter();
 	const active = useRef(chatId);
 	active.current = chatId;
-	const received = useRef(new Set<string>());
 	const utils = trpc.useUtils();
 	const query = trpc.chat.getUserChats.useQuery(undefined, {
 		initialData: initialChats,
@@ -42,125 +40,48 @@ export default function ChatSidebarList({
 		refetchInterval: 15000,
 		staleTime: 0,
 	});
-	useEffect(() => {
-		for (const chat of query.data ?? initialChats) {
-			if (chat.lastMessageId) received.current.add(chat.lastMessageId);
-		}
-		useChatStore.getState().setChats(query.data ?? initialChats);
-	}, [query.data, initialChats]);
-	useEffect(() => {
-		const channelName = `private-user-${userId}`;
-		const channel = pusherClient.subscribe(channelName);
-		const refresh = () => {
+	useSharedChatList({
+		userId,
+		chats: query.data ?? initialChats,
+		pusherClient,
+		isReading: (id) =>
+			active.current === id &&
+			document.hasFocus() &&
+			document.visibilityState === "visible",
+		onListChanged: () => {
 			void utils.chat.getUserChats.invalidate();
-		};
-		const hidden = ({
-			chatId,
-			messageId,
-		}: {
-			chatId: string;
-			messageId: string;
-		}) => {
-			useChatStore.getState().hideMessage(chatId, messageId);
-			refresh();
-		};
-		channel.bind("chat-list-updated", refresh);
-		channel.bind("pusher:subscription_succeeded", refresh);
-		channel.bind("message-hidden", hidden);
-		return () => {
-			channel.unbind("chat-list-updated", refresh);
-			channel.unbind("pusher:subscription_succeeded", refresh);
-			channel.unbind("message-hidden", hidden);
-			pusherClient.unsubscribe(channelName);
-		};
-	}, [userId, utils]);
-	const chatIds = (query.data ?? initialChats).map((chat) => chat.id).join(",");
-	useEffect(() => {
-		const cleanups = chatIds
-			.split(",")
-			.filter(Boolean)
-			.map((id) => {
-				const { channel, release } = retainChatChannel(pusherClient, id);
-				const onNew = (message: MessageFull) => {
-					if (received.current.has(message.id)) return;
-					received.current.add(message.id);
-					if (received.current.size > 5000)
-						received.current.delete(
-							received.current.values().next().value ?? "",
-						);
-					const chat = useChatStore
-						.getState()
-						.chats.find((chat) => chat.id === id);
-					if (!chat) return;
-					const reading =
-						active.current === id &&
-						document.hasFocus() &&
-						document.visibilityState === "visible";
-					const own = message.senderId === chat.participantId;
-					const seen = message.seenBy.some(
-						(record) => record.chatParticipantId === chat.participantId,
-					);
-					useChatStore
-						.getState()
-						.incrementUnreadCount(id, own || reading || seen ? 0 : 1, message);
-					if (
-						!own &&
-						!reading &&
-						!seen &&
-						!preferencesRef.current[id]?.muted &&
-						!chat.isBlocked
-					) {
-						const title = chat.name || chat.title || "New message";
-						const description =
-							message.content ||
-							(message.messageType === "IMAGE"
-								? "Shared a photo"
-								: "Shared a video");
-						toast(title, {
-							description,
-							action: {
-								label: "Open",
-								onClick: () => router.push(`/dashboard/chat/${id}`),
-							},
-						});
-						if (
-							!document.hasFocus() &&
-							"Notification" in window &&
-							Notification.permission === "granted" &&
-							notificationsEnabled()
-						) {
-							const notification = new Notification(title, {
-								body: description,
-								tag: message.id,
-							});
-							notification.onclick = () => {
-								window.focus();
-								router.push(`/dashboard/chat/${id}`);
-								notification.close();
-							};
-						}
-					}
-				};
-				const unsent = (message: MessageFull) => {
-					useChatStore.getState().applyUnsentMessage(message);
-					void utils.chat.getUserChats.invalidate();
-				};
-				const edited = (message: MessageFull) =>
-					useChatStore.getState().updateMessage(message);
-				channel.bind("new-message", onNew);
-				channel.bind("message-unsent", unsent);
-				channel.bind("message-edited", edited);
-				return () => {
-					release();
-					channel.unbind("new-message", onNew);
-					channel.unbind("message-unsent", unsent);
-					channel.unbind("message-edited", edited);
-				};
+		},
+		onIncoming: (chat, message) => {
+			if (preferencesRef.current[chat.id]?.muted) return;
+			const title = chat.name || chat.title || "New message";
+			const description =
+				message.content ||
+				(message.messageType === "IMAGE" ? "Shared a photo" : "Shared a video");
+			toast(title, {
+				description,
+				action: {
+					label: "Open",
+					onClick: () => router.push(`/dashboard/chat/${chat.id}`),
+				},
 			});
-		return () => {
-			for (const cleanup of cleanups) cleanup();
-		};
-	}, [chatIds, router, utils]);
+			if (
+				!document.hasFocus() &&
+				"Notification" in window &&
+				Notification.permission === "granted" &&
+				notificationsEnabled()
+			) {
+				const notification = new Notification(title, {
+					body: description,
+					tag: message.id,
+				});
+				notification.onclick = () => {
+					window.focus();
+					router.push(`/dashboard/chat/${chat.id}`);
+					notification.close();
+				};
+			}
+		},
+	});
 	const allChats = chats.length ? chats : (query.data ?? initialChats);
 	const unreadChats = allChats.filter(
 		(chat) => chat.unseenMessageCount > 0,

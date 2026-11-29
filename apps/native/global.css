@@ -2,49 +2,39 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Wave design tokens: ink neutrals with one emerald accent, matching the web brand. Keep in sync with lib/theme.ts. */
 @layer base {
 	:root {
-		--background: 0 0% 100%;
-		--foreground: 222.2 84% 4.9%;
-		--card: 0 0% 100%;
-		--card-foreground: 222.2 84% 4.9%;
-		--popover: 0 0% 100%;
-		--popover-foreground: 222.2 84% 4.9%;
-		--primary: 221.2 83.2% 53.3%;
-		--primary-foreground: 210 40% 98%;
-		--secondary: 210 40% 96%;
-		--secondary-foreground: 222.2 84% 4.9%;
-		--muted: 210 40% 96%;
-		--muted-foreground: 215.4 16.3% 40%;
-		--accent: 210 40% 96%;
-		--accent-foreground: 222.2 84% 4.9%;
-		--destructive: 0 84.2% 60.2%;
-		--destructive-foreground: 210 40% 98%;
-		--border: 214.3 31.8% 91.4%;
-		--input: 214.3 31.8% 91.4%;
-		--ring: 221.2 83.2% 53.3%;
-		--radius: 8px;
+		--background: 246 247 246;
+		--surface: 255 255 255;
+		--raised: 236 240 238;
+		--border: 223 228 225;
+		--foreground: 14 17 19;
+		--muted: 95 107 102;
+		--subtle: 146 156 151;
+		--accent: 5 150 105;
+		--accent-soft: 209 250 229;
+		--accent-ink: 6 95 70;
+		--bubble-own: 4 120 87;
+		--bubble-own-foreground: 255 255 255;
+		--danger: 220 38 38;
+		--warning: 180 83 9;
 	}
 
 	.dark:root {
-		--background: 222.2 84% 4.9%;
-		--foreground: 210 40% 98%;
-		--card: 222.2 84% 4.9%;
-		--card-foreground: 210 40% 98%;
-		--popover: 222.2 84% 4.9%;
-		--popover-foreground: 210 40% 98%;
-		--primary: 217.2 91.2% 59.8%;
-		--primary-foreground: 222.2 84% 4.9%;
-		--secondary: 217.2 32.6% 17.5%;
-		--secondary-foreground: 210 40% 98%;
-		--muted: 217.2 32.6% 17.5%;
-		--muted-foreground: 215 20.2% 70%;
-		--accent: 217.2 32.6% 17.5%;
-		--accent-foreground: 210 40% 98%;
-		--destructive: 0 72% 51%;
-		--destructive-foreground: 210 40% 98%;
-		--border: 217.2 32.6% 17.5%;
-		--input: 217.2 32.6% 17.5%;
-		--ring: 224.3 76.3% 94.1%;
+		--background: 10 12 14;
+		--surface: 19 22 25;
+		--raised: 29 33 37;
+		--border: 38 43 48;
+		--foreground: 242 244 245;
+		--muted: 139 148 156;
+		--subtle: 94 102 110;
+		--accent: 52 211 153;
+		--accent-soft: 6 44 34;
+		--accent-ink: 110 231 183;
+		--bubble-own: 16 185 129;
+		--bubble-own-foreground: 2 31 22;
+		--danger: 248 113 113;
+		--warning: 251 191 36;
 	}
 }

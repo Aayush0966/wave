@@ -1,0 +1,413 @@
+import { Ionicons } from "@expo/vector-icons";
+import type { MessageFull } from "@wave/db";
+import { MESSAGE_REACTION_EMOJIS } from "@wave/db/schemas/message.schemas";
+import { useChatStore } from "@wave/state";
+import { BlurView } from "expo-blur";
+import * as Clipboard from "expo-clipboard";
+import { useEffect, useState } from "react";
+import {
+	ActivityIndicator,
+	Modal,
+	Pressable,
+	useWindowDimensions,
+	View,
+} from "react-native";
+import Animated, {
+	Easing,
+	FadeIn,
+	runOnJS,
+	useAnimatedStyle,
+	useSharedValue,
+	withSpring,
+	withTiming,
+	ZoomIn,
+} from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import type { IconName } from "@/components/ui/IconButton";
+import { Text } from "@/components/ui/Text";
+import { deserializeMessage } from "@/lib/deserialize-message";
+import { isUnsent } from "@/lib/message-format";
+import { springs, useTheme } from "@/lib/theme";
+import { toast } from "@/lib/toast";
+import { trpc } from "@/lib/trpc-client";
+import { type BubbleRect, MessageBubble } from "./Message";
+import { useReact } from "./MessageReactions";
+
+const BAR_HEIGHT = 52;
+const ITEM_HEIGHT = 48;
+const MENU_WIDTH = 232;
+const GAP = 10;
+
+type Target = { message: MessageFull; rect: BubbleRect };
+
+function MenuItem({
+	label,
+	icon,
+	onPress,
+	destructive = false,
+	pending = false,
+	disabled = false,
+	first = false,
+}: {
+	label: string;
+	icon: IconName;
+	onPress: () => void;
+	destructive?: boolean;
+	pending?: boolean;
+	disabled?: boolean;
+	first?: boolean;
+}) {
+	const { colors } = useTheme();
+	const color = destructive ? colors.danger : colors.foreground;
+	return (
+		<Pressable
+			accessibilityRole="button"
+			accessibilityState={{ disabled, busy: pending }}
+			disabled={disabled}
+			onPress={onPress}
+			className={`flex-row items-center justify-between px-4 active:bg-raised ${first ? "" : "border-border border-t"}`}
+			style={{ height: ITEM_HEIGHT, opacity: disabled && !pending ? 0.5 : 1 }}
+		>
+			<Text variant="body" tone={destructive ? "danger" : "default"}>
+				{label}
+			</Text>
+			{pending ? (
+				<ActivityIndicator size="small" color={color} />
+			) : (
+				<Ionicons name={icon} size={19} color={color} />
+			)}
+		</Pressable>
+	);
+}
+
+function Overlay({
+	target,
+	currentUserId,
+	participantNames,
+	onClose,
+}: {
+	target: Target;
+	currentUserId: string;
+	participantNames: Readonly<Record<string, string>>;
+	onClose: () => void;
+}) {
+	const { dark } = useTheme();
+	const insets = useSafeAreaInsets();
+	const screen = useWindowDimensions();
+	const { rect } = target;
+	// Read live so a reaction or edit arriving while the menu is open shows up in the preview.
+	const message =
+		useChatStore((state) => state.messagesById[target.message.id]) ??
+		target.message;
+	const own = message.senderId === currentUserId;
+	const unsent = isUnsent(message);
+	const [mode, setMode] = useState<"main" | "delete">("main");
+	const [error, setError] = useState<string | null>(null);
+	const {
+		react,
+		ownReaction,
+		disabled: reactDisabled,
+	} = useReact(message, currentUserId);
+	const utils = trpc.useUtils();
+	const progress = useSharedValue(0);
+	const lift = useSharedValue(0);
+
+	const close = () => {
+		progress.value = withTiming(
+			0,
+			{ duration: 160, easing: Easing.in(Easing.quad) },
+			(done) => {
+				if (done) runOnJS(onClose)();
+			},
+		);
+		lift.value = withTiming(0, { duration: 160 });
+	};
+	const hide = trpc.message.hide.useMutation({
+		onSuccess: ({ chatId, messageId }) => {
+			useChatStore.getState().hideMessage(chatId, messageId);
+			void utils.chat.getUserChats.invalidate();
+			close();
+		},
+		onError: () => setError("Could not delete this message. Please try again."),
+	});
+	const remove = trpc.message.unsend.useMutation({
+		onSuccess: (removed) => {
+			useChatStore.getState().applyUnsentMessage(deserializeMessage(removed));
+			void utils.chat.getUserChats.invalidate();
+			close();
+		},
+		onError: () =>
+			setError("Could not delete this message for everyone. Please try again."),
+	});
+	const busy = hide.isPending || remove.isPending;
+
+	useEffect(() => {
+		progress.value = withTiming(1, { duration: 200 });
+		lift.value = withSpring(1, springs.snappy);
+	}, [progress, lift]);
+
+	const items =
+		mode === "delete" ? (own && !unsent ? 2 : 1) : unsent ? 1 : own ? 4 : 3;
+	const menuHeight = items * ITEM_HEIGHT + (error ? 44 : 0);
+	const previewHeight = Math.min(rect.height, screen.height * 0.42);
+	const showBar = !unsent;
+	// Keep the bubble where it was when everything fits; otherwise slide it just enough.
+	const minTop = insets.top + 12 + (showBar ? BAR_HEIGHT + GAP : 0);
+	const maxTop =
+		screen.height - insets.bottom - 16 - menuHeight - GAP - previewHeight;
+	const top = Math.max(minTop, Math.min(rect.y, maxTop));
+	const side = own
+		? { right: Math.max(12, screen.width - rect.x - rect.width) }
+		: { left: Math.max(12, rect.x) };
+
+	const backdrop = useAnimatedStyle(() => ({ opacity: progress.value }));
+	const bubble = useAnimatedStyle(() => ({
+		transform: [
+			{ translateY: (rect.y - top) * (1 - lift.value) },
+			{ scale: 1 + lift.value * 0.03 },
+		],
+	}));
+	const chrome = useAnimatedStyle(() => ({
+		opacity: progress.value,
+		transform: [{ scale: 0.92 + progress.value * 0.08 }],
+	}));
+
+	return (
+		<Modal
+			transparent
+			visible
+			statusBarTranslucent
+			navigationBarTranslucent
+			animationType="none"
+			onRequestClose={close}
+		>
+			<Animated.View style={[{ flex: 1 }, backdrop]}>
+				<BlurView
+					intensity={dark ? 40 : 30}
+					tint={dark ? "dark" : "light"}
+					experimentalBlurMethod="dimezisBlurView"
+					style={{ position: "absolute", inset: 0 }}
+				/>
+				<Pressable
+					accessibilityRole="button"
+					accessibilityLabel="Close message options"
+					onPress={close}
+					style={{
+						position: "absolute",
+						inset: 0,
+						backgroundColor: dark ? "rgba(0,0,0,0.45)" : "rgba(10,12,14,0.18)",
+					}}
+				/>
+			</Animated.View>
+
+			{showBar && (
+				<Animated.View
+					style={[
+						{
+							position: "absolute",
+							top: top - BAR_HEIGHT - GAP,
+							...side,
+						},
+						chrome,
+					]}
+				>
+					<View
+						accessibilityRole="toolbar"
+						accessibilityLabel="Reactions"
+						className="flex-row items-center gap-0.5 rounded-full border border-border bg-surface px-1.5"
+						style={{ height: BAR_HEIGHT }}
+					>
+						{MESSAGE_REACTION_EMOJIS.map((emoji, index) => {
+							const selected = ownReaction?.emoji === emoji;
+							return (
+								<Animated.View
+									key={emoji}
+									entering={ZoomIn.delay(40 + index * 28)
+										.springify()
+										.damping(11)}
+								>
+									<Pressable
+										accessibilityRole="button"
+										accessibilityLabel={`React with ${emoji}`}
+										accessibilityState={{ selected, disabled: reactDisabled }}
+										disabled={reactDisabled}
+										onPress={() => {
+											react(emoji);
+											close();
+										}}
+										className={`h-11 w-11 items-center justify-center rounded-full ${selected ? "bg-accent-soft" : "active:bg-raised"}`}
+									>
+										<Text style={{ fontSize: 26, lineHeight: 32 }}>
+											{emoji}
+										</Text>
+									</Pressable>
+								</Animated.View>
+							);
+						})}
+					</View>
+				</Animated.View>
+			)}
+
+			<Animated.View
+				pointerEvents="none"
+				style={[
+					{
+						position: "absolute",
+						top,
+						left: rect.x,
+						width: rect.width,
+						maxHeight: previewHeight,
+						overflow: "hidden",
+						borderRadius: 20,
+					},
+					bubble,
+				]}
+			>
+				<MessageBubble
+					message={message}
+					own={own}
+					participantNames={participantNames}
+					currentUserId={currentUserId}
+				/>
+			</Animated.View>
+
+			<Animated.View
+				style={[
+					{
+						position: "absolute",
+						top: top + previewHeight + GAP,
+						width: MENU_WIDTH,
+						...side,
+					},
+					chrome,
+				]}
+			>
+				<View
+					accessibilityRole="menu"
+					className="overflow-hidden rounded-md border border-border bg-surface"
+					style={{
+						shadowColor: "#000",
+						shadowOpacity: 0.2,
+						shadowRadius: 24,
+						shadowOffset: { width: 0, height: 12 },
+						elevation: 12,
+					}}
+				>
+					{mode === "main" ? (
+						<Animated.View key="main" entering={FadeIn.duration(140)}>
+							{!unsent && (
+								<MenuItem
+									first
+									label="Reply"
+									icon="arrow-undo-outline"
+									onPress={() => {
+										useChatStore
+											.getState()
+											.setReplyDraft(message.chatId, message);
+										close();
+									}}
+								/>
+							)}
+							{own && !unsent && (
+								<MenuItem
+									label="Edit"
+									icon="create-outline"
+									onPress={() => {
+										useChatStore
+											.getState()
+											.setEditDraft(message.chatId, message);
+										close();
+									}}
+								/>
+							)}
+							{!unsent && (
+								<MenuItem
+									label="Copy"
+									icon="copy-outline"
+									disabled={!message.content}
+									onPress={() => {
+										void Clipboard.setStringAsync(message.content ?? "");
+										toast.success("Copied to clipboard");
+										close();
+									}}
+								/>
+							)}
+							<MenuItem
+								first={unsent}
+								label="Delete"
+								icon="trash-outline"
+								destructive
+								onPress={() => setMode("delete")}
+							/>
+						</Animated.View>
+					) : (
+						<Animated.View key="delete" entering={FadeIn.duration(140)}>
+							<MenuItem
+								first
+								label={hide.isPending ? "Deleting…" : "Delete for me"}
+								icon="eye-off-outline"
+								destructive
+								pending={hide.isPending}
+								disabled={busy}
+								onPress={() => {
+									setError(null);
+									hide.mutate({
+										chatId: message.chatId,
+										messageId: message.id,
+									});
+								}}
+							/>
+							{own && !unsent && (
+								<MenuItem
+									label={remove.isPending ? "Deleting…" : "Delete for everyone"}
+									icon="trash-outline"
+									destructive
+									pending={remove.isPending}
+									disabled={busy}
+									onPress={() => {
+										setError(null);
+										remove.mutate({ messageId: message.id });
+									}}
+								/>
+							)}
+							{error && (
+								<View
+									accessibilityRole="alert"
+									className="border-border border-t px-4 py-3"
+								>
+									<Text variant="caption" tone="danger">
+										{error}
+									</Text>
+								</View>
+							)}
+						</Animated.View>
+					)}
+				</View>
+			</Animated.View>
+		</Modal>
+	);
+}
+
+/** Long-press menu: reactions above the lifted bubble, actions below. */
+export default function MessageActions({
+	target,
+	currentUserId,
+	participantNames,
+	onClose,
+}: {
+	target: Target | null;
+	currentUserId: string;
+	participantNames: Readonly<Record<string, string>>;
+	onClose: () => void;
+}) {
+	if (!target) return null;
+	return (
+		<Overlay
+			key={target.message.id}
+			target={target}
+			currentUserId={currentUserId}
+			participantNames={participantNames}
+			onClose={onClose}
+		/>
+	);
+}
