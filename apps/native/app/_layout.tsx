@@ -1,74 +1,97 @@
+import "../global.css";
+import { Inter_400Regular } from "@expo-google-fonts/inter/400Regular";
+import { Inter_500Medium } from "@expo-google-fonts/inter/500Medium";
+import { Inter_600SemiBold } from "@expo-google-fonts/inter/600SemiBold";
+import { Sora_600SemiBold } from "@expo-google-fonts/sora/600SemiBold";
+import { Sora_700Bold } from "@expo-google-fonts/sora/700Bold";
 import {
 	DarkTheme,
 	DefaultTheme,
 	type Theme,
 	ThemeProvider,
 } from "@react-navigation/native";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
+import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
+import { useEffect, useState } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import "../global.css";
-import React, { useRef } from "react";
-import { Platform } from "react-native";
+import { KeyboardProvider } from "react-native-keyboard-controller";
+import { Toaster } from "@/components/ui/Toaster";
 import { setAndroidNavigationBar } from "@/lib/android-navigation-bar";
-import { NAV_THEME } from "@/lib/constants";
-import { useColorScheme } from "@/lib/use-color-scheme";
-import { queryClient } from "@/utils/trpc";
+import { restorePreferences } from "@/lib/appearance";
+import { authClient } from "@/lib/auth-client";
+import { palette, useTheme } from "@/lib/theme";
+import { TRPCProvider } from "@/lib/trpc-client";
 
-const LIGHT_THEME: Theme = {
-	...DefaultTheme,
-	colors: NAV_THEME.light,
-};
-const DARK_THEME: Theme = {
-	...DarkTheme,
-	colors: NAV_THEME.dark,
-};
+void SplashScreen.preventAutoHideAsync();
 
-export const unstable_settings = {
-	initialRouteName: "(drawer)",
+const navigationTheme = (dark: boolean): Theme => {
+	const base = dark ? DarkTheme : DefaultTheme;
+	const colors = dark ? palette.dark : palette.light;
+	return {
+		...base,
+		colors: {
+			...base.colors,
+			primary: colors.accent,
+			background: colors.background,
+			card: colors.surface,
+			text: colors.foreground,
+			border: colors.border,
+			notification: colors.accent,
+		},
+	};
 };
 
 export default function RootLayout() {
-	const hasMounted = useRef(false);
-	const { colorScheme, isDarkColorScheme } = useColorScheme();
-	const [isColorSchemeLoaded, setIsColorSchemeLoaded] = React.useState(false);
+	const [fontsLoaded, fontError] = useFonts({
+		Inter_400Regular,
+		Inter_500Medium,
+		Inter_600SemiBold,
+		Sora_600SemiBold,
+		Sora_700Bold,
+	});
+	const [preferencesReady, setPreferencesReady] = useState(false);
+	const { data: session, isPending } = authClient.useSession();
+	const { dark, colors } = useTheme();
+	const ready = (fontsLoaded || !!fontError) && preferencesReady && !isPending;
 
-	useIsomorphicLayoutEffect(() => {
-		if (hasMounted.current) {
-			return;
-		}
-
-		if (Platform.OS === "web") {
-			document.documentElement.classList.add("bg-background");
-		}
-		setAndroidNavigationBar(colorScheme);
-		setIsColorSchemeLoaded(true);
-		hasMounted.current = true;
+	useEffect(() => {
+		void restorePreferences().finally(() => setPreferencesReady(true));
 	}, []);
+	useEffect(() => {
+		void setAndroidNavigationBar(dark ? "dark" : "light");
+	}, [dark]);
+	useEffect(() => {
+		if (ready) void SplashScreen.hideAsync();
+	}, [ready]);
 
-	if (!isColorSchemeLoaded) {
-		return null;
-	}
+	if (!ready) return null;
 	return (
-		<QueryClientProvider client={queryClient}>
-			<ThemeProvider value={isDarkColorScheme ? DARK_THEME : LIGHT_THEME}>
-				<StatusBar style={isDarkColorScheme ? "light" : "dark"} />
-				<GestureHandlerRootView style={{ flex: 1 }}>
-					<Stack>
-						<Stack.Screen name="(drawer)" options={{ headerShown: false }} />
-						<Stack.Screen
-							name="modal"
-							options={{ title: "Modal", presentation: "modal" }}
-						/>
-					</Stack>
-				</GestureHandlerRootView>
-			</ThemeProvider>
-		</QueryClientProvider>
+		<GestureHandlerRootView
+			style={{ flex: 1, backgroundColor: colors.background }}
+		>
+			<KeyboardProvider>
+				<TRPCProvider>
+					<ThemeProvider value={navigationTheme(dark)}>
+						<StatusBar style={dark ? "light" : "dark"} />
+						<Stack
+							screenOptions={{
+								headerShown: false,
+								contentStyle: { backgroundColor: colors.background },
+							}}
+						>
+							<Stack.Protected guard={!!session}>
+								<Stack.Screen name="(app)" />
+							</Stack.Protected>
+							<Stack.Protected guard={!session}>
+								<Stack.Screen name="(auth)" options={{ animation: "fade" }} />
+							</Stack.Protected>
+						</Stack>
+						<Toaster />
+					</ThemeProvider>
+				</TRPCProvider>
+			</KeyboardProvider>
+		</GestureHandlerRootView>
 	);
 }
-
-const useIsomorphicLayoutEffect =
-	Platform.OS === "web" && typeof window === "undefined"
-		? React.useEffect
-		: React.useLayoutEffect;

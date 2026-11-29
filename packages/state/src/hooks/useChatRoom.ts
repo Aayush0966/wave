@@ -15,6 +15,22 @@ type SharedChatRoomOptions = {
 	pusherClient: Pusher;
 	onMarkAsSeen: (messageIds: string[]) => Promise<void>;
 	onResync: () => Promise<void>;
+	/** Calls back when the app returns to the foreground or regains network; defaults to browser events. */
+	subscribeToForeground?: (onForeground: () => void) => () => void;
+};
+
+const subscribeToBrowserForeground = (onForeground: () => void) => {
+	const focus = () => {
+		if (document.visibilityState === "visible") onForeground();
+	};
+	window.addEventListener("focus", focus);
+	window.addEventListener("online", focus);
+	document.addEventListener("visibilitychange", focus);
+	return () => {
+		window.removeEventListener("focus", focus);
+		window.removeEventListener("online", focus);
+		document.removeEventListener("visibilitychange", focus);
+	};
 };
 
 export function useSharedChatRoom(options: SharedChatRoomOptions) {
@@ -122,12 +138,9 @@ export function useSharedChatRoom(options: SharedChatRoomOptions) {
 		pusherClient.connection.bind("state_change", connection);
 		useChatStore.setState({ connectionState: pusherClient.connection.state });
 		if (channel.subscribed) subscribed();
-		const focus = () => {
-			if (document.visibilityState === "visible") void resync();
-		};
-		window.addEventListener("focus", focus);
-		window.addEventListener("online", focus);
-		document.addEventListener("visibilitychange", focus);
+		const unsubscribeForeground = (
+			latest.current.subscribeToForeground ?? subscribeToBrowserForeground
+		)(() => void resync());
 		const interval = setInterval(() => {
 			if (latest.current.isFocused) void resync();
 		}, 15000);
@@ -135,9 +148,7 @@ export function useSharedChatRoom(options: SharedChatRoomOptions) {
 			recovery.dispose();
 			release();
 			clearInterval(interval);
-			window.removeEventListener("focus", focus);
-			window.removeEventListener("online", focus);
-			document.removeEventListener("visibilitychange", focus);
+			unsubscribeForeground();
 			pusherClient.connection.unbind("state_change", connection);
 			channel.unbind("pusher:subscription_succeeded", subscribed);
 			channel.unbind("pusher:member_added", presence);
