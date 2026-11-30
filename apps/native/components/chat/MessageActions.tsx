@@ -185,7 +185,6 @@ function Overlay({
 				<BlurView
 					intensity={dark ? 40 : 30}
 					tint={dark ? "dark" : "light"}
-					experimentalBlurMethod="dimezisBlurView"
 					style={{ position: "absolute", inset: 0 }}
 				/>
 				<Pressable

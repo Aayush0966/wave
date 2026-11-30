@@ -1,11 +1,16 @@
 import { forwardRef, useState } from "react";
-import { TextInput, type TextInputProps, View } from "react-native";
+import {
+	TextInput,
+	type TextInputInstance,
+	type TextInputProps,
+	View,
+} from "react-native";
 import { useTheme } from "@/lib/theme";
 import { Text } from "./Text";
 
 /** Labelled input whose border carries focus and error state, so neither depends on color alone. */
 export const TextField = forwardRef<
-	TextInput,
+	TextInputInstance,
 	TextInputProps & { label: string; error?: string | null }
 >(function TextField({ label, error, onFocus, onBlur, ...props }, ref) {
 	const { colors } = useTheme();

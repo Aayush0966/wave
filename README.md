@@ -73,7 +73,7 @@ wave/
 - `pnpm dev`: Start all applications in development mode
 - `pnpm build`: Build all applications
 - `pnpm check-types`: Check TypeScript types across all apps
-- `pnpm dev:native`: Start the React Native/Expo development server
+- `pnpm dev:native`: Start Expo and the Wave API together. On a phone, set `EXPO_PUBLIC_SERVER_URL` in `apps/native/.env` to your computer’s LAN address on port 1234.
 - `pnpm db:push`: Push schema changes to database
 - `pnpm db:studio`: Open database studio UI
 - `pnpm check`: Run Biome formatting and linting

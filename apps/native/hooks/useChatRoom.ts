@@ -1,7 +1,7 @@
 import NetInfo from "@react-native-community/netinfo";
-import { useIsFocused } from "@react-navigation/native";
 import type { MessageFull } from "@wave/db";
 import { useChatStore, useSharedChatRoom } from "@wave/state";
+import { useIsFocused } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { deserializeMessage } from "@/lib/deserialize-message";

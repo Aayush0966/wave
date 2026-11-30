@@ -1,42 +1,57 @@
 import { useForm } from "@tanstack/react-form";
 import { router } from "expo-router";
-import { useRef } from "react";
-import { type TextInput, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Keyboard, type TextInputInstance, View } from "react-native";
 import z from "zod";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import { TextField } from "@/components/ui/TextField";
 import { authClient } from "@/lib/auth-client";
+import {
+	type BiometricAccount,
+	getBiometricAccount,
+	signInWithBiometrics,
+} from "@/lib/biometric-sign-in";
 import { queryClient } from "@/lib/query-client";
 import { toast } from "@/lib/toast";
 
 export default function SignInForm() {
-	const passwordRef = useRef<TextInput>(null);
+	const passwordRef = useRef<TextInputInstance>(null);
+	const [biometricAccount, setBiometricAccount] =
+		useState<BiometricAccount | null>(null);
+	const [biometricPending, setBiometricPending] = useState(false);
+	const biometricInProgress = useRef(false);
+	useEffect(() => {
+		void getBiometricAccount().then(setBiometricAccount, () => {});
+	}, []);
+
 	const form = useForm({
 		defaultValues: {
 			email: "",
 			password: "",
 		},
 		onSubmit: async ({ value }) => {
-			await authClient.signIn.email(
-				{
+			if (biometricInProgress.current) return;
+			try {
+				const { error } = await authClient.signIn.email({
 					email: value.email.trim(),
 					password: value.password,
-				},
-				{
-					onSuccess: () => {
-						form.reset();
-						void queryClient.invalidateQueries();
-					},
-					onError: (error) => {
-						toast.error(
-							error.error.message ||
-								error.error.statusText ||
-								"Could not sign in. Please try again.",
-						);
-					},
-				},
-			);
+				});
+				if (error) {
+					toast.error(
+						error.message ||
+							error.statusText ||
+							"Could not sign in. Please try again.",
+					);
+					return;
+				}
+				form.reset();
+				void queryClient.invalidateQueries();
+			} catch {
+				toast.error(
+					"Couldn’t reach Wave. Check your connection and try again.",
+				);
+			}
 		},
 		validators: {
 			onSubmit: z.object({
@@ -45,6 +60,41 @@ export default function SignInForm() {
 			}),
 		},
 	});
+
+	const handleBiometricSignIn = async () => {
+		if (
+			!biometricAccount ||
+			biometricInProgress.current ||
+			form.state.isSubmitting
+		)
+			return;
+		biometricInProgress.current = true;
+		setBiometricPending(true);
+		Keyboard.dismiss();
+		try {
+			const result = await signInWithBiometrics(biometricAccount);
+			if (result === "signed-in") {
+				void queryClient.invalidateQueries();
+			} else if (result === "invalid") {
+				setBiometricAccount(null);
+				toast.error("Biometric sign-in needs setup", {
+					description:
+						"Sign in with your password and set it up again in Settings.",
+				});
+			} else if (result === "unavailable") {
+				toast.error("Biometrics unavailable", {
+					description: "Try again or sign in with your password.",
+				});
+			}
+		} catch {
+			toast.error("Could not sign in with biometrics", {
+				description: "Try again or sign in with your password.",
+			});
+		} finally {
+			biometricInProgress.current = false;
+			setBiometricPending(false);
+		}
+	};
 
 	return (
 		<View className="gap-5">
@@ -86,14 +136,29 @@ export default function SignInForm() {
 			</form.Field>
 			<form.Subscribe>
 				{(state) => (
-					<View className="mt-2">
+					<View className="mt-2 gap-2">
 						<Button
 							label="Sign in"
 							pendingLabel="Signing in…"
 							pending={state.isSubmitting}
-							disabled={!state.canSubmit}
+							disabled={!state.canSubmit || biometricPending}
 							onPress={() => void form.handleSubmit()}
 						/>
+						{biometricAccount && (
+							<>
+								<Button
+									label="Sign in with biometrics"
+									pendingLabel="Signing in…"
+									variant="secondary"
+									pending={biometricPending}
+									disabled={state.isSubmitting}
+									onPress={() => void handleBiometricSignIn()}
+								/>
+								<Text variant="caption" tone="muted" className="text-center">
+									{biometricAccount.email}
+								</Text>
+							</>
+						)}
 					</View>
 				)}
 			</form.Subscribe>
@@ -105,6 +170,7 @@ export default function SignInForm() {
 					label="Sign up"
 					variant="ghost"
 					compact
+					disabled={biometricPending}
 					onPress={() => router.replace("/sign-up")}
 				/>
 			</View>

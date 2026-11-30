@@ -25,7 +25,9 @@ const EMPTY_IDS: string[] = [];
 const AWAY_OFFSET = 400;
 // Temporary and saved copies share a client id, so the cell survives the swap without re-animating.
 const messageKey = (message: MessageFull) =>
-	message.clientMessageId ?? message.id;
+	message.clientMessageId
+		? `${message.senderId}:${message.clientMessageId}`
+		: message.id;
 
 function DaySeparator({ date }: { date: Date }) {
 	return (
@@ -80,7 +82,7 @@ const MessageList = ({
 		[messageIds, messagesById],
 	);
 	// Inverted list: newest first, so the conversation sits on the composer.
-	const data = useMemo(() => messages.toReversed(), [messages]);
+	const data = useMemo(() => [...messages].reverse(), [messages]);
 
 	useChatRoom(chatId, senderId, messages);
 	const { loadMore, loadUntilMessage, hasMore, isLoading } =
@@ -220,7 +222,7 @@ const MessageList = ({
 								This is the start of your conversation with {otherName}.
 							</Text>
 						</View>
-					) : null
+					) : undefined
 				}
 				ListEmptyComponent={
 					<View className="flex-1 items-center justify-center px-10">

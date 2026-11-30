@@ -20,7 +20,7 @@ export default function PeopleList({ chats }: { chats: Chat[] }) {
 		if (chat.otherUserId && !byPerson.has(chat.otherUserId))
 			byPerson.set(chat.otherUserId, chat);
 	}
-	const contacts = [...byPerson.values()].toSorted((a, b) =>
+	const contacts = [...byPerson.values()].sort((a, b) =>
 		(a.name || "").localeCompare(b.name || ""),
 	);
 	const term = search.trim().toLocaleLowerCase();

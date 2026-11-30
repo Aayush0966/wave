@@ -4,7 +4,13 @@ import { useChatStore } from "@wave/state";
 import * as Crypto from "expo-crypto";
 import { Image } from "expo-image";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, TextInput, View } from "react-native";
+import {
+	ActivityIndicator,
+	Pressable,
+	TextInput,
+	type TextInputInstance,
+	View,
+} from "react-native";
 import Animated, {
 	FadeInDown,
 	FadeOutDown,
@@ -51,8 +57,8 @@ function SendButton({
 			[colors.raised, colors.bubbleOwn],
 		),
 		transform: [
-			{ scale: 0.86 + active.value * 0.14 },
-			{ rotate: `${(1 - active.value) * -45}deg` },
+			{ scale: 0.92 + active.value * 0.08 },
+			{ rotate: `${(1 - active.value) * -25}deg` },
 		],
 	}));
 	return (
@@ -115,7 +121,7 @@ const MessageComposer = ({
 	const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const sendKey = useRef<string | null>(null);
 	const normalDraft = useRef("");
-	const inputRef = useRef<TextInput>(null);
+	const inputRef = useRef<TextInputInstance>(null);
 	const stopTyping = () => {
 		if (typingTimer.current) clearTimeout(typingTimer.current);
 		if (lastTyping.current) typingSend.current({ chatId, typing: false });

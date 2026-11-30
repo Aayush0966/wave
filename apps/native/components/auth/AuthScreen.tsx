@@ -1,9 +1,10 @@
-import { ScrollView, View } from "react-native";
+import { View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/ui/Text";
 import { WaveMark } from "@/components/ui/WaveMark";
+import { useTheme } from "@/lib/theme";
 
 /** Shared frame for sign in and sign up: brand mark, heading, then the form rises in once. */
 export function AuthScreen({
@@ -16,12 +17,12 @@ export function AuthScreen({
 	children: React.ReactNode;
 }) {
 	const insets = useSafeAreaInsets();
+	const { colors } = useTheme();
 	return (
 		<KeyboardAwareScrollView
-			ScrollViewComponent={ScrollView}
 			bottomOffset={24}
 			keyboardShouldPersistTaps="handled"
-			className="flex-1 bg-background"
+			style={{ flex: 1, backgroundColor: colors.background }}
 			contentContainerStyle={{
 				flexGrow: 1,
 				paddingTop: insets.top + 40,

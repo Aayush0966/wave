@@ -30,13 +30,20 @@
 		"plugins": [
 			"expo-router",
 			[
+				"expo-navigation-bar",
+				{
+					"enforceContrast": false
+				}
+			],
+			[
 				"expo-splash-screen",
 				{
-					"image": "./assets/images/splash-icon.png",
+					"image": "../../packages/ui/src/assets/icons/dark-logo.png",
 					"imageWidth": 160,
 					"resizeMode": "contain",
 					"backgroundColor": "#F6F7F6",
 					"dark": {
+						"image": "../../packages/ui/src/assets/icons/light-logo.png",
 						"backgroundColor": "#0A0C0E"
 					}
 				}
@@ -51,7 +58,12 @@
 			],
 			"expo-video",
 			"expo-font",
-			"expo-secure-store"
+			[
+				"expo-secure-store",
+				{
+					"faceIDPermission": "Wave uses Face ID to securely sign you in on this device."
+				}
+			]
 		],
 		"experiments": {
 			"typedRoutes": true,

@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
-import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import { useChatStore } from "@wave/state";
 import { BlurView } from "expo-blur";
+import type { BottomTabBarProps } from "expo-router/tabs";
 import { useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import Animated, {
@@ -63,7 +63,7 @@ function UnreadBadge() {
 }
 
 /** Glass tab bar. The active tab changes shape (filled icon, pill) as well as color. */
-export function TabBar({ state, navigation }: BottomTabBarProps) {
+export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
 	const { colors, dark } = useTheme();
 	const insets = useSafeAreaInsets();
 	const count = state.routes.length;
@@ -86,7 +86,6 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
 			<BlurView
 				intensity={Platform.OS === "ios" ? 80 : 100}
 				tint={dark ? "dark" : "light"}
-				experimentalBlurMethod="dimezisBlurView"
 				style={{
 					position: "absolute",
 					inset: 0,
@@ -132,14 +131,14 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
 							accessibilityState={{ selected: focused }}
 							accessibilityLabel={item.label}
 							onPress={() => {
-								const event = navigation.emit({
+								const event = emitter.emit({
 									type: "tabPress",
 									target: route.key,
 									canPreventDefault: true,
 								});
 								if (!focused && !event.defaultPrevented) {
 									haptics.tap();
-									navigation.navigate(route.name, route.params);
+									navigateToTab(route.key);
 								}
 							}}
 							style={{ flex: 1, alignItems: "center", paddingTop: 12 }}

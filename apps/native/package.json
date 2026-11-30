@@ -8,6 +8,7 @@
 		"ios": "expo run:ios",
 		"prebuild": "expo prebuild",
 		"web": "expo start --web",
+		"test": "node --import tsx --test tests/*.test.mjs",
 		"check-types": "tsc --noEmit"
 	},
 	"dependencies": {
@@ -67,9 +68,9 @@
 	},
 	"devDependencies": {
 		"@babel/core": "catalog:",
-		"@types/react": "catalog:",
+		"@types/react": "catalog:native",
 		"tailwindcss": "^3.4.19",
-		"typescript": "~5.9.3"
+		"typescript": "catalog:"
 	},
 	"private": true
 }

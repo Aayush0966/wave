@@ -63,6 +63,25 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
 	return (
 		<ThemeContext.Provider value={{ theme, setTheme }}>
+			{theme === "system" ? (
+				<>
+					<meta
+						name="theme-color"
+						media="(prefers-color-scheme: light)"
+						content="#ffffff"
+					/>
+					<meta
+						name="theme-color"
+						media="(prefers-color-scheme: dark)"
+						content="#202428"
+					/>
+				</>
+			) : (
+				<meta
+					name="theme-color"
+					content={theme === "dark" ? "#202428" : "#ffffff"}
+				/>
+			)}
 			{children}
 		</ThemeContext.Provider>
 	);

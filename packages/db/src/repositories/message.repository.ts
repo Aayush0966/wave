@@ -57,7 +57,7 @@ export const createMessageRepository = (db: PrismaClient) => ({
 		const hasMore = messages.length > limit;
 		const page = messages.slice(0, limit);
 		return {
-			messages: page.toReversed().map((item) => format(item, participantId)),
+			messages: page.map((item) => format(item, participantId)).reverse(),
 			nextCursor: hasMore ? page.at(-1)?.id : null,
 			hasMore,
 		};
