@@ -2,21 +2,24 @@ packages:
   - apps/*
   - packages/*
 
+patchedDependencies:
+  react-native-css-interop@0.2.7: patches/react-native-css-interop@0.2.7.patch
+
 catalog:
   '@astrojs/starlight': ^0.38.3
-  '@babel/core': ^7.29.0
+  '@babel/core': ^7.29.7
   '@better-auth/expo': ^1.6.2
   '@biomejs/biome': ^2.4.11
   '@expo-google-fonts/inter': ^0.4.2
   '@expo-google-fonts/sora': ^0.4.2
-  '@expo/metro-runtime': ^55.0.9
+  '@expo/metro-runtime': ~58.0.17
   '@expo/vector-icons': ^15.1.1
   '@lottiefiles/dotlottie-react': ^0.18.10
   '@next/bundle-analyzer': ^16.2.3
   '@prisma/client': ^7.7.0
   '@react-email/components': ^1.0.12
   '@react-native-async-storage/async-storage': 2.2.0
-  '@react-native-community/netinfo': 11.5.2
+  '@react-native-community/netinfo': 12.0.1
   '@react-navigation/bottom-tabs': ^7.15.9
   '@react-navigation/drawer': ^7.9.8
   '@react-navigation/native': ^7.2.2
@@ -42,28 +45,28 @@ catalog:
   class-variance-authority: ^0.7.1
   clsx: ^2.1.1
   dotenv: ^17.4.1
-  expo: ^55.0.13
-  expo-blur: ~55.0.14
-  expo-clipboard: ~55.0.13
-  expo-constants: ~55.0.13
-  expo-crypto: ~55.0.14
-  expo-font: ~55.0.6
-  expo-haptics: ~55.0.14
-  expo-image: ~55.0.8
-  expo-image-picker: ~55.0.18
-  expo-linking: ~55.0.12
-  expo-navigation-bar: ~55.0.12
-  expo-network: ~55.0.13
-  expo-router: ~55.0.11
-  expo-secure-store: ~55.0.13
-  expo-splash-screen: ~55.0.17
-  expo-status-bar: ~55.0.5
-  expo-system-ui: ~55.0.15
-  expo-video: ~55.0.15
-  expo-web-browser: ~55.0.14
+  expo: ~58.1.0
+  expo-blur: ~58.0.6
+  expo-clipboard: ~58.0.4
+  expo-constants: ~58.0.16
+  expo-crypto: ~58.0.9
+  expo-font: ~58.0.12
+  expo-haptics: ~58.0.8
+  expo-image: ~58.0.19
+  expo-image-picker: ~58.0.10
+  expo-linking: ~58.0.17
+  expo-navigation-bar: ~58.0.4
+  expo-network: ~58.0.6
+  expo-router: ~58.0.33
+  expo-secure-store: ~58.0.3
+  expo-splash-screen: ~58.0.15
+  expo-status-bar: ~58.0.5
+  expo-system-ui: ~58.0.7
+  expo-video: ~58.0.14
+  expo-web-browser: ~58.1.0
   jest: ^30.3.0
   lucide-react: ^1.8.0
-  nativewind: ^4.2.3
+  nativewind: ^4.2.7
   next: ^16.2.3
   next-themes: ^0.4.6
   nodemailer: ^8.0.5
@@ -75,11 +78,11 @@ catalog:
   react-dom: 19.2.5
   react-native: 0.85.0
   react-native-gesture-handler: ~2.31.1
-  react-native-keyboard-controller: 1.20.7
+  react-native-keyboard-controller: 1.22.7
   react-native-reanimated: ~4.3.0
   react-native-safe-area-context: ~5.7.0
   react-native-screens: ~4.24.0
-  react-native-svg: 15.15.3
+  react-native-svg: 15.16.0
   react-native-web: ^0.21.2
   react-native-worklets: ^0.8.1
   sharp: ^0.34.5
@@ -91,19 +94,20 @@ catalog:
   tsdown: ^0.21.7
   turbo: ^2.9.5
   tw-animate-css: ^1.4.0
-  typescript: ^6.0.2
+  typescript: ~6.0.3
   zod: ^4.3.6
   zustand: 5.0.12
 
-# Versions Expo SDK 55 (and Expo Go) ships native code for; the mobile app must match them exactly.
+# Versions Expo SDK 58 (and Expo Go) ships native code for; the mobile app must match them exactly.
 catalogs:
   native:
-    react: 19.2.0
-    react-dom: 19.2.0
-    react-native: 0.83.4
-    react-native-gesture-handler: ~2.30.0
-    react-native-reanimated: 4.2.1
-    react-native-safe-area-context: ~5.6.2
-    react-native-screens: ~4.23.0
-    react-native-web: ~0.21.0
-    react-native-worklets: 0.7.2
+    '@types/react': ~19.3.0
+    react: 19.3.0
+    react-dom: 19.3.0
+    react-native: 0.88.1
+    react-native-gesture-handler: ~3.3.0
+    react-native-reanimated: 4.7.1
+    react-native-safe-area-context: ~5.11.1
+    react-native-screens: ~4.30.1
+    react-native-web: ~0.21.4
+    react-native-worklets: 0.13.0

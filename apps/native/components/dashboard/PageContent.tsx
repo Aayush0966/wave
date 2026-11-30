@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { RefreshControl, View } from "react-native";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import Animated, {
 	Extrapolation,
 	interpolate,
@@ -110,6 +111,7 @@ export default function PageContent({
 	description,
 	action,
 	children,
+	keyboardAware = false,
 	refreshing,
 	onRefresh,
 }: {
@@ -117,15 +119,20 @@ export default function PageContent({
 	description: string;
 	action?: ReactNode;
 	children: ReactNode;
+	keyboardAware?: boolean;
 	refreshing?: boolean;
 	onRefresh?: () => void;
 }) {
 	const { scrollY, onScroll } = usePageScroll();
 	const { colors } = useTheme();
 	const tabBarSpace = useTabBarSpace();
+	const ScrollView = keyboardAware
+		? KeyboardAwareScrollView
+		: Animated.ScrollView;
 	return (
 		<View className="flex-1 bg-background">
-			<Animated.ScrollView
+			<ScrollView
+				{...(keyboardAware && { bottomOffset: tabBarSpace + 16 })}
 				onScroll={onScroll}
 				scrollEventThrottle={16}
 				keyboardShouldPersistTaps="handled"
@@ -148,7 +155,7 @@ export default function PageContent({
 					scrollY={scrollY}
 				/>
 				<View className="px-5">{children}</View>
-			</Animated.ScrollView>
+			</ScrollView>
 			<CompactBar title={title} scrollY={scrollY} />
 		</View>
 	);

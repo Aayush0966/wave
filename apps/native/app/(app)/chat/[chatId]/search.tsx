@@ -125,7 +125,7 @@ export default function ChatSearchScreen() {
 				ListFooterComponent={
 					results.isFetchingNextPage ? (
 						<ActivityIndicator className="py-4" color={colors.muted} />
-					) : null
+					) : undefined
 				}
 				ListEmptyComponent={
 					!input.trim() ? (

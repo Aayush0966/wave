@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import { beforeEach, test } from "node:test";
+import { useChatStore } from "../../../packages/state/src/chat.store.ts";
+
+const store = useChatStore.getState;
+const saved = {
+	id: "server-1",
+	chatId: "chat",
+	senderId: "sender",
+	clientMessageId: "send-1",
+	content: "hello",
+	createdAt: new Date(0),
+	updatedAt: new Date(0),
+	messageStatus: "SENT",
+	deletedBy: [],
+	seenBy: [],
+};
+const pending = { ...saved, id: "temp-send-1", messageStatus: "PENDING" };
+const ack = () => store().replaceMessage(saved, pending.id);
+const echo = () => store().addMessage(saved);
+const sync = () => store().mergeMessages("chat", [saved], "sender");
+const history = () => store().prependMessages("chat", [saved]);
+const initial = () => store().setInitialMessages("chat", [saved]);
+
+beforeEach(() => useChatStore.setState(useChatStore.getInitialState(), true));
+
+for (const [name, first] of Object.entries({
+	echo,
+	ack,
+	sync,
+	history,
+	initial,
+})) {
+	test(`one bubble throughout delivery when ${name} arrives first`, (t) => {
+		store().sendMessage(pending);
+		const states = [];
+		t.after(
+			useChatStore.subscribe((state) =>
+				states.push([...state.chatMessages.chat]),
+			),
+		);
+		first();
+		assert.deepEqual(store().chatMessages.chat, [saved.id]);
+		assert.equal(store().messagesById[pending.id], undefined);
+		assert.equal(store().messagesById[saved.id].messageStatus, "SENT");
+		ack();
+		echo();
+		sync();
+		history();
+		store().sendMessage(pending);
+		assert.ok(states.every((ids) => ids.length === 1 && ids[0] === saved.id));
+	});
+}
+
+test("a late send response preserves a receipt delivered by realtime", () => {
+	store().sendMessage(pending);
+	echo();
+	store().markMessageAsSeen({
+		messageId: saved.id,
+		chatParticipantId: "reader",
+		seenAt: new Date(),
+	});
+	ack();
+	assert.equal(
+		store().messagesById[saved.id].seenBy[0].chatParticipantId,
+		"reader",
+	);
+});
+
+test("another sender reusing a client ID has a separate row", () => {
+	store().sendMessage(pending);
+	store().addMessage({ ...saved, id: "other-id", senderId: "other" });
+	assert.deepEqual(store().chatMessages.chat, [pending.id, "other-id"]);
+	ack();
+	assert.deepEqual(store().chatMessages.chat, [saved.id, "other-id"]);
+});
+
+test("two identical texts confirmed out of order keep both bubbles in place", () => {
+	const second = { ...saved, id: "server-2", clientMessageId: "send-2" };
+	store().sendMessage(pending);
+	store().sendMessage({
+		...pending,
+		id: "temp-send-2",
+		clientMessageId: "send-2",
+	});
+	store().addMessage(second);
+	assert.deepEqual(store().chatMessages.chat, [pending.id, second.id]);
+	ack();
+	assert.deepEqual(store().chatMessages.chat, [saved.id, second.id]);
+});

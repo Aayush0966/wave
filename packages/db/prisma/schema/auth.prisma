@@ -12,10 +12,22 @@ model User {
   updatedAt        DateTime
   sessions         Session[]
   accounts         Account[]
+  biometricCredentials BiometricCredential[]
   chatParticipants ChatParticipant[]
 
   @@unique([email, username], name: "email_username")
   @@map("user")
+}
+
+model BiometricCredential {
+  id         String   @id
+  verifier   String
+  expiresAt  DateTime
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("biometric_credential")
 }
 
 model Session {

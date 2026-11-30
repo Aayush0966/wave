@@ -26,6 +26,7 @@ import { authClient } from "@/lib/auth-client";
 import { haptics } from "@/lib/haptics";
 import { useTheme } from "@/lib/theme";
 import { trpc } from "@/lib/trpc-client";
+import { getVisibleChats } from "@/lib/visible-chats";
 
 export default function ChatsScreen() {
 	const { data: session } = authClient.useSession();
@@ -50,21 +51,14 @@ export default function ChatsScreen() {
 	const unreadChats = allChats.filter(
 		(chat) => chat.unseenMessageCount > 0,
 	).length;
-	const term = search.trim().toLocaleLowerCase();
-	const visibleChats = allChats
-		.toSorted(
-			(a, b) =>
-				Number(!!preferences[b.id]?.pinned) -
-				Number(!!preferences[a.id]?.pinned),
-		)
-		.filter(
-			(chat) =>
-				(!unreadOnly || chat.unseenMessageCount > 0) &&
-				(!term ||
-					[chat.title, chat.name || name, chat.lastMessage].some((value) =>
-						value.toLocaleLowerCase().includes(term),
-					)),
-		);
+	const term = search.trim();
+	const visibleChats = getVisibleChats(
+		allChats,
+		preferences,
+		term,
+		unreadOnly,
+		name,
+	);
 	const loading = query.isPending && !allChats.length;
 
 	const header = (
@@ -203,7 +197,7 @@ export default function ChatsScreen() {
 					</Animated.View>
 				)}
 				ListEmptyComponent={
-					loading ? null : (
+					loading ? undefined : (
 						<EmptyState
 							icon={
 								term

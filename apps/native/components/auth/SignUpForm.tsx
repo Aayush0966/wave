@@ -1,7 +1,7 @@
 import { useForm } from "@tanstack/react-form";
 import { router } from "expo-router";
 import { useRef } from "react";
-import { type TextInput, View } from "react-native";
+import { type TextInputInstance, View } from "react-native";
 import z from "zod";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
@@ -10,9 +10,9 @@ import { authClient } from "@/lib/auth-client";
 import { toast } from "@/lib/toast";
 
 export default function SignUpForm() {
-	const usernameRef = useRef<TextInput>(null);
-	const emailRef = useRef<TextInput>(null);
-	const passwordRef = useRef<TextInput>(null);
+	const usernameRef = useRef<TextInputInstance>(null);
+	const emailRef = useRef<TextInputInstance>(null);
+	const passwordRef = useRef<TextInputInstance>(null);
 	const form = useForm({
 		defaultValues: {
 			email: "",
@@ -21,27 +21,27 @@ export default function SignUpForm() {
 			username: "",
 		},
 		onSubmit: async ({ value }) => {
-			await authClient.signUp.email(
-				{
+			try {
+				const { error } = await authClient.signUp.email({
 					email: value.email.trim(),
 					password: value.password,
 					name: value.name.trim(),
 					username: value.username.trim(),
-				},
-				{
-					onSuccess: () => {
-						// Sign-up starts a session on the server, so the route guard opens the app.
-						toast.success("Account created");
-					},
-					onError: (error) => {
-						toast.error(
-							error.error.message ||
-								error.error.statusText ||
-								"Could not create your account. Please try again.",
-						);
-					},
-				},
-			);
+				});
+				if (error) {
+					toast.error(
+						error.message ||
+							error.statusText ||
+							"Could not create your account. Please try again.",
+					);
+					return;
+				}
+				toast.success("Account created");
+			} catch {
+				toast.error(
+					"Couldn’t reach Wave. Check your connection and try again.",
+				);
+			}
 		},
 		validators: {
 			onSubmit: z.object({
