@@ -57,9 +57,14 @@ export default function DraftMedia({
 		(active.kind === "video" ||
 			active.type === "image/jpeg" ||
 			active.type === "image/png");
+	const directPhoto = files.length === 1 && editable && active.kind === "image";
+	const finishEditing = () => {
+		setEditing(false);
+		if (directPhoto) setIndex(null);
+	};
 	const close = () => {
 		if (busy.current) return;
-		if (editing) setEditing(false);
+		if (editing) finishEditing();
 		else setIndex(null);
 	};
 	const title =
@@ -69,13 +74,19 @@ export default function DraftMedia({
 				? "Preview video"
 				: first.gifId || first.type === "image/gif"
 					? "Preview GIF"
-					: "Preview photo";
+					: directPhoto
+						? "Edit photo"
+						: "Preview photo";
 	return (
 		<View className="flex-1">
 			<Pressable
 				accessibilityRole="button"
 				accessibilityLabel={title}
-				onPress={() => setIndex(0)}
+				onPress={() => {
+					setError("");
+					setEditing(directPhoto);
+					setIndex(0);
+				}}
 				className="flex-row items-center gap-3 active:opacity-70"
 			>
 				<View
@@ -154,7 +165,7 @@ export default function DraftMedia({
 														: active.durationMs,
 												),
 											);
-										setEditing(false);
+										finishEditing();
 									} catch {
 										if (output) deleteCapture(output);
 										setError(
