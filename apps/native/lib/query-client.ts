@@ -29,7 +29,8 @@ export function makeQueryClient() {
 			},
 		},
 		queryCache: new QueryCache({
-			onError: (error) => {
+			onError: (error, query) => {
+				if (!query.getObserversCount()) return;
 				toast.error(error.message || "Something went wrong. Pull to retry.");
 			},
 		}),

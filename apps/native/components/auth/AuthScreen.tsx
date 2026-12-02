@@ -1,6 +1,6 @@
 import { View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
-import Animated, { FadeInDown } from "react-native-reanimated";
+import Animated, { Easing, FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/ui/Text";
 import { WaveMark } from "@/components/ui/WaveMark";
@@ -31,7 +31,11 @@ export function AuthScreen({
 			}}
 		>
 			<WaveMark />
-			<Animated.View entering={FadeInDown.delay(120).springify().damping(20)}>
+			<Animated.View
+				entering={FadeInDown.delay(120)
+					.duration(180)
+					.easing(Easing.out(Easing.cubic))}
+			>
 				<View className="mt-10 mb-8 gap-2">
 					<Text variant="display" accessibilityRole="header">
 						{title}
@@ -41,7 +45,11 @@ export function AuthScreen({
 					</Text>
 				</View>
 			</Animated.View>
-			<Animated.View entering={FadeInDown.delay(220).springify().damping(20)}>
+			<Animated.View
+				entering={FadeInDown.delay(220)
+					.duration(180)
+					.easing(Easing.out(Easing.cubic))}
+			>
 				{children}
 			</Animated.View>
 		</KeyboardAwareScrollView>

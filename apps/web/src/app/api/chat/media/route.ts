@@ -5,7 +5,11 @@ import { createContext } from "@wave/api";
 import { broadcast, chatChannel, notifyChatList } from "@wave/api/chat-events";
 import { sweepMediaIfDue } from "@wave/api/media-cleanup";
 import { type MessageFull, prisma } from "@wave/db";
+import { commonsId, gifPath, giphyId } from "@wave/db/schemas/catalog-gif";
 import { MAX_MESSAGE_LENGTH } from "@wave/db/schemas/message.schemas";
+import { VOICE_BARS, type VoiceShape } from "@wave/db/schemas/voice";
+import { knownNotoGif } from "@wave/state/emoji/picker";
+import { after } from "next/server";
 import { z } from "zod";
 import {
 	MAX_MEDIA_BYTES,
@@ -14,6 +18,8 @@ import {
 	validateMedia,
 } from "@/lib/chat-media";
 import { mediaDirectory } from "@/lib/chat-media-storage";
+import { commonsFile } from "@/lib/commons-gifs";
+import { giphyFile } from "@/lib/giphy-gifs";
 
 export async function POST(request: Request) {
 	const ctx = await createContext(request);
@@ -63,14 +69,48 @@ export async function POST(request: Request) {
 			{ error: "A valid send identifier is required" },
 			{ status: 400 },
 		);
-	if (!(file instanceof File))
-		return Response.json({ error: "Choose a file" }, { status: 400 });
-	const validation = validateMedia(file);
+	const gifId = form.get("gifId");
+	const giphyEntry = typeof gifId === "string" && giphyId(gifId);
+	const commonsPage = typeof gifId === "string" && commonsId(gifId);
+	const gif =
+		typeof gifId === "string" &&
+		(giphyEntry || commonsPage || knownNotoGif.has(gifId))
+			? gifPath(gifId)
+			: null;
+	if ((!gif && !(file instanceof File)) || (gif && file))
+		return Response.json({ error: "Choose one file or GIF" }, { status: 400 });
+	const validation = file instanceof File ? validateMedia(file) : null;
 	if (validation || content.length > MAX_MESSAGE_LENGTH)
 		return Response.json(
 			{ error: validation || "Caption is too long" },
 			{ status: 400 },
 		);
+	let voice: VoiceShape | undefined;
+	if (
+		file instanceof File &&
+		file.type.startsWith("audio/") &&
+		form.has("voice")
+	) {
+		try {
+			voice = z
+				.object({
+					durationMs: z
+						.number()
+						.int()
+						.positive()
+						.max(24 * 60 * 60 * 1000),
+					waveform: z
+						.array(z.number().int().min(0).max(100))
+						.length(VOICE_BARS),
+				})
+				.parse(JSON.parse(String(form.get("voice"))));
+		} catch {
+			return Response.json(
+				{ error: "Invalid voice waveform" },
+				{ status: 400 },
+			);
+		}
+	}
 	const participant = await ctx.repos.message.getParticipant(
 		chatId,
 		ctx.session.user.id,
@@ -104,52 +144,75 @@ export async function POST(request: Request) {
 			{ error: "Reply target is unavailable" },
 			{ status: 400 },
 		);
-	const bytes = Buffer.from(await file.arrayBuffer());
-	if (!matchesMediaSignature(bytes, file.type))
-		return Response.json(
-			{ error: "File contents do not match its media type" },
-			{ status: 400 },
-		);
-	const filename = `${randomUUID()}.${MEDIA_TYPES[file.type as keyof typeof MEDIA_TYPES]}`;
-	const directory = mediaDirectory();
-	await mkdir(directory, { recursive: true });
-	await writeFile(
-		path.join(/* turbopackIgnore: true */ directory, filename),
-		bytes,
-		{
-			flag: "wx",
-			mode: 0o600,
-		},
-	);
+	if (giphyEntry || commonsPage) {
+		try {
+			const url = giphyEntry
+				? await giphyFile(giphyEntry)
+				: await commonsFile(commonsPage as string);
+			if (!url)
+				return Response.json(
+					{ error: "This GIF is unavailable." },
+					{ status: 404 },
+				);
+		} catch {
+			return Response.json(
+				{ error: "Could not load this GIF. Please retry." },
+				{ status: 503 },
+			);
+		}
+	}
+	let attachmentUrl = gif ?? "";
+	let localPath: string | undefined;
+	let messageType: "IMAGE" | "VIDEO" | "AUDIO" = "IMAGE";
+	if (file instanceof File) {
+		const bytes = Buffer.from(await file.arrayBuffer());
+		if (!matchesMediaSignature(bytes, file.type))
+			return Response.json(
+				{ error: "File contents do not match its media type" },
+				{ status: 400 },
+			);
+		const filename = `${randomUUID()}.${MEDIA_TYPES[file.type as keyof typeof MEDIA_TYPES]}`;
+		const directory = mediaDirectory();
+		await mkdir(directory, { recursive: true });
+		localPath = path.join(/* turbopackIgnore: true */ directory, filename);
+		await writeFile(localPath, bytes, { flag: "wx", mode: 0o600 });
+		attachmentUrl = `/api/chat/media/${filename}`;
+		messageType = file.type.startsWith("audio/")
+			? "AUDIO"
+			: file.type.startsWith("video/")
+				? "VIDEO"
+				: "IMAGE";
+	}
 	let message: MessageFull;
 	try {
 		message = await ctx.repos.message.createIdempotent({
 			chatId,
 			senderId: participant.id,
 			content: content || null,
-			messageType: file.type.startsWith("image/") ? "IMAGE" : "VIDEO",
-			attachmentUrl: `/api/chat/media/${filename}`,
+			messageType,
+			attachmentUrl,
+			voice,
 			clientMessageId: key.data,
 			replyToId,
 		});
 		if (
-			!message.MessageAttachment.some(
-				(attachment) =>
-					attachment.attachmentUrl === `/api/chat/media/${filename}`,
-			)
+			localPath &&
+			!message.MessageAttachment.some((a) => a.attachmentUrl === attachmentUrl)
 		) {
-			await unlink(
-				path.join(/* turbopackIgnore: true */ directory, filename),
-			).catch(() => {});
+			await unlink(localPath).catch(() => {});
 		}
 	} catch (error) {
-		await unlink(
-			path.join(/* turbopackIgnore: true */ directory, filename),
-		).catch(() => {});
+		if (localPath) await unlink(localPath).catch(() => {});
 		throw error;
 	}
-	await sweepMediaIfDue(prisma);
-	await broadcast(chatChannel(chatId), "new-message", message);
-	await notifyChatList(ctx, chatId);
+	const saved = message;
+	after(async () => {
+		await Promise.all([
+			sweepMediaIfDue(prisma),
+			broadcast(chatChannel(chatId), "new-message", saved).then(() =>
+				notifyChatList(ctx, chatId),
+			),
+		]);
+	});
 	return Response.json(message, { status: 201 });
 }

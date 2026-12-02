@@ -23,6 +23,22 @@ const savedAccountSchema = z.object({
 
 export type BiometricAccount = z.infer<typeof savedAccountSchema>;
 
+type AuthErrorPayload = {
+	code?: string;
+	message?: string;
+	statusText?: string;
+};
+
+function postBiometric(
+	path: "/biometric/enroll" | "/biometric/remove" | "/sign-in/biometric",
+	body: Record<string, string>,
+) {
+	return authClient.$fetch<unknown, AuthErrorPayload>(path, {
+		method: "POST",
+		body,
+	});
+}
+
 export const supportsBiometricSignIn =
 	Platform.OS === "android" || (Platform.OS === "ios" && !isRunningInExpoGo());
 
@@ -34,7 +50,11 @@ export async function getBiometricAccount() {
 	if (!supportsBiometricSignIn) return null;
 	const value = await SecureStore.getItemAsync(accountKey, deviceOnly);
 	if (!value) return null;
-	return savedAccountSchema.safeParse(JSON.parse(value)).data ?? null;
+	try {
+		return savedAccountSchema.safeParse(JSON.parse(value)).data ?? null;
+	} catch {
+		return null;
+	}
 }
 
 async function clearBiometricAccount() {
@@ -79,13 +99,12 @@ export async function enrollBiometrics(
 		) {
 			throw new Error("Could not verify the saved biometric credential");
 		}
-		const { error } = await authClient.$fetch<unknown, { code?: string }>(
-			"/biometric/enroll",
-			{
-				method: "POST",
-				body: { userId: user.id, deviceKey, secret, password },
-			},
-		);
+		const { error } = await postBiometric("/biometric/enroll", {
+			userId: user.id,
+			deviceKey,
+			secret,
+			password,
+		});
 		if (error?.code === "INVALID_PASSWORD")
 			return { status: "invalid-password" } as const;
 		if (error) throw new Error("Could not enable biometric sign-in");
@@ -112,10 +131,7 @@ export async function enrollBiometrics(
 }
 
 export async function removeBiometrics({ deviceKey }: BiometricAccount) {
-	const { error } = await authClient.$fetch("/biometric/remove", {
-		method: "POST",
-		body: { deviceKey },
-	});
+	const { error } = await postBiometric("/biometric/remove", { deviceKey });
 	if (error) throw new Error("Could not remove biometric sign-in");
 	await clearBiometricAccount();
 }
@@ -139,18 +155,28 @@ export async function signInWithBiometrics({ deviceKey }: BiometricAccount) {
 		return "invalid";
 	}
 
-	const { error } = await authClient.$fetch<unknown, { code?: string }>(
-		"/sign-in/biometric",
-		{
-			method: "POST",
-			body: { deviceKey, secret },
-		},
-	);
+	let response: Awaited<ReturnType<typeof postBiometric>>;
+	try {
+		response = await postBiometric("/sign-in/biometric", { deviceKey, secret });
+	} catch (error) {
+		if (__DEV__) {
+			console.warn("[biometric-sign-in] Network request failed:", error);
+		}
+		return "unreachable";
+	}
+	const { error } = response;
 	if (error?.code === "INVALID_BIOMETRIC_CREDENTIAL") {
 		await clearBiometricAccount();
 		return "invalid";
 	}
-	if (error) throw new Error("Could not sign in with biometrics");
+	if (error) {
+		if (__DEV__) {
+			console.warn("[biometric-sign-in] Server returned error:", error);
+		}
+		throw new Error(
+			error.message || error.statusText || "Could not sign in with biometrics",
+		);
+	}
 
 	return "signed-in";
 }

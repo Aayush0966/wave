@@ -1,39 +1,37 @@
 import { TRPCError } from "@trpc/server";
-import { auth } from "@wave/auth";
-import { avatars, icons } from "@wave/ui";
-import { ArrowLeft, Settings } from "lucide-react";
-import { headers } from "next/headers";
+import { avatars } from "@wave/ui";
+import { ArrowLeft } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import ChatHeaderActions from "@/components/dashboard/chat/ChatHeaderActions";
 import ChatPresence from "@/components/dashboard/chat/ChatPresence";
 import ChatSearch from "@/components/dashboard/chat/ChatSearch";
-import { trpc } from "@/lib/trpc-server";
+import { getServerSession, trpc } from "@/lib/trpc-server";
 import MessageComposer from "../../../../components/dashboard/chat/MessageComposer";
 import MessageList from "../../../../components/dashboard/chat/MessageList";
 import { sendMessage } from "./actions";
 
 const page = async ({ params }: { params: Promise<{ chatId: string }> }) => {
 	const chatId = (await params)?.chatId;
-	const session = await auth.api.getSession({ headers: await headers() });
+	const session = await getServerSession();
 	if (!session) {
 		redirect("/auth/signin");
 	}
 	const serverTrpc = await trpc();
-	const chat = await serverTrpc.chat
-		.getChatById({ chatId })
-		.catch((error: unknown) => {
-			if (error instanceof TRPCError && error.code === "NOT_FOUND") notFound();
-			throw error;
-		});
+	const [chat, result] = await Promise.all([
+		serverTrpc.chat.getChatById({ chatId }),
+		serverTrpc.message.getMessagesByChatId({ chatId }),
+	]).catch((error: unknown) => {
+		if (error instanceof TRPCError && error.code === "NOT_FOUND") notFound();
+		throw error;
+	});
 	if (!chat) {
 		redirect("/dashboard");
 	}
 	const otherParticipant = chat.chatParticipants.find(
 		(participant) => participant.user.id !== session.user.id,
 	);
-	const result =
-		(await serverTrpc.message.getMessagesByChatId({ chatId })) ?? [];
 	const sender = chat.chatParticipants.find(
 		(participant) => participant.user.id === session.user.id,
 	);
@@ -80,32 +78,19 @@ const page = async ({ params }: { params: Promise<{ chatId: string }> }) => {
 							]),
 						)}
 					/>
-					<button
-						type="button"
-						title="Start call"
-						className="cursor-pointer rounded-full p-2 transition-colors hover:bg-gray-100 dark:hover:bg-gray-800"
-					>
-						<Image src={icons.callLogo} alt="Call" width={24} height={24} />
-					</button>
-					<button
-						type="button"
-						title="Start video call"
-						className="cursor-pointer rounded-full p-2 transition-colors hover:bg-gray-100 dark:hover:bg-gray-800"
-					>
-						<Image
-							src={icons.videoCallLogo}
-							alt="Video Call"
-							width={24}
-							height={24}
-						/>
-					</button>
-					<button
-						type="button"
-						title="Chat settings"
-						className="cursor-pointer rounded-full p-2 transition-colors hover:bg-gray-100 dark:hover:bg-gray-800"
-					>
-						<Settings size={22} aria-hidden="true" />
-					</button>
+					<ChatHeaderActions
+						userId={session.user.id}
+						fallback={{
+							id: chat.id,
+							participantId: sender.id,
+							otherUserId: otherParticipant?.user.id ?? null,
+							isBlocked: chat.isBlocked,
+							blockedByMe: chat.blockedByMe,
+							title: chat.title ?? "",
+							image: otherParticipant?.user.image ?? null,
+							name: otherParticipant?.user.name ?? session.user.name,
+						}}
+					/>
 				</div>
 			</div>
 

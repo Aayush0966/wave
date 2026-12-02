@@ -3,6 +3,7 @@ enum MessageType {
     ATTACHMENT
     IMAGE
     VIDEO
+    AUDIO
 }
 
 enum ChatParticipantRole {

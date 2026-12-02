@@ -1,9 +1,9 @@
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { type Chat, useChatStore } from "@wave/state";
 import { router } from "expo-router";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
-import Animated, { FadeInDown } from "react-native-reanimated";
+import Animated, { Easing, FadeInDown } from "react-native-reanimated";
 import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -47,8 +47,8 @@ export default function PeopleList({ chats }: { chats: Chat[] }) {
 						<Animated.View
 							key={chat.otherUserId}
 							entering={FadeInDown.delay(Math.min(index, 10) * 30)
-								.springify()
-								.damping(20)}
+								.duration(180)
+								.easing(Easing.out(Easing.cubic))}
 						>
 							<Pressable
 								accessibilityRole="button"

@@ -75,6 +75,24 @@ test("another sender reusing a client ID has a separate row", () => {
 	assert.deepEqual(store().chatMessages.chat, [saved.id, "other-id"]);
 });
 
+test("a refreshed first page fills gaps and preserves live message changes", () => {
+	const earlier = { ...saved, id: "earlier", createdAt: new Date(1) };
+	const later = { ...saved, id: "later", createdAt: new Date(3) };
+	const missing = { ...saved, id: "missing", createdAt: new Date(2) };
+	store().setInitialMessages("chat", [earlier, later]);
+	store().updateMessage({
+		...later,
+		content: "edited",
+		updatedAt: new Date(4),
+	});
+	store().hideMessage("chat", earlier.id);
+
+	store().setInitialMessages("chat", [earlier, missing, later]);
+
+	assert.deepEqual(store().chatMessages.chat, [missing.id, later.id]);
+	assert.equal(store().messagesById[later.id].content, "edited");
+});
+
 test("two identical texts confirmed out of order keep both bubbles in place", () => {
 	const second = { ...saved, id: "server-2", clientMessageId: "send-2" };
 	store().sendMessage(pending);

@@ -10,6 +10,9 @@
 	"references": [
 		{
 			"path": "../auth"
+		},
+		{
+			"path": "../db"
 		}
 	],
 	"include": ["src/**/*.ts"],

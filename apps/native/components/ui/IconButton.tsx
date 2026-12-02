@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import type { ComponentProps } from "react";
 import { View } from "react-native";
 import { useTheme } from "@/lib/theme";
@@ -39,7 +39,7 @@ export function IconButton({
 			disabled={disabled}
 			onPress={onPress}
 			hitSlop={6}
-			scaleTo={0.88}
+			scaleTo={0.96}
 			style={{ opacity: disabled ? 0.4 : 1 }}
 		>
 			<View

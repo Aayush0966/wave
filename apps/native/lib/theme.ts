@@ -1,4 +1,5 @@
 import { useColorScheme } from "nativewind";
+import { Easing } from "react-native-reanimated";
 
 /** JS mirror of the tokens in global.css, for APIs that cannot take a className (icons, blur, placeholders). */
 export const palette = {
@@ -46,8 +47,7 @@ export function useTheme() {
 	return { dark, colors: dark ? palette.dark : palette.light };
 }
 
-/** Spring presets: `snappy` for taps and toggles, `soft` for surfaces that travel. */
-export const springs = {
-	snappy: { damping: 18, stiffness: 260, mass: 0.7 },
-	soft: { damping: 22, stiffness: 180, mass: 0.9 },
+export const motion = {
+	quick: { duration: 150, easing: Easing.out(Easing.cubic) },
+	standard: { duration: 230, easing: Easing.out(Easing.cubic) },
 } as const;

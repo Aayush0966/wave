@@ -1,6 +1,6 @@
 import { Image } from "expo-image";
 import { View } from "react-native";
-import Animated, { ZoomIn, ZoomOut } from "react-native-reanimated";
+import Animated, { Easing, ZoomIn, ZoomOut } from "react-native-reanimated";
 import { useTheme } from "@/lib/theme";
 import { Text } from "./Text";
 
@@ -62,7 +62,7 @@ export function Avatar({
 			)}
 			{online && (
 				<Animated.View
-					entering={ZoomIn.springify().damping(14)}
+					entering={ZoomIn.duration(180).easing(Easing.out(Easing.cubic))}
 					exiting={ZoomOut.duration(150)}
 					style={{
 						position: "absolute",

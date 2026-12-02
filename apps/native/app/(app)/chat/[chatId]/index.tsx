@@ -1,5 +1,5 @@
 import type { MessageFull } from "@wave/db";
-import { useChatStore } from "@wave/state";
+import { resolveChatSummary, useChatStore } from "@wave/state";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
@@ -18,6 +18,7 @@ import { Text } from "@/components/ui/Text";
 import { useChatPreferences } from "@/hooks/useChatPreferences";
 import { activeChat } from "@/lib/active-chat";
 import { authClient } from "@/lib/auth-client";
+import { chatMessageCache } from "@/lib/chat-prefetch";
 import { deserializeMessage } from "@/lib/deserialize-message";
 import { useTheme } from "@/lib/theme";
 import { trpc } from "@/lib/trpc-client";
@@ -46,11 +47,14 @@ export default function ChatScreen() {
 		message: MessageFull;
 		rect: BubbleRect;
 	} | null>(null);
+	const [revealedMessageId, setRevealedMessageId] = useState<string | null>(
+		null,
+	);
 	const chat = trpc.chat.getChatById.useQuery({ chatId }, { retry: 1 });
-	// The first page seeds the shared store once; realtime and resync keep it current after that.
+	// Use the same key and freshness window as the inbox prefetch.
 	const firstPage = trpc.message.getMessagesByChatId.useQuery(
 		{ chatId },
-		{ staleTime: Number.POSITIVE_INFINITY, refetchOnWindowFocus: false },
+		chatMessageCache,
 	);
 	const initialMessages = useMemo(
 		() => firstPage.data?.messages.map(deserializeMessage) ?? [],
@@ -85,6 +89,25 @@ export default function ChatScreen() {
 			),
 		[chat.data],
 	);
+	const menuChat = useMemo(
+		() =>
+			resolveChatSummary(
+				listChat,
+				chat.data && sender
+					? {
+							id: chat.data.id,
+							participantId: sender.id,
+							otherUserId: otherParticipant?.user.id ?? null,
+							isBlocked: chat.data.isBlocked,
+							blockedByMe: chat.data.blockedByMe,
+							title: chat.data.title ?? "",
+							image,
+							name: name || null,
+						}
+					: null,
+			),
+		[listChat, chat.data, sender, otherParticipant, image, name],
+	);
 
 	if (chat.error?.data?.code === "NOT_FOUND")
 		return (
@@ -118,7 +141,7 @@ export default function ChatScreen() {
 								})
 						: undefined
 				}
-				onOptions={listChat ? () => setOptionsOpen(true) : undefined}
+				onOptions={menuChat ? () => setOptionsOpen(true) : undefined}
 			/>
 			{ready ? (
 				<MessageList
@@ -130,7 +153,15 @@ export default function ChatScreen() {
 					cursor={firstPage.data.nextCursor}
 					participantNames={participantNames}
 					otherName={name || "yourself"}
-					onOpenActions={(message, rect) => setActionTarget({ message, rect })}
+					selectedMessageId={
+						actionTarget && actionTarget.message.id !== revealedMessageId
+							? actionTarget.message.id
+							: undefined
+					}
+					onOpenActions={(message, rect) => {
+						setRevealedMessageId(null);
+						setActionTarget({ message, rect });
+					}}
 				/>
 			) : failed ? (
 				<EmptyState
@@ -173,12 +204,18 @@ export default function ChatScreen() {
 					target={actionTarget}
 					currentUserId={sender.id}
 					participantNames={participantNames}
-					onClose={() => setActionTarget(null)}
+					onRevealMessage={() =>
+						setRevealedMessageId(actionTarget?.message.id ?? null)
+					}
+					onClose={() => {
+						setRevealedMessageId(null);
+						setActionTarget(null);
+					}}
 				/>
 			)}
-			{listChat && (
+			{menuChat && (
 				<ChatItemMenu
-					chat={listChat}
+					chat={menuChat}
 					label={name}
 					preference={preferences[chatId]}
 					onUpdate={(change) => updatePreference(chatId, change)}

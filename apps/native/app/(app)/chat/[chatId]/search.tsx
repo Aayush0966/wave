@@ -2,7 +2,7 @@ import { useChatStore } from "@wave/state";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, View } from "react-native";
-import Animated, { FadeInDown } from "react-native-reanimated";
+import Animated, { Easing, FadeInDown } from "react-native-reanimated";
 import { ModalHeader } from "@/components/modal/ModalHeader";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -91,8 +91,8 @@ export default function ChatSearchScreen() {
 				renderItem={({ item: message, index }) => (
 					<Animated.View
 						entering={FadeInDown.delay(Math.min(index, 8) * 25)
-							.springify()
-							.damping(20)}
+							.duration(180)
+							.easing(Easing.out(Easing.cubic))}
 					>
 						<Pressable
 							accessibilityRole="button"

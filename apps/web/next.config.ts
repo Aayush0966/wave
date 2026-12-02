@@ -19,7 +19,7 @@ const nextConfig: NextConfig = {
 	},
 	cacheComponents: true,
 	typedRoutes: true,
-	transpilePackages: ["ui"],
+	transpilePackages: ["@wave/ui"],
 	turbopack: {
 		rules: {
 			"*.lottie": {

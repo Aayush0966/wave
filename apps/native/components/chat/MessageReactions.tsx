@@ -2,7 +2,7 @@ import type { MessageFull } from "@wave/db";
 import type { MESSAGE_REACTION_EMOJIS } from "@wave/db/schemas/message.schemas";
 import { useChatStore } from "@wave/state";
 import { Pressable, View } from "react-native";
-import Animated, { ZoomIn, ZoomOut } from "react-native-reanimated";
+import Animated, { Easing, ZoomIn, ZoomOut } from "react-native-reanimated";
 import { Text } from "@/components/ui/Text";
 import { haptics } from "@/lib/haptics";
 import { toast } from "@/lib/toast";
@@ -57,7 +57,7 @@ export default function MessageReactions({
 				return (
 					<Animated.View
 						key={emoji}
-						entering={ZoomIn.springify().damping(12)}
+						entering={ZoomIn.duration(180).easing(Easing.out(Easing.cubic))}
 						exiting={ZoomOut.duration(140)}
 					>
 						<Pressable
@@ -66,11 +66,11 @@ export default function MessageReactions({
 							accessibilityLabel={`${emoji}, ${count} ${count === 1 ? "reaction" : "reactions"}${mine ? ", remove your reaction" : ", react"}`}
 							disabled={disabled}
 							onPress={() => react(emoji as ReactionEmoji)}
-							className={`h-7 flex-row items-center gap-1 rounded-full border-2 px-2 ${mine ? "border-accent bg-accent-soft" : "border-background bg-raised"}`}
+							className={`h-7 flex-row items-center gap-1 rounded-full border-2 px-2 ${mine ? "border-border bg-raised" : "border-background bg-raised"}`}
 						>
 							<Text variant="caption">{emoji}</Text>
 							{count > 1 && (
-								<Text variant="meta" tone={mine ? "accent" : "muted"}>
+								<Text variant="meta" tone="muted">
 									{count}
 								</Text>
 							)}

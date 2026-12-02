@@ -20,7 +20,10 @@ export function matchesMediaSignature(bytes: Uint8Array, mime: string) {
 		case "image/webp":
 			return ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP";
 		case "video/mp4":
+		case "audio/mp4":
 			return ascii(4, 8) === "ftyp";
+		case "audio/wav":
+			return ascii(0, 4) === "RIFF" && ascii(8, 12) === "WAVE";
 		case "video/webm":
 			return [0x1a, 0x45, 0xdf, 0xa3].every((value, i) => bytes[i] === value);
 		default:

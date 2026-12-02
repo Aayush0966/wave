@@ -1,5 +1,6 @@
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import type { MessageFull } from "@wave/db";
+import { isEmojiMessage } from "@wave/db/schemas/message.schemas";
 import { useChatStore } from "@wave/state";
 import { useEffect, useRef } from "react";
 import { Pressable, type PressableInstance, View } from "react-native";
@@ -12,13 +13,17 @@ import Animated, {
 	useAnimatedStyle,
 	useSharedValue,
 	withSequence,
-	withSpring,
 	withTiming,
 } from "react-native-reanimated";
 import { Text } from "@/components/ui/Text";
 import { haptics } from "@/lib/haptics";
-import { formatTime, isUnsent, mediaLabel } from "@/lib/message-format";
-import { springs, useTheme } from "@/lib/theme";
+import {
+	formatTime,
+	isUnsent,
+	MESSAGE_LONG_PRESS_MS,
+	mediaLabel,
+} from "@/lib/message-format";
+import { motion, useTheme } from "@/lib/theme";
 import MessageMedia from "./MessageMedia";
 import MessageReactions from "./MessageReactions";
 
@@ -40,6 +45,7 @@ const STATUS = {
 
 /** The bubble alone, so the long-press overlay can render an identical copy. */
 export function MessageBubble({
+	onImageLongPress,
 	message,
 	own,
 	groupedWithOlder = false,
@@ -47,6 +53,7 @@ export function MessageBubble({
 	participantNames,
 	currentUserId,
 }: {
+	onImageLongPress?: () => void;
 	message: MessageFull;
 	own: boolean;
 	groupedWithOlder?: boolean;
@@ -73,7 +80,11 @@ export function MessageBubble({
 				borderBottomLeftRadius: groupedWithNewer ? tight : big,
 			};
 	const hasMedia = message.MessageAttachment.length > 0 && !unsent;
-	const metaColor = own ? colors.bubbleOwnForeground : colors.muted;
+	const isPhoto = hasMedia && message.messageType === "IMAGE";
+	const emojiOnly = !hasMedia && !unsent && isEmojiMessage(message.content);
+	const unframed = isPhoto || emojiOnly;
+	const ownBubble = own && !unframed;
+	const metaColor = ownBubble ? colors.bubbleOwnForeground : colors.muted;
 
 	if (unsent)
 		return (
@@ -101,8 +112,12 @@ export function MessageBubble({
 			style={[
 				{
 					borderRadius: big,
-					backgroundColor: own ? colors.bubbleOwn : colors.raised,
-					padding: hasMedia ? 4 : 0,
+					backgroundColor: unframed
+						? "transparent"
+						: own
+							? colors.bubbleOwn
+							: colors.raised,
+					padding: hasMedia && !isPhoto ? 4 : 0,
 					overflow: "hidden",
 				},
 				corners,
@@ -123,15 +138,17 @@ export function MessageBubble({
 						marginBottom: hasMedia ? 4 : 0,
 						borderRadius: 14,
 						borderLeftWidth: 3,
-						borderLeftColor: own ? colors.bubbleOwnForeground : colors.accent,
-						backgroundColor: own ? "rgba(0,0,0,0.14)" : colors.background,
+						borderLeftColor: ownBubble
+							? colors.bubbleOwnForeground
+							: colors.accent,
+						backgroundColor: ownBubble ? "rgba(0,0,0,0.14)" : colors.background,
 						paddingHorizontal: 10,
 						paddingVertical: 6,
 					}}
 				>
 					<Text
 						variant="meta"
-						tone={own ? "onAccent" : "accent"}
+						tone={ownBubble ? "onAccent" : "accent"}
 						numberOfLines={1}
 					>
 						{message.replyTo?.senderId === currentUserId
@@ -142,7 +159,7 @@ export function MessageBubble({
 					</Text>
 					<Text
 						variant="caption"
-						tone={own ? "onAccent" : "muted"}
+						tone={ownBubble ? "onAccent" : "muted"}
 						numberOfLines={2}
 						style={{ opacity: 0.85 }}
 					>
@@ -157,7 +174,9 @@ export function MessageBubble({
 				<MessageMedia
 					attachments={message.MessageAttachment}
 					kind={message.messageType}
+					onImageLongPress={onImageLongPress}
 					alt={message.content || "Shared image"}
+					foreground={own ? colors.bubbleOwnForeground : colors.foreground}
 				/>
 			)}
 			<View
@@ -168,7 +187,11 @@ export function MessageBubble({
 				}}
 			>
 				{!!message.content && (
-					<Text variant="body" tone={own ? "onAccent" : "default"}>
+					<Text
+						variant="body"
+						tone={ownBubble ? "onAccent" : "default"}
+						style={emojiOnly ? { fontSize: 32, lineHeight: 43 } : undefined}
+					>
 						{message.content}
 					</Text>
 				)}
@@ -188,8 +211,10 @@ export function MessageBubble({
 							accessibilityLabel={status.label}
 							color={
 								status === STATUS.SEEN
-									? colors.seen
-									: colors.bubbleOwnForeground
+									? unframed
+										? colors.accentInk
+										: colors.seen
+									: metaColor
 							}
 							style={{ opacity: status === STATUS.SEEN ? 1 : 0.7 }}
 						/>
@@ -201,6 +226,7 @@ export function MessageBubble({
 }
 
 type MessageProps = {
+	showingInMenu: boolean;
 	message: MessageFull;
 	currentUserId: string;
 	participantNames: Readonly<Record<string, string>>;
@@ -212,6 +238,7 @@ type MessageProps = {
 };
 
 const Message = ({
+	showingInMenu,
 	message,
 	currentUserId,
 	participantNames,
@@ -242,14 +269,14 @@ const Message = ({
 
 	const reply = () =>
 		useChatStore.getState().setReplyDraft(message.chatId, message);
-	// Rightward drag reveals the reply arrow; releasing past the threshold quotes the message.
+	const direction = own ? -1 : 1;
 	const swipe = Gesture.Pan()
 		.enabled(!unsent && !pending)
-		.activeOffsetX(14)
-		.failOffsetX(-14)
+		.activeOffsetX(direction * 14)
+		.failOffsetX(-direction * 14)
 		.failOffsetY([-12, 12])
 		.onChange((event) => {
-			const next = Math.max(0, event.translationX);
+			const next = Math.max(0, direction * event.translationX);
 			drag.value =
 				next < REPLY_THRESHOLD
 					? next
@@ -258,14 +285,16 @@ const Message = ({
 			if (over && !crossed.value) runOnJS(haptics.tap)();
 			crossed.value = over;
 		})
-		.onEnd(() => {
-			if (crossed.value) runOnJS(reply)();
+		.onEnd((_event, success) => {
+			if (success && crossed.value) runOnJS(reply)();
+		})
+		.onFinalize(() => {
 			crossed.value = false;
-			drag.value = withSpring(0, springs.snappy);
+			drag.value = withTiming(0, motion.quick);
 		});
 
 	const row = useAnimatedStyle(() => ({
-		transform: [{ translateX: drag.value }, { scale: press.value }],
+		transform: [{ translateX: direction * drag.value }, { scale: press.value }],
 	}));
 	const arrow = useAnimatedStyle(() => ({
 		opacity: interpolate(
@@ -326,7 +355,7 @@ const Message = ({
 				style={[
 					{
 						position: "absolute",
-						left: 14,
+						...(own ? { right: 14 } : { left: 14 }),
 						top: 0,
 						bottom: 0,
 						justifyContent: "center",
@@ -335,7 +364,11 @@ const Message = ({
 				]}
 			>
 				<View className="h-8 w-8 items-center justify-center rounded-full bg-raised">
-					<Ionicons name="arrow-undo" size={16} color={colors.accentInk} />
+					<Ionicons
+						name={own ? "arrow-undo" : "arrow-redo"}
+						size={16}
+						color={colors.accentInk}
+					/>
 				</View>
 			</Animated.View>
 			<GestureDetector gesture={swipe}>
@@ -351,6 +384,10 @@ const Message = ({
 				>
 					<Pressable
 						ref={bubbleRef}
+						accessibilityElementsHidden={showingInMenu}
+						importantForAccessibility={
+							showingInMenu ? "no-hide-descendants" : "auto"
+						}
 						accessibilityRole="button"
 						accessibilityHint="Long press for reactions, reply, and more"
 						accessibilityActions={[
@@ -362,17 +399,21 @@ const Message = ({
 						onAccessibilityAction={(event) =>
 							event.nativeEvent.actionName === "reply" ? reply() : openActions()
 						}
-						delayLongPress={260}
+						delayLongPress={MESSAGE_LONG_PRESS_MS}
 						onPressIn={() => {
 							if (!pending) press.value = withTiming(0.97, { duration: 260 });
 						}}
 						onPressOut={() => {
-							press.value = withSpring(1, springs.snappy);
+							press.value = withTiming(1, motion.quick);
 						}}
 						onLongPress={openActions}
-						style={{ maxWidth: "80%", opacity: pending ? 0.75 : 1 }}
+						style={{
+							maxWidth: "80%",
+							opacity: showingInMenu ? 0 : pending ? 0.75 : 1,
+						}}
 					>
 						<MessageBubble
+							onImageLongPress={openActions}
 							message={message}
 							own={own}
 							groupedWithOlder={groupedWithOlder}

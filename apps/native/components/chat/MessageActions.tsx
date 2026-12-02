@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import type { MessageFull } from "@wave/db";
 import { MESSAGE_REACTION_EMOJIS } from "@wave/db/schemas/message.schemas";
 import { useChatStore } from "@wave/state";
@@ -18,7 +18,6 @@ import Animated, {
 	runOnJS,
 	useAnimatedStyle,
 	useSharedValue,
-	withSpring,
 	withTiming,
 	ZoomIn,
 } from "react-native-reanimated";
@@ -27,7 +26,7 @@ import type { IconName } from "@/components/ui/IconButton";
 import { Text } from "@/components/ui/Text";
 import { deserializeMessage } from "@/lib/deserialize-message";
 import { isUnsent } from "@/lib/message-format";
-import { springs, useTheme } from "@/lib/theme";
+import { motion, useTheme } from "@/lib/theme";
 import { toast } from "@/lib/toast";
 import { trpc } from "@/lib/trpc-client";
 import { type BubbleRect, MessageBubble } from "./Message";
@@ -84,11 +83,13 @@ function Overlay({
 	target,
 	currentUserId,
 	participantNames,
+	onRevealMessage,
 	onClose,
 }: {
 	target: Target;
 	currentUserId: string;
 	participantNames: Readonly<Record<string, string>>;
+	onRevealMessage?: () => void;
 	onClose: () => void;
 }) {
 	const { dark } = useTheme();
@@ -96,9 +97,11 @@ function Overlay({
 	const screen = useWindowDimensions();
 	const { rect } = target;
 	// Read live so a reaction or edit arriving while the menu is open shows up in the preview.
-	const message =
+	const liveMessage =
 		useChatStore((state) => state.messagesById[target.message.id]) ??
 		target.message;
+	const [frozenMessage, setFrozenMessage] = useState<MessageFull | null>(null);
+	const message = frozenMessage ?? liveMessage;
 	const own = message.senderId === currentUserId;
 	const unsent = isUnsent(message);
 	const [mode, setMode] = useState<"main" | "delete">("main");
@@ -111,30 +114,66 @@ function Overlay({
 	const utils = trpc.useUtils();
 	const progress = useSharedValue(0);
 	const lift = useSharedValue(0);
+	const dissolving = useSharedValue(0);
 
-	const close = () => {
+	// Anchor vertical geometry on open so switching main -> delete or unsending never jumps the bubble.
+	const [layout] = useState(() => {
+		const initiallyUnsent = isUnsent(target.message);
+		const initiallyOwn = target.message.senderId === currentUserId;
+		const maxItems = initiallyUnsent ? 2 : initiallyOwn ? 4 : 3;
+		const maxMenuHeight = maxItems * ITEM_HEIGHT + 44;
+		const showBar = !initiallyUnsent;
+		const minTop = insets.top + 12 + (showBar ? BAR_HEIGHT + GAP : 0);
+		const availablePreviewHeight = Math.max(
+			72,
+			screen.height - minTop - insets.bottom - 16 - maxMenuHeight - GAP,
+		);
+		const previewHeight = Math.min(
+			rect.height,
+			screen.height * 0.42,
+			availablePreviewHeight,
+		);
+		const maxTop =
+			screen.height - insets.bottom - 16 - maxMenuHeight - GAP - previewHeight;
+		return {
+			showBar,
+			previewHeight,
+			top: Math.max(minTop, Math.min(rect.y, maxTop)),
+		};
+	});
+	const { showBar, previewHeight, top } = layout;
+
+	const close = (dissolve = false) => {
+		if (dissolve) {
+			dissolving.value = 1;
+		} else {
+			lift.value = withTiming(0, { duration: 160 });
+		}
 		progress.value = withTiming(
 			0,
-			{ duration: 160, easing: Easing.in(Easing.quad) },
+			{ duration: 160, easing: Easing.in(Easing.cubic) },
 			(done) => {
 				if (done) runOnJS(onClose)();
 			},
 		);
-		lift.value = withTiming(0, { duration: 160 });
 	};
 	const hide = trpc.message.hide.useMutation({
 		onSuccess: ({ chatId, messageId }) => {
+			setFrozenMessage(liveMessage);
+			onRevealMessage?.();
 			useChatStore.getState().hideMessage(chatId, messageId);
 			void utils.chat.getUserChats.invalidate();
-			close();
+			close(true);
 		},
 		onError: () => setError("Could not delete this message. Please try again."),
 	});
 	const remove = trpc.message.unsend.useMutation({
 		onSuccess: (removed) => {
+			setFrozenMessage(liveMessage);
+			onRevealMessage?.();
 			useChatStore.getState().applyUnsentMessage(deserializeMessage(removed));
 			void utils.chat.getUserChats.invalidate();
-			close();
+			close(true);
 		},
 		onError: () =>
 			setError("Could not delete this message for everyone. Please try again."),
@@ -143,30 +182,26 @@ function Overlay({
 
 	useEffect(() => {
 		progress.value = withTiming(1, { duration: 200 });
-		lift.value = withSpring(1, springs.snappy);
+		lift.value = withTiming(1, motion.quick);
 	}, [progress, lift]);
 
-	const items =
-		mode === "delete" ? (own && !unsent ? 2 : 1) : unsent ? 1 : own ? 4 : 3;
-	const menuHeight = items * ITEM_HEIGHT + (error ? 44 : 0);
-	const previewHeight = Math.min(rect.height, screen.height * 0.42);
-	const showBar = !unsent;
-	// Keep the bubble where it was when everything fits; otherwise slide it just enough.
-	const minTop = insets.top + 12 + (showBar ? BAR_HEIGHT + GAP : 0);
-	const maxTop =
-		screen.height - insets.bottom - 16 - menuHeight - GAP - previewHeight;
-	const top = Math.max(minTop, Math.min(rect.y, maxTop));
 	const side = own
 		? { right: Math.max(12, screen.width - rect.x - rect.width) }
 		: { left: Math.max(12, rect.x) };
 
 	const backdrop = useAnimatedStyle(() => ({ opacity: progress.value }));
-	const bubble = useAnimatedStyle(() => ({
-		transform: [
-			{ translateY: (rect.y - top) * (1 - lift.value) },
-			{ scale: 1 + lift.value * 0.03 },
-		],
-	}));
+	const bubble = useAnimatedStyle(() => {
+		const fading = dissolving.value > 0.5;
+		return {
+			opacity: fading ? progress.value : 1,
+			transform: [
+				{ translateY: fading ? 0 : (rect.y - top) * (1 - lift.value) },
+				{
+					scale: fading ? 0.95 + progress.value * 0.08 : 1 + lift.value * 0.03,
+				},
+			],
+		};
+	});
 	const chrome = useAnimatedStyle(() => ({
 		opacity: progress.value,
 		transform: [{ scale: 0.92 + progress.value * 0.08 }],
@@ -179,7 +214,7 @@ function Overlay({
 			statusBarTranslucent
 			navigationBarTranslucent
 			animationType="none"
-			onRequestClose={close}
+			onRequestClose={() => close()}
 		>
 			<Animated.View style={[{ flex: 1 }, backdrop]}>
 				<BlurView
@@ -190,7 +225,7 @@ function Overlay({
 				<Pressable
 					accessibilityRole="button"
 					accessibilityLabel="Close message options"
-					onPress={close}
+					onPress={() => close()}
 					style={{
 						position: "absolute",
 						inset: 0,
@@ -221,9 +256,9 @@ function Overlay({
 							return (
 								<Animated.View
 									key={emoji}
-									entering={ZoomIn.delay(40 + index * 28)
-										.springify()
-										.damping(11)}
+									entering={ZoomIn.delay(index * 16)
+										.duration(180)
+										.easing(Easing.out(Easing.cubic))}
 								>
 									<Pressable
 										accessibilityRole="button"
@@ -234,7 +269,7 @@ function Overlay({
 											react(emoji);
 											close();
 										}}
-										className={`h-11 w-11 items-center justify-center rounded-full ${selected ? "bg-accent-soft" : "active:bg-raised"}`}
+										className={`h-11 w-11 items-center justify-center rounded-full ${selected ? "bg-raised" : "active:bg-raised"}`}
 									>
 										<Text style={{ fontSize: 26, lineHeight: 32 }}>
 											{emoji}
@@ -392,11 +427,13 @@ export default function MessageActions({
 	target,
 	currentUserId,
 	participantNames,
+	onRevealMessage,
 	onClose,
 }: {
 	target: Target | null;
 	currentUserId: string;
 	participantNames: Readonly<Record<string, string>>;
+	onRevealMessage?: () => void;
 	onClose: () => void;
 }) {
 	if (!target) return null;
@@ -406,6 +443,7 @@ export default function MessageActions({
 			target={target}
 			currentUserId={currentUserId}
 			participantNames={participantNames}
+			onRevealMessage={onRevealMessage}
 			onClose={onClose}
 		/>
 	);

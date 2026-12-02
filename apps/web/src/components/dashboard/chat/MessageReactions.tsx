@@ -52,7 +52,7 @@ export default function MessageReactions({
 					aria-pressed={ownReaction?.emoji === emoji}
 					aria-label={`${emoji}, ${count} ${count === 1 ? "reaction" : "reactions"}${ownReaction?.emoji === emoji ? ", remove your reaction" : ", react"}`}
 					onClick={() => react(emoji as ReactionEmoji)}
-					className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs disabled:opacity-50 ${ownReaction?.emoji === emoji ? "border-emerald-500 bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200" : "border-gray-200 bg-white text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"}`}
+					className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs disabled:opacity-50 ${ownReaction?.emoji === emoji ? "border-gray-400 bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-white" : "border-gray-200 bg-white text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"}`}
 				>
 					<span>{emoji}</span>
 					<span>{count}</span>
@@ -83,7 +83,7 @@ export default function MessageReactions({
 								aria-label={`React with ${emoji}`}
 								aria-pressed={ownReaction?.emoji === emoji}
 								onClick={() => react(emoji)}
-								className="rounded-full p-2 text-xl hover:bg-gray-100 focus-visible:outline-emerald-500 aria-pressed:bg-emerald-100 dark:aria-pressed:bg-emerald-900 dark:hover:bg-gray-800"
+								className="rounded-full p-2 text-xl hover:bg-gray-100 focus-visible:outline-gray-500 aria-pressed:bg-gray-100 dark:aria-pressed:bg-gray-700 dark:hover:bg-gray-800"
 							>
 								{emoji}
 							</button>

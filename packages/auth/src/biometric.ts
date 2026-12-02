@@ -119,12 +119,15 @@ export const biometric = {
 				const hash = accounts.find(
 					(account) => account.providerId === "credential",
 				)?.password;
+				if (!hash) throw invalidCredential();
+				const expectedVerifier = Buffer.from(entry.verifier, "hex");
+				const actualVerifier = Buffer.from(
+					credentialVerifier(ctx.body.secret, hash),
+					"hex",
+				);
 				if (
-					!hash ||
-					!timingSafeEqual(
-						Buffer.from(entry.verifier, "hex"),
-						Buffer.from(credentialVerifier(ctx.body.secret, hash), "hex"),
-					)
+					expectedVerifier.length !== actualVerifier.length ||
+					!timingSafeEqual(expectedVerifier, actualVerifier)
 				) {
 					throw invalidCredential();
 				}

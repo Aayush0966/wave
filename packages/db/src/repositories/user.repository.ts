@@ -16,7 +16,17 @@ export const CreateUserRepository = (db: PrismaClient) => {
 				},
 			}),
 		getByUsername: (username: string) => {
-			return db.user.findMany({ where: { username: { contains: username } } });
+			return db.user.findMany({
+				where: { username: { contains: username, mode: "insensitive" } },
+				select: {
+					id: true,
+					name: true,
+					username: true,
+					image: true,
+				},
+				orderBy: { username: "asc" },
+				take: 25,
+			});
 		},
 	};
 };
