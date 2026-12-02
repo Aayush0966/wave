@@ -15,6 +15,7 @@
 		"@better-auth/expo": "catalog:",
 		"@expo-google-fonts/inter": "catalog:",
 		"@expo-google-fonts/sora": "catalog:",
+		"@expo/dom-webview": "~58.0.2",
 		"@expo/metro-runtime": "catalog:",
 		"@expo/vector-icons": "catalog:",
 		"@react-native-async-storage/async-storage": "catalog:",
