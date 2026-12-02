@@ -25,6 +25,7 @@
 		"@trpc/server": "catalog:",
 		"@wave/auth": "workspace:*",
 		"@wave/db": "workspace:*",
+		"cloudinary": "^2.11.0",
 		"dotenv": "catalog:",
 		"next": "catalog:",
 		"pusher": "^5.3.4",
