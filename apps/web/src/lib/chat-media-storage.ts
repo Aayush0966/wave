@@ -1,3 +1,11 @@
 import "server-only";
 
-export { mediaDirectory, validMediaFilename } from "@wave/api/media-storage";
+export {
+	deleteMediaFromCloudinary,
+	fetchMediaFromCloudinary,
+	isCloudinaryConfigured,
+	mediaDirectory,
+	requireMediaBackendInProduction,
+	uploadMediaToCloudinary,
+	validMediaFilename,
+} from "@wave/api/media-storage";

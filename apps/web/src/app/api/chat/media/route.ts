@@ -17,7 +17,13 @@ import {
 	matchesMediaSignature,
 	validateMedia,
 } from "@/lib/chat-media";
-import { mediaDirectory } from "@/lib/chat-media-storage";
+import {
+	deleteMediaFromCloudinary,
+	isCloudinaryConfigured,
+	mediaDirectory,
+	requireMediaBackendInProduction,
+	uploadMediaToCloudinary,
+} from "@/lib/chat-media-storage";
 import { commonsFile } from "@/lib/commons-gifs";
 import { giphyFile } from "@/lib/giphy-gifs";
 
@@ -163,6 +169,8 @@ export async function POST(request: Request) {
 	}
 	let attachmentUrl = gif ?? "";
 	let localPath: string | undefined;
+	let storedOnCloudinary = false;
+	let storedFilename: string | undefined;
 	let messageType: "IMAGE" | "VIDEO" | "AUDIO" = "IMAGE";
 	if (file instanceof File) {
 		const bytes = Buffer.from(await file.arrayBuffer());
@@ -172,10 +180,17 @@ export async function POST(request: Request) {
 				{ status: 400 },
 			);
 		const filename = `${randomUUID()}.${MEDIA_TYPES[file.type as keyof typeof MEDIA_TYPES]}`;
-		const directory = mediaDirectory();
-		await mkdir(directory, { recursive: true });
-		localPath = path.join(/* turbopackIgnore: true */ directory, filename);
-		await writeFile(localPath, bytes, { flag: "wx", mode: 0o600 });
+		requireMediaBackendInProduction();
+		if (isCloudinaryConfigured()) {
+			await uploadMediaToCloudinary(bytes, filename);
+			storedOnCloudinary = true;
+			storedFilename = filename;
+		} else {
+			const directory = mediaDirectory();
+			await mkdir(directory, { recursive: true });
+			localPath = path.join(/* turbopackIgnore: true */ directory, filename);
+			await writeFile(localPath, bytes, { flag: "wx", mode: 0o600 });
+		}
 		attachmentUrl = `/api/chat/media/${filename}`;
 		messageType = file.type.startsWith("audio/")
 			? "AUDIO"
@@ -183,6 +198,11 @@ export async function POST(request: Request) {
 				? "VIDEO"
 				: "IMAGE";
 	}
+	const discardStoredMedia = async () => {
+		if (localPath) await unlink(localPath).catch(() => {});
+		else if (storedOnCloudinary && storedFilename)
+			await deleteMediaFromCloudinary(storedFilename);
+	};
 	let message: MessageFull;
 	try {
 		message = await ctx.repos.message.createIdempotent({
@@ -196,16 +216,17 @@ export async function POST(request: Request) {
 			replyToId,
 		});
 		if (
-			localPath &&
+			(localPath || storedOnCloudinary) &&
 			!message.MessageAttachment.some((a) => a.attachmentUrl === attachmentUrl)
 		) {
-			await unlink(localPath).catch(() => {});
+			await discardStoredMedia();
 		}
 	} catch (error) {
-		if (localPath) await unlink(localPath).catch(() => {});
+		await discardStoredMedia();
 		throw error;
 	}
 	const saved = message;
+
 	after(async () => {
 		await Promise.all([
 			sweepMediaIfDue(prisma),
