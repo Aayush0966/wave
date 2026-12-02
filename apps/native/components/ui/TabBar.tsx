@@ -1,17 +1,18 @@
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useChatStore } from "@wave/state";
 import { BlurView } from "expo-blur";
 import type { BottomTabBarProps } from "expo-router/tabs";
 import { useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import Animated, {
+	Easing,
 	useAnimatedStyle,
-	withSpring,
+	withTiming,
 	ZoomIn,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { haptics } from "@/lib/haptics";
-import { springs, useTheme } from "@/lib/theme";
+import { motion, useTheme } from "@/lib/theme";
 import type { IconName } from "./IconButton";
 import { Text } from "./Text";
 
@@ -50,7 +51,7 @@ function UnreadBadge() {
 	return (
 		<Animated.View
 			key={unread}
-			entering={ZoomIn.springify().damping(12)}
+			entering={ZoomIn.duration(180).easing(Easing.out(Easing.cubic))}
 			style={{ position: "absolute", top: -4, right: -10 }}
 		>
 			<View className="h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-background bg-bubble-own px-1">
@@ -70,7 +71,7 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
 	const [width, setWidth] = useState(0);
 	const slot = width / count;
 	const indicator = useAnimatedStyle(() => ({
-		transform: [{ translateX: withSpring(state.index * slot, springs.snappy) }],
+		transform: [{ translateX: withTiming(state.index * slot, motion.quick) }],
 	}));
 	return (
 		<View

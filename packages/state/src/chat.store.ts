@@ -1,5 +1,6 @@
 import type { MessageSeen } from "@prisma/client";
 import type { MessageFull, MessageReactionUpdate } from "@wave/db";
+import { mediaLabel } from "@wave/db/schemas/media.schemas";
 import { create } from "zustand";
 import { devtools } from "zustand/middleware";
 
@@ -18,6 +19,34 @@ export type Chat = {
 	time: string | null;
 	unseenMessageCount: number;
 };
+
+export type ChatFallback = Pick<
+	Chat,
+	| "id"
+	| "participantId"
+	| "otherUserId"
+	| "isBlocked"
+	| "blockedByMe"
+	| "title"
+	| "image"
+	| "name"
+>;
+
+/** Prefer the live inbox entry; fall back to room metadata for newly created chats before the inbox refreshes. */
+export function resolveChatSummary(
+	listChat: Chat | undefined,
+	fallback?: ChatFallback | null,
+): Chat | null {
+	if (listChat) return listChat;
+	if (!fallback) return null;
+	return {
+		...fallback,
+		lastMessage: "",
+		lastMessageSentBy: "",
+		time: null,
+		unseenMessageCount: 0,
+	};
+}
 
 const sortChats = (chats: Chat[]) =>
 	[...chats].sort(
@@ -249,12 +278,7 @@ export const useChatStore = create<ChatStore>()(
 									...chat,
 									lastMessage: unsent
 										? "Message unsent"
-										: message.content ||
-											(message.messageType === "IMAGE"
-												? "Photo"
-												: message.messageType === "VIDEO"
-													? "Video"
-													: ""),
+										: message.content || mediaLabel(message.messageType),
 								}
 							: chat,
 					),
@@ -436,6 +460,29 @@ export const useChatStore = create<ChatStore>()(
 			for (const message of messages) {
 				if (pendingCopy(get(), message)) get().addMessage(message);
 			}
+			set((state) => {
+				const ids = state.chatMessages[chatId] ?? [];
+				const present = new Set(ids);
+				const missing = messages.filter(
+					(message) =>
+						!present.has(message.id) && !state.hiddenMessageIds[message.id],
+				);
+				if (!missing.length) return state;
+				const messagesById = { ...state.messagesById };
+				for (const message of missing) messagesById[message.id] ??= message;
+				return {
+					messagesById,
+					chatMessages: {
+						...state.chatMessages,
+						[chatId]: [...ids, ...missing.map((message) => message.id)].sort(
+							(a, b) =>
+								new Date(messagesById[a]?.createdAt ?? 0).getTime() -
+									new Date(messagesById[b]?.createdAt ?? 0).getTime() ||
+								a.localeCompare(b),
+						),
+					},
+				};
+			});
 		},
 
 		resetUnreadCount: (chatId: string) =>
@@ -476,11 +523,7 @@ export const useChatStore = create<ChatStore>()(
 										new Date(chat.time).getTime()) && {
 									lastMessage:
 										latestMessage.content ||
-										(latestMessage.messageType === "IMAGE"
-											? "Photo"
-											: latestMessage.messageType === "VIDEO"
-												? "Video"
-												: ""),
+										mediaLabel(latestMessage.messageType),
 									lastMessageId: latestMessage.id,
 									lastMessageSentBy: latestMessage.senderId,
 									time: new Date(latestMessage.createdAt).toISOString(),

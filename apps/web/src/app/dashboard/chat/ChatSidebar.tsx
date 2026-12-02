@@ -1,11 +1,9 @@
-import { auth } from "@wave/auth";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { trpc } from "@/lib/trpc-server";
+import { getServerSession, trpc } from "@/lib/trpc-server";
 import ChatSidebarList from "./ChatSidebarList";
 
 const ChatSidebar = async () => {
-	const session = await auth.api.getSession({ headers: await headers() });
+	const session = await getServerSession();
 
 	if (!session) {
 		redirect("/auth/signin");

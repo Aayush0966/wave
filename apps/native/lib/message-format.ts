@@ -1,10 +1,11 @@
 import type { MessageFull } from "@wave/db";
 
+export const MESSAGE_LONG_PRESS_MS = 260;
+
 export const isUnsent = (message: Pick<MessageFull, "deletedBy">) =>
 	message.deletedBy.some((deleted) => deleted.deleteType === "EVERYONE");
 
-export const mediaLabel = (messageType: MessageFull["messageType"]) =>
-	messageType === "IMAGE" ? "Photo" : messageType === "VIDEO" ? "Video" : "";
+export { mediaLabel } from "@wave/db/schemas/media.schemas";
 
 export const formatTime = (date: Date | string) =>
 	new Date(date).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });

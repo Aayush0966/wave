@@ -4,6 +4,8 @@ import {
 	type MediaType,
 	validateMedia,
 } from "@wave/db/schemas/media.schemas";
+import type { VoiceShape } from "@wave/db/schemas/voice";
+import { File as LocalFile, UploadType } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
 import { Platform } from "react-native";
 import { authHeaders } from "./auth-client";
@@ -14,9 +16,10 @@ export type PickedMedia = {
 	uri: string;
 	name: string;
 	type: MediaType;
-	kind: "image" | "video";
-	width: number;
-	height: number;
+	kind: "image" | "video" | "audio";
+	file?: File;
+	gifId?: string;
+	voice?: VoiceShape;
 };
 
 const EXTENSION_TYPES: Record<string, MediaType> = Object.fromEntries(
@@ -28,7 +31,8 @@ const EXTENSION_TYPES: Record<string, MediaType> = Object.fromEntries(
 EXTENSION_TYPES.jpeg = "image/jpeg";
 
 function mediaType(asset: ImagePicker.ImagePickerAsset) {
-	if (asset.mimeType && asset.mimeType in MEDIA_TYPES) return asset.mimeType;
+	if (asset.mimeType && Object.hasOwn(MEDIA_TYPES, asset.mimeType))
+		return asset.mimeType;
 	const extension = (asset.fileName ?? asset.uri)
 		.split("?")[0]
 		?.split(".")
@@ -38,9 +42,9 @@ function mediaType(asset: ImagePicker.ImagePickerAsset) {
 }
 
 /** Opens the library for one photo or video. Returns an error message when the file cannot be sent. */
-export async function pickMedia(): Promise<
-	{ media: PickedMedia } | { error: string } | null
-> {
+export async function pickMedia(
+	gifOnly = false,
+): Promise<{ media: PickedMedia } | { error: string } | null> {
 	const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
 	if (!permission.granted)
 		return {
@@ -48,16 +52,19 @@ export async function pickMedia(): Promise<
 				"Allow photo library access in Settings to share photos and videos.",
 		};
 	const result = await ImagePicker.launchImageLibraryAsync({
-		mediaTypes: ["images", "videos"],
-		quality: 0.85,
+		mediaTypes: gifOnly ? ["images"] : ["images", "videos"],
+		quality: 1,
 		// Asks iOS to hand over JPEG and MP4 instead of HEIC and MOV, which the server cannot accept.
-		preferredAssetRepresentationMode:
-			ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+		preferredAssetRepresentationMode: gifOnly
+			? ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Current
+			: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
 		videoExportPreset: ImagePicker.VideoExportPreset.H264_1920x1080,
 	});
 	const asset = result.canceled ? null : result.assets[0];
 	if (!asset) return null;
 	const type = mediaType(asset);
+	if (gifOnly && type !== "image/gif")
+		return { error: "Choose an animated GIF from your library." };
 	// Unknown sizes pass here; the server enforces the limit either way.
 	const error = validateMedia({ type, size: asset.fileSize ?? 1 });
 	if (error) return { error };
@@ -68,8 +75,7 @@ export async function pickMedia(): Promise<
 			name: asset.fileName || `upload.${MEDIA_TYPES[validType]}`,
 			type: validType,
 			kind: validType.startsWith("image/") ? "image" : "video",
-			width: asset.width,
-			height: asset.height,
+			file: asset.file,
 		},
 	};
 }
@@ -87,35 +93,74 @@ export async function uploadMedia({
 	clientMessageId: string;
 	replyToId?: string;
 }): Promise<MessageFull> {
+	const url = `${env.serverUrl}/api/chat/media`;
+	const parameters = {
+		chatId,
+		content,
+		clientMessageId,
+		...(replyToId && { replyToId }),
+		...(media.voice && { voice: JSON.stringify(media.voice) }),
+	};
+	if (media.gifId) {
+		const form = new FormData();
+		for (const [key, value] of Object.entries(parameters))
+			form.append(key, value);
+		form.append("gifId", media.gifId);
+		const response = await fetch(url, {
+			method: "POST",
+			body: form,
+			credentials: "include",
+			headers:
+				Platform.OS === "web"
+					? {}
+					: { ...authHeaders(), "x-wave-client": "native" },
+		});
+		return readUploadResponse(response.status, await response.text());
+	}
+	if (Platform.OS !== "web") {
+		const response = await new LocalFile(media.uri).upload(url, {
+			uploadType: UploadType.MULTIPART,
+			fieldName: "file",
+			mimeType: media.type,
+			parameters,
+			headers: { ...authHeaders(), "x-wave-client": "native" },
+			sessionType: "foreground",
+		});
+		return readUploadResponse(response.status, response.body);
+	}
+	const file = media.file;
 	const form = new FormData();
 	form.append(
 		"file",
-		Platform.OS === "web"
-			? new File([await (await fetch(media.uri)).blob()], media.name, {
-					type: media.type,
-				})
-			: // React Native streams the file from its URI when given this shape.
-				({
-					uri: media.uri,
-					name: media.name,
-					type: media.type,
-				} as unknown as Blob),
+		file?.type === media.type
+			? file
+			: new File(
+					[file ?? (await (await fetch(media.uri)).blob())],
+					media.name,
+					{ type: media.type },
+				),
 	);
-	form.append("chatId", chatId);
-	form.append("content", content);
-	form.append("clientMessageId", clientMessageId);
-	if (replyToId) form.append("replyToId", replyToId);
-	const response = await fetch(`${env.serverUrl}/api/chat/media`, {
+	for (const [key, value] of Object.entries(parameters))
+		form.append(key, value);
+	const response = await fetch(url, {
 		method: "POST",
 		body: form,
-		credentials: "omit",
-		headers: { ...authHeaders(), "x-wave-client": "native" },
+		credentials: "include",
 	});
-	if (!response.ok) {
-		const body = await response.json().catch(() => null);
-		throw new Error(body?.error || "Upload failed. Please try again.");
+	return readUploadResponse(response.status, await response.text());
+}
+
+function readUploadResponse(status: number, body: string): MessageFull {
+	if (status < 200 || status >= 300) {
+		let error: string | undefined;
+		try {
+			error = JSON.parse(body)?.error;
+		} catch {
+			// An upstream proxy can return an error page instead of JSON.
+		}
+		throw new Error(error || "Upload failed. Please try again.");
 	}
-	return deserializeMessage(await response.json());
+	return deserializeMessage(JSON.parse(body));
 }
 
 /** Chat media is private: requests carry the session and resolve against the server. */

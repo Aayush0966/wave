@@ -3,6 +3,7 @@ import { router } from "expo-router";
 import { useState } from "react";
 import { Pressable, RefreshControl, View } from "react-native";
 import Animated, {
+	Easing,
 	FadeInDown,
 	LinearTransition,
 } from "react-native-reanimated";
@@ -23,6 +24,7 @@ import { Text } from "@/components/ui/Text";
 import { useChatPreferences } from "@/hooks/useChatPreferences";
 import { useNow } from "@/hooks/useNow";
 import { authClient } from "@/lib/auth-client";
+import { prefetchChat } from "@/lib/chat-prefetch";
 import { haptics } from "@/lib/haptics";
 import { useTheme } from "@/lib/theme";
 import { trpc } from "@/lib/trpc-client";
@@ -42,6 +44,7 @@ export default function ChatsScreen() {
 	const query = trpc.chat.getUserChats.useQuery(undefined, {
 		enabled: !!userId,
 	});
+	const utils = trpc.useUtils();
 	const chats = useChatStore((state) => state.chats);
 	const now = useNow();
 	const { scrollY, onScroll } = usePageScroll();
@@ -145,7 +148,9 @@ export default function ChatsScreen() {
 				ListHeaderComponent={header}
 				contentContainerStyle={{ paddingBottom: tabBarSpace + 16 }}
 				// Reordering slides rows into place, so a chat jumping to the top is visible.
-				itemLayoutAnimation={LinearTransition.springify().damping(20)}
+				itemLayoutAnimation={LinearTransition.duration(180).easing(
+					Easing.out(Easing.cubic),
+				)}
 				refreshControl={
 					<RefreshControl
 						refreshing={query.isRefetching}
@@ -158,9 +163,9 @@ export default function ChatsScreen() {
 					<Animated.View
 						entering={
 							index < 10
-								? FadeInDown.delay(index * 35)
-										.springify()
-										.damping(20)
+								? FadeInDown.delay(Math.min(index, 6) * 14)
+										.duration(180)
+										.easing(Easing.out(Easing.cubic))
 								: undefined
 						}
 					>
@@ -173,6 +178,7 @@ export default function ChatsScreen() {
 								setMenuChat(chat);
 								setMenuOpen(true);
 							}}
+							onPressIn={() => void prefetchChat(utils, chat.id)}
 							onPress={() =>
 								router.push({
 									pathname: "/chat/[chatId]",

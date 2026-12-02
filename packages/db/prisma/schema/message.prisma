@@ -29,6 +29,8 @@ model MessageAttachment {
     messageId     String
     message       Message @relation(fields: [messageId], references: [id])
     attachmentUrl String
+    durationMs    Int?
+    waveform      Int[] @default([])
 }
 
 model MessageSeen {

@@ -1,7 +1,7 @@
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { type Chat, formatChatTime, useChatStore } from "@wave/state";
 import { View } from "react-native";
-import Animated, { ZoomIn } from "react-native-reanimated";
+import Animated, { Easing, ZoomIn } from "react-native-reanimated";
 import { Avatar } from "@/components/ui/Avatar";
 import { Text } from "@/components/ui/Text";
 import { useTypers } from "@/hooks/useTypers";
@@ -95,7 +95,7 @@ export default function ChatBox({
 					{unread && (
 						<Animated.View
 							key={chat.unseenMessageCount}
-							entering={ZoomIn.springify().damping(12)}
+							entering={ZoomIn.duration(180).easing(Easing.out(Easing.cubic))}
 							accessibilityLabel={`${chat.unseenMessageCount} unread messages`}
 						>
 							<View className="h-[22px] min-w-[22px] items-center justify-center rounded-full bg-bubble-own px-1.5">

@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useEffect, useRef, useState } from "react";
 import { Modal, Pressable, useWindowDimensions, View } from "react-native";
 import {
@@ -10,16 +10,15 @@ import Animated, {
 	runOnJS,
 	useAnimatedStyle,
 	useSharedValue,
-	withSpring,
 	withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { springs, useTheme } from "@/lib/theme";
+import { motion, useTheme } from "@/lib/theme";
 import type { IconName } from "./IconButton";
 import { Text } from "./Text";
 
 /**
- * Bottom sheet that springs up from the edge it is dragged back to.
+ * Bottom sheet that slides up from the bottom edge.
  * `onClosed` fires after the exit finishes, so a follow-up dialog never fights the dismissal.
  */
 export function Sheet({
@@ -46,7 +45,7 @@ export function Sheet({
 		if (visible) {
 			setMounted(true);
 			offset.value = height;
-			offset.value = withSpring(0, springs.soft);
+			offset.value = withTiming(0, motion.standard);
 		} else if (mounted) {
 			const finish = () => {
 				setMounted(false);
@@ -64,7 +63,7 @@ export function Sheet({
 		})
 		.onEnd((event) => {
 			if (offset.value > 120 || event.velocityY > 900) runOnJS(onClose)();
-			else offset.value = withSpring(0, springs.snappy);
+			else offset.value = withTiming(0, motion.quick);
 		});
 
 	const panel = useAnimatedStyle(() => ({

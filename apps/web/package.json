@@ -3,8 +3,8 @@
 	"version": "0.1.0",
 	"private": true,
 	"scripts": {
-		"dev": "next dev --turbopack --hostname 0.0.0.0 --port=1234",
-		"build": "next build",
+		"dev": "pnpm --filter @wave/db db:generate && next dev --turbopack --hostname 0.0.0.0 --port=1234",
+		"build": "pnpm --filter @wave/db db:generate && next build",
 		"start": "next start"
 	},
 	"dependencies": {

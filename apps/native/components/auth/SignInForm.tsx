@@ -85,10 +85,17 @@ export default function SignInForm() {
 				toast.error("Biometrics unavailable", {
 					description: "Try again or sign in with your password.",
 				});
+			} else if (result === "unreachable") {
+				toast.error("Couldn’t reach Wave", {
+					description: "Check your connection and server, then try again.",
+				});
 			}
-		} catch {
+		} catch (error) {
 			toast.error("Could not sign in with biometrics", {
-				description: "Try again or sign in with your password.",
+				description:
+					error instanceof Error && error.message
+						? error.message
+						: "Try again or sign in with your password.",
 			});
 		} finally {
 			biometricInProgress.current = false;
