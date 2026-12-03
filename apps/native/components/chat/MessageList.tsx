@@ -10,14 +10,25 @@ import {
 	Pressable,
 	View,
 } from "react-native";
-import Animated, { Easing, ZoomIn, ZoomOut } from "react-native-reanimated";
+import Animated, {
+	Easing,
+	FadeIn,
+	ZoomIn,
+	ZoomOut,
+} from "react-native-reanimated";
+import { Avatar } from "@/components/ui/Avatar";
 import { Text } from "@/components/ui/Text";
 import { useChatRoom } from "@/hooks/useChatRoom";
 import { useLoadOlderMessages } from "@/hooks/useLoadOlderMessages";
+import { useMessageJump } from "@/hooks/useMessageJump";
 import { haptics } from "@/lib/haptics";
-import { formatDay, groupsWith, sameDay } from "@/lib/message-format";
+import {
+	formatDay,
+	groupsWith,
+	latestReadReceipts,
+	sameDay,
+} from "@/lib/message-format";
 import { useTheme } from "@/lib/theme";
-import { toast } from "@/lib/toast";
 import Message, { type BubbleRect } from "./Message";
 import TypingIndicator from "./TypingIndicator";
 
@@ -48,6 +59,7 @@ type MessageListProps = {
 	initialHasMore: boolean;
 	cursor: string | null | undefined;
 	participantNames: Readonly<Record<string, string>>;
+	participantPhotos: Readonly<Record<string, string | null>>;
 	otherName: string;
 	selectedMessageId?: string;
 	onOpenActions: (message: MessageFull, rect: BubbleRect) => void;
@@ -60,6 +72,7 @@ const MessageList = ({
 	initialHasMore,
 	cursor,
 	participantNames,
+	participantPhotos,
 	otherName,
 	selectedMessageId,
 	onOpenActions,
@@ -85,6 +98,10 @@ const MessageList = ({
 	);
 	// Inverted list: newest first, so the conversation sits on the composer.
 	const data = useMemo(() => [...messages].reverse(), [messages]);
+	const readReceipts = useMemo(
+		() => latestReadReceipts(data, senderId),
+		[data, senderId],
+	);
 
 	useChatRoom(chatId, senderId, messages);
 	const { loadMore, loadUntilMessage, hasMore, isLoading } =
@@ -97,6 +114,19 @@ const MessageList = ({
 	const [openedAt] = useState(() => Date.now());
 	const entered = useRef(new Set<string>());
 	const offset = useRef(0);
+	const {
+		finding,
+		jumping,
+		highlightedId,
+		onScrollToIndexFailed,
+		onViewableItemsChanged,
+	} = useMessageJump({
+		chatId,
+		messages: data,
+		list: listRef,
+		offset,
+		loadUntilMessage,
+	});
 	const [away, setAway] = useState(false);
 	const [missed, setMissed] = useState(0);
 	const newest = data[0];
@@ -105,12 +135,12 @@ const MessageList = ({
 	useEffect(() => {
 		if (newestKey === previousNewest.current) return;
 		previousNewest.current = newestKey;
-		if (!newest) return;
+		if (!newest || jumping) return;
 		if (newest.senderId === senderId) {
 			// Sending always brings the conversation back to the newest message.
 			listRef.current?.scrollToOffset({ offset: 0, animated: true });
 		} else if (offset.current > AWAY_OFFSET) setMissed((count) => count + 1);
-	}, [newestKey, newest, senderId]);
+	}, [jumping, newestKey, newest, senderId]);
 
 	const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
 		offset.current = event.nativeEvent.contentOffset.y;
@@ -118,55 +148,6 @@ const MessageList = ({
 		if (isAway !== away) setAway(isAway);
 		if (!isAway && missed) setMissed(0);
 	};
-
-	// Jump to a search result or a quoted message, paging history in until it is loaded.
-	const focusRequest = useChatStore((state) =>
-		state.messageFocus?.chatId === chatId ? state.messageFocus : null,
-	);
-	const [highlightedId, setHighlightedId] = useState<string | null>(null);
-	const [finding, setFinding] = useState(false);
-	const dataRef = useRef(data);
-	dataRef.current = data;
-	useEffect(() => {
-		if (!focusRequest) return;
-		let cancelled = false;
-		setFinding(
-			!useChatStore
-				.getState()
-				.chatMessages[chatId]?.includes(focusRequest.messageId),
-		);
-		void loadUntilMessage(focusRequest.messageId).then((found) => {
-			if (cancelled) return;
-			setFinding(false);
-			if (!found) {
-				toast.error(
-					"This message is no longer available. Try searching again.",
-				);
-				return;
-			}
-			// Wait a frame so newly loaded history is laid out before scrolling.
-			requestAnimationFrame(() => {
-				const index = dataRef.current.findIndex(
-					(item) => item.id === focusRequest.messageId,
-				);
-				if (index < 0) return;
-				listRef.current?.scrollToIndex({
-					index,
-					animated: true,
-					viewPosition: 0.5,
-				});
-				setHighlightedId(focusRequest.messageId);
-			});
-		});
-		return () => {
-			cancelled = true;
-		};
-	}, [focusRequest, loadUntilMessage, chatId]);
-	useEffect(() => {
-		if (!highlightedId) return;
-		const timer = setTimeout(() => setHighlightedId(null), 2600);
-		return () => clearTimeout(timer);
-	}, [highlightedId]);
 
 	return (
 		<View className="flex-1">
@@ -185,28 +166,15 @@ const MessageList = ({
 					paddingBottom: 12,
 				}}
 				onEndReached={() => {
-					if (hasMore && !isLoading) void loadMore();
+					if (hasMore && !isLoading && !jumping) void loadMore();
 				}}
 				onEndReachedThreshold={0.4}
 				maintainVisibleContentPosition={{
 					minIndexForVisible: 1,
-					autoscrollToTopThreshold: 80,
+					autoscrollToTopThreshold: jumping ? undefined : 80,
 				}}
-				onScrollToIndexFailed={(info) => {
-					listRef.current?.scrollToOffset({
-						offset: info.averageItemLength * info.index,
-						animated: false,
-					});
-					setTimeout(
-						() =>
-							listRef.current?.scrollToIndex({
-								index: info.index,
-								animated: true,
-								viewPosition: 0.5,
-							}),
-						120,
-					);
-				}}
+				onScrollToIndexFailed={onScrollToIndexFailed}
+				onViewableItemsChanged={onViewableItemsChanged}
 				ListHeaderComponent={
 					<TypingIndicator chatId={chatId} senderId={senderId} />
 				}
@@ -246,6 +214,7 @@ const MessageList = ({
 				renderItem={({ item, index }) => {
 					const older = data[index + 1];
 					const newer = data[index - 1];
+					const readers = readReceipts.get(item.id);
 					const key = messageKey(item);
 					const fresh =
 						index < 3 &&
@@ -268,6 +237,28 @@ const MessageList = ({
 								animateIn={fresh}
 								onOpenActions={onOpenActions}
 							/>
+							{readers && (
+								<View className="mt-1 flex-row justify-end gap-1 px-3">
+									{readers.map((readerId) => {
+										const name = participantNames[readerId] ?? otherName;
+										return (
+											<Animated.View
+												key={readerId}
+												entering={FadeIn.duration(160)}
+												accessible
+												accessibilityRole="image"
+												accessibilityLabel={`Seen by ${name}`}
+											>
+												<Avatar
+													name={name}
+													image={participantPhotos[readerId]}
+													size="receipt"
+												/>
+											</Animated.View>
+										);
+									})}
+								</View>
+							)}
 						</View>
 					);
 				}}

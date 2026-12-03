@@ -1,29 +1,69 @@
-import { Switch, View } from "react-native";
+import { Linking, Platform, Switch, View } from "react-native";
 import { Text } from "@/components/ui/Text";
+import { usePushStatus } from "@/hooks/useMobileServices";
 import { usePreferencesStore } from "@/lib/appearance";
 import { useTheme } from "@/lib/theme";
+import { toast } from "@/lib/toast";
+
+const pushStatusText = {
+	checking: "Checking push notifications…",
+	registered: "This device is registered for push notifications.",
+	"permission-required": "Allow Wave notifications in device settings.",
+	"channel-disabled":
+		"Turn on the Messages notification category in device settings.",
+	"native-build-required":
+		"Push notifications require an installed Wave build.",
+	"server-update-required":
+		"The Wave server needs an update to enable push notifications.",
+	"firebase-config-required":
+		"This Android build is missing its Firebase configuration.",
+	unavailable:
+		"Couldn’t register this device. Wave will retry when it reconnects.",
+};
 
 export default function BannerSetting() {
 	const { colors } = useTheme();
 	const enabled = usePreferencesStore((state) => state.bannersEnabled);
 	const setEnabled = usePreferencesStore((state) => state.setBannersEnabled);
+	const pushStatus = usePushStatus((state) => state.status);
 	return (
-		<View className="flex-row items-center justify-between gap-4">
-			<View className="flex-1">
-				<Text variant="heading">Message banners</Text>
-				<Text variant="caption" tone="muted" className="mt-0.5">
-					Show a banner when a message arrives in another chat while the app is
-					open. Muted chats stay quiet.
-				</Text>
+		<>
+			<View className="flex-row items-center justify-between gap-4">
+				<View className="flex-1">
+					<Text variant="heading">Message banners</Text>
+					<Text variant="caption" tone="muted" className="mt-0.5">
+						Show a banner when a message arrives in another chat while the app
+						is open. Muted chats stay quiet.
+					</Text>
+				</View>
+				<Switch
+					accessibilityLabel="Message banners"
+					value={enabled}
+					onValueChange={setEnabled}
+					trackColor={{ true: colors.bubbleOwn, false: colors.raised }}
+					thumbColor="#FFFFFF"
+					ios_backgroundColor={colors.raised}
+				/>
 			</View>
-			<Switch
-				accessibilityLabel="Message banners"
-				value={enabled}
-				onValueChange={setEnabled}
-				trackColor={{ true: colors.bubbleOwn, false: colors.raised }}
-				thumbColor="#FFFFFF"
-				ios_backgroundColor={colors.raised}
-			/>
-		</View>
+			{Platform.OS !== "web" && (
+				<View className="mt-3 gap-1">
+					<Text variant="caption" tone="muted">
+						{pushStatusText[pushStatus]}
+					</Text>
+					<Text
+						variant="label"
+						tone="accent"
+						accessibilityRole="button"
+						onPress={() =>
+							void Linking.openSettings().catch(() =>
+								toast.error("Could not open device settings."),
+							)
+						}
+					>
+						Device notification settings
+					</Text>
+				</View>
+			)}
+		</>
 	);
 }

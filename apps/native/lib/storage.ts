@@ -17,4 +17,12 @@ export const storage = {
 			return false;
 		}
 	},
+	async remove(key: string) {
+		try {
+			await AsyncStorage.removeItem(key);
+			return true;
+		} catch {
+			return false;
+		}
+	},
 };

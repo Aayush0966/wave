@@ -2,6 +2,7 @@ import { mediaLabel } from "@wave/db/schemas/media.schemas";
 import { useSharedChatList } from "@wave/state";
 import { router } from "expo-router";
 import { useEffect, useRef } from "react";
+import { AppState } from "react-native";
 import { activeChat } from "@/lib/active-chat";
 import { usePreferencesStore } from "@/lib/appearance";
 import { authClient } from "@/lib/auth-client";
@@ -10,20 +11,25 @@ import { pusherClient } from "@/lib/pusher-client";
 import { toast } from "@/lib/toast";
 import { trpc } from "@/lib/trpc-client";
 import { useChatPreferences } from "./useChatPreferences";
+import { useMobileServices } from "./useMobileServices";
 
 /** Keeps every conversation live while signed in, and announces messages that arrive elsewhere. */
 export function useChatList() {
 	const { data: session } = authClient.useSession();
 	const userId = session?.user.id ?? "";
-	const { preferences } = useChatPreferences(userId);
+	const { preferences, ready } = useChatPreferences(userId);
+	const mutedChats = Object.keys(preferences)
+		.filter((id) => preferences[id]?.muted)
+		.sort();
+	useMobileServices(userId, ready ? JSON.stringify(mutedChats) : null);
 	const preferencesRef = useRef(preferences);
 	preferencesRef.current = preferences;
 	const utils = trpc.useUtils();
 	const query = trpc.chat.getUserChats.useQuery(undefined, {
 		enabled: !!userId,
 		refetchOnWindowFocus: true,
-		refetchInterval: 15000,
-		staleTime: 0,
+		refetchInterval: 60_000,
+		staleTime: 30_000,
 	});
 	const prefetchIds = [...(query.data ?? EMPTY)]
 		.sort(
@@ -44,10 +50,9 @@ export function useChatList() {
 					ids.slice(i, i + 2).map((id) => prefetchChat(utils, id)),
 				);
 		};
-		const timer = setTimeout(() => void preload(), 200);
+		void preload();
 		return () => {
 			cancelled = true;
-			clearTimeout(timer);
 		};
 	}, [prefetchIds, userId, utils]);
 	useSharedChatList({
@@ -60,6 +65,7 @@ export function useChatList() {
 		},
 		onIncoming: (chat, message) => {
 			if (
+				AppState.currentState !== "active" ||
 				preferencesRef.current[chat.id]?.muted ||
 				!usePreferencesStore.getState().bannersEnabled
 			)

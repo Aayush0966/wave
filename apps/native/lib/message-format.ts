@@ -5,6 +5,26 @@ export const MESSAGE_LONG_PRESS_MS = 260;
 export const isUnsent = (message: Pick<MessageFull, "deletedBy">) =>
 	message.deletedBy.some((deleted) => deleted.deleteType === "EVERYONE");
 
+/** One marker per reader, under their latest visible outgoing message. */
+export function latestReadReceipts(
+	newestFirst: MessageFull[],
+	senderId: string,
+) {
+	const assigned = new Set([senderId]);
+	const markers = new Map<string, string[]>();
+	for (const message of newestFirst) {
+		if (message.senderId !== senderId || isUnsent(message)) continue;
+		const readers = [];
+		for (const { chatParticipantId } of message.seenBy) {
+			if (assigned.has(chatParticipantId)) continue;
+			assigned.add(chatParticipantId);
+			readers.push(chatParticipantId);
+		}
+		if (readers.length) markers.set(message.id, readers);
+	}
+	return markers;
+}
+
 export { mediaLabel } from "@wave/db/schemas/media.schemas";
 
 export const formatTime = (date: Date | string) =>

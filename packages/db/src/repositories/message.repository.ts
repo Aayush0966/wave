@@ -103,10 +103,8 @@ export const createMessageRepository = (db: PrismaClient) => ({
 			},
 		};
 		try {
-			return await db.message.upsert({
-				where,
-				update: {},
-				create: {
+			const message = await db.message.create({
+				data: {
 					...fields,
 					messageStatus: "SENT",
 					...(attachmentUrl
@@ -115,6 +113,7 @@ export const createMessageRepository = (db: PrismaClient) => ({
 				},
 				include,
 			});
+			return { message, created: true };
 		} catch (error) {
 			if (
 				(error as { code?: string; cause?: { code?: string } }).code !==
@@ -122,7 +121,10 @@ export const createMessageRepository = (db: PrismaClient) => ({
 				(error as { cause?: { code?: string } }).cause?.code !== "P2002"
 			)
 				throw error;
-			return db.message.findUniqueOrThrow({ where, include });
+			return {
+				message: await db.message.findUniqueOrThrow({ where, include }),
+				created: false,
+			};
 		}
 	},
 	async sync(

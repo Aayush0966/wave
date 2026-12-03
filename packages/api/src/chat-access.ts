@@ -13,11 +13,10 @@ export async function requireChatParticipant(ctx: Context, chatId: string) {
 }
 
 export async function requireChatCanSend(ctx: Context, chatId: string) {
-	const participant = await requireChatParticipant(ctx, chatId);
-	const status = await ctx.repos.chat.getBlockStatus(
-		chatId,
-		ctx.session?.user.id ?? "",
-	);
+	const [participant, status] = await Promise.all([
+		requireChatParticipant(ctx, chatId),
+		ctx.repos.chat.getBlockStatus(chatId, ctx.session?.user.id ?? ""),
+	]);
 	if (status.isBlocked)
 		throw new TRPCError({
 			code: "FORBIDDEN",

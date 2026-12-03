@@ -1,8 +1,8 @@
 import type { trpc } from "./trpc-client";
 
-export const chatMessageCache = {
+export const chatRoomCache = {
 	staleTime: 30_000,
-	gcTime: 10 * 60_000,
+	gcTime: 60 * 60_000,
 	refetchOnWindowFocus: false,
 };
 
@@ -11,10 +11,13 @@ export async function prefetchChat(
 	chatId: string,
 ) {
 	await Promise.all([
-		utils.chat.getChatById.prefetch({ chatId }, { retry: false }),
+		utils.chat.getChatById.prefetch(
+			{ chatId },
+			{ ...chatRoomCache, retry: false },
+		),
 		utils.message.getMessagesByChatId.prefetch(
 			{ chatId },
-			{ ...chatMessageCache, retry: false },
+			{ ...chatRoomCache, retry: false },
 		),
 	]);
 }

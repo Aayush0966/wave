@@ -1,10 +1,13 @@
 import { Image } from "expo-image";
+import { useState } from "react";
 import { View } from "react-native";
 import Animated, { Easing, ZoomIn, ZoomOut } from "react-native-reanimated";
+import { authHeaders } from "@/lib/auth-client";
+import { env } from "@/lib/env";
 import { useTheme } from "@/lib/theme";
 import { Text } from "./Text";
 
-const sizes = { sm: 36, md: 44, lg: 56, xl: 88 } as const;
+const sizes = { receipt: 18, sm: 36, md: 44, lg: 56, xl: 88 } as const;
 
 export function initials(name: string) {
 	return (
@@ -31,6 +34,7 @@ export function Avatar({
 	online?: boolean;
 }) {
 	const { colors } = useTheme();
+	const [failedImage, setFailedImage] = useState<string>();
 	const box = sizes[size];
 	const dot = Math.max(10, Math.round(box * 0.26));
 	return (
@@ -39,9 +43,14 @@ export function Avatar({
 			accessibilityElementsHidden
 			importantForAccessibility="no-hide-descendants"
 		>
-			{image ? (
+			{image && image !== failedImage ? (
 				<Image
-					source={{ uri: image }}
+					source={
+						image.startsWith("/api/user/avatar/")
+							? { uri: `${env.serverUrl}${image}`, headers: authHeaders() }
+							: { uri: image }
+					}
+					onError={() => setFailedImage(image)}
 					style={{ width: box, height: box, borderRadius: box / 2 }}
 					contentFit="cover"
 					transition={180}
