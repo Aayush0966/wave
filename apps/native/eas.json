@@ -14,13 +14,15 @@
     },
     "production": {
       "android": {
-        "buildType": "apk"
+        "buildType": "apk",
+        "autoIncrement": "versionCode"
       },
       "channel": "production"
     }
   },
   "cli": {
-    "version": ">= 27.0.0"
+    "version": ">= 27.0.0",
+    "appVersionSource": "remote"
   },
   "submit": {
     "production": {}

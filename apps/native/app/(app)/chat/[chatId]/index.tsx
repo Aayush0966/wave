@@ -2,12 +2,20 @@ import type { MessageFull } from "@wave/db";
 import { resolveChatSummary, useChatStore } from "@wave/state";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
-import { ActivityIndicator, Platform, View } from "react-native";
-import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
-import Animated, { useAnimatedStyle } from "react-native-reanimated";
+import { ActivityIndicator, Keyboard, Platform, View } from "react-native";
+import {
+	type NativeEvent,
+	useGenericKeyboardHandler,
+} from "react-native-keyboard-controller";
+import Animated, {
+	useAnimatedStyle,
+	useSharedValue,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import ChatHeader from "@/components/chat/ChatHeader";
 import ChatItemMenu from "@/components/chat/ChatItemMenu";
+import ConversationSettings from "@/components/chat/ConversationSettings";
+import ConversationWallpaper from "@/components/chat/ConversationWallpaper";
 import LiveLocationSheet from "@/components/chat/LiveLocationSheet";
 import type { BubbleRect } from "@/components/chat/Message";
 import MessageActions from "@/components/chat/MessageActions";
@@ -19,6 +27,7 @@ import { Text } from "@/components/ui/Text";
 import { useChatPreferences } from "@/hooks/useChatPreferences";
 import { activeChat } from "@/lib/active-chat";
 import { authClient } from "@/lib/auth-client";
+import { ChatThemeContext } from "@/lib/chat-appearance";
 import { chatRoomCache } from "@/lib/chat-prefetch";
 import { deserializeMessage } from "@/lib/deserialize-message";
 import { useTheme } from "@/lib/theme";
@@ -27,11 +36,28 @@ import { trpc } from "@/lib/trpc-client";
 /** Grows with the keyboard so the list and composer ride on top of it, frame for frame. */
 function KeyboardSpacer() {
 	const insets = useSafeAreaInsets();
-	const { height } = useReanimatedKeyboardAnimation();
+	const { colors } = useTheme();
+	const height = useSharedValue(0);
+	const progress = useSharedValue(0);
+	const followKeyboard = (event: NativeEvent) => {
+		"worklet";
+		height.value = event.height;
+		progress.value = Math.max(0, Math.min(1, event.progress));
+	};
+	// Track movement frames on both platforms, including the interactive dismissal.
+	useGenericKeyboardHandler(
+		{
+			onMove: followKeyboard,
+			onInteractive: followKeyboard,
+			onEnd: followKeyboard,
+		},
+		[height, progress],
+	);
+	const bottomInset = insets.bottom;
 	const style = useAnimatedStyle(() => ({
-		height: Math.max(Math.abs(height.value), insets.bottom),
+		height: height.value + bottomInset * (1 - progress.value),
 	}));
-	return <Animated.View style={style} />;
+	return <Animated.View style={[{ backgroundColor: colors.surface }, style]} />;
 }
 
 export default function ChatScreen() {
@@ -46,8 +72,10 @@ export default function ChatScreen() {
 		(state) => !!state.chatMessages[chatId]?.length,
 	);
 	const { preferences, update: updatePreference } = useChatPreferences(userId);
+	const preference = preferences[chatId];
 	const [locationOpen, setLocationOpen] = useState(false);
 	const [optionsOpen, setOptionsOpen] = useState(false);
+	const [settingsOpen, setSettingsOpen] = useState(false);
 	const [actionTarget, setActionTarget] = useState<{
 		message: MessageFull;
 		rect: BubbleRect;
@@ -154,118 +182,143 @@ export default function ChatScreen() {
 	const failed = chat.isError || firstPage.isError;
 	const ready = firstPage.data && senderId;
 	return (
-		<View className="flex-1 bg-background">
-			<ChatHeader
-				chatId={chatId}
-				senderId={senderId ?? null}
-				name={name || "Conversation"}
-				image={image}
-				onSearch={
-					ready
-						? () =>
-								router.push({
-									pathname: "/chat/[chatId]/search",
-									params: { chatId },
-								})
-						: undefined
-				}
-				onLocation={
-					Platform.OS !== "web" && otherParticipant && !menuChat?.isBlocked
-						? () => setLocationOpen(true)
-						: undefined
-				}
-				onOptions={menuChat ? () => setOptionsOpen(true) : undefined}
-			/>
-			{senderId && (firstPage.data || hasLocalMessages) ? (
-				<MessageList
-					key={`messages:${chatId}`}
-					initialMessages={initialMessages}
-					senderId={senderId}
+		<ChatThemeContext.Provider value={preference?.theme ?? "wave"}>
+			<View className="flex-1 bg-background">
+				<ChatHeader
 					chatId={chatId}
-					initialHasMore={firstPage.data?.hasMore ?? false}
-					cursor={firstPage.data?.nextCursor}
-					participantNames={participantNames}
-					participantPhotos={participantPhotos}
-					otherName={name || "yourself"}
-					selectedMessageId={
-						actionTarget && actionTarget.message.id !== revealedMessageId
-							? actionTarget.message.id
+					senderId={senderId ?? null}
+					name={name || "Conversation"}
+					image={image}
+					onSettings={
+						senderId
+							? () => {
+									Keyboard.dismiss();
+									setSettingsOpen(true);
+								}
 							: undefined
 					}
-					onOpenActions={(message, rect) => {
-						setRevealedMessageId(null);
-						setActionTarget({ message, rect });
-					}}
+					onSearch={
+						ready
+							? () =>
+									router.push({
+										pathname: "/chat/[chatId]/search",
+										params: { chatId },
+									})
+							: undefined
+					}
+					onLocation={
+						Platform.OS !== "web" && otherParticipant && !menuChat?.isBlocked
+							? () => setLocationOpen(true)
+							: undefined
+					}
+					onOptions={menuChat ? () => setOptionsOpen(true) : undefined}
 				/>
-			) : failed ? (
-				<EmptyState
-					icon="cloud-offline-outline"
-					title="Couldn't load this conversation"
-					description="Check your connection, then try again."
-				>
-					<Button
-						label="Try again"
-						compact
-						pending={chat.isFetching || firstPage.isFetching}
-						onPress={() => {
-							void chat.refetch();
-							void firstPage.refetch();
+				<View className="flex-1">
+					<ConversationWallpaper
+						wallpaper={preference?.wallpaper ?? "plain"}
+						animate
+					/>
+					{senderId && (firstPage.data || hasLocalMessages) ? (
+						<MessageList
+							key={`messages:${chatId}`}
+							initialMessages={initialMessages}
+							senderId={senderId}
+							chatId={chatId}
+							initialHasMore={firstPage.data?.hasMore ?? false}
+							cursor={firstPage.data?.nextCursor}
+							participantNames={participantNames}
+							participantPhotos={participantPhotos}
+							otherName={name || "yourself"}
+							selectedMessageId={
+								actionTarget && actionTarget.message.id !== revealedMessageId
+									? actionTarget.message.id
+									: undefined
+							}
+							onOpenActions={(message, rect) => {
+								setRevealedMessageId(null);
+								setActionTarget({ message, rect });
+							}}
+						/>
+					) : failed ? (
+						<EmptyState
+							icon="cloud-offline-outline"
+							title="Couldn't load this conversation"
+							description="Check your connection, then try again."
+						>
+							<Button
+								label="Try again"
+								compact
+								pending={chat.isFetching || firstPage.isFetching}
+								onPress={() => {
+									void chat.refetch();
+									void firstPage.refetch();
+								}}
+							/>
+						</EmptyState>
+					) : (
+						<View
+							accessibilityRole="progressbar"
+							className="flex-1 items-center justify-center gap-3"
+						>
+							<ActivityIndicator color={colors.accent} />
+							<Text variant="caption" tone="muted">
+								Loading conversation…
+							</Text>
+						</View>
+					)}
+				</View>
+				{sender && chat.data && (
+					<MessageComposer
+						key={`composer:${chatId}`}
+						chatId={chatId}
+						senderId={sender.id}
+						initialBlocked={chat.data.isBlocked}
+						quickEmoji={preference?.quickEmoji ?? "👍"}
+					/>
+				)}
+				<KeyboardSpacer />
+				<ConversationSettings
+					visible={settingsOpen}
+					name={name || "Conversation"}
+					image={image}
+					preference={preference}
+					onUpdate={(change) => updatePreference(chatId, change)}
+					onClose={() => setSettingsOpen(false)}
+				/>
+				{locationOpen && !menuChat?.isBlocked && (
+					<LiveLocationSheet
+						userId={userId}
+						chatId={chatId}
+						name={name}
+						onClose={() => setLocationOpen(false)}
+					/>
+				)}
+				{sender && (
+					<MessageActions
+						target={actionTarget}
+						currentUserId={sender.id}
+						participantNames={participantNames}
+						onRevealMessage={() =>
+							setRevealedMessageId(actionTarget?.message.id ?? null)
+						}
+						onClose={() => {
+							setRevealedMessageId(null);
+							setActionTarget(null);
 						}}
 					/>
-				</EmptyState>
-			) : (
-				<View
-					accessibilityRole="progressbar"
-					className="flex-1 items-center justify-center gap-3"
-				>
-					<ActivityIndicator color={colors.accent} />
-					<Text variant="caption" tone="muted">
-						Loading conversation…
-					</Text>
-				</View>
-			)}
-			{sender && chat.data && (
-				<MessageComposer
-					key={`composer:${chatId}`}
-					chatId={chatId}
-					senderId={sender.id}
-					initialBlocked={chat.data.isBlocked}
-				/>
-			)}
-			<KeyboardSpacer />
-			{locationOpen && !menuChat?.isBlocked && (
-				<LiveLocationSheet
-					userId={userId}
-					chatId={chatId}
-					name={name}
-					onClose={() => setLocationOpen(false)}
-				/>
-			)}
-			{sender && (
-				<MessageActions
-					target={actionTarget}
-					currentUserId={sender.id}
-					participantNames={participantNames}
-					onRevealMessage={() =>
-						setRevealedMessageId(actionTarget?.message.id ?? null)
-					}
-					onClose={() => {
-						setRevealedMessageId(null);
-						setActionTarget(null);
-					}}
-				/>
-			)}
-			{menuChat && (
-				<ChatItemMenu
-					chat={menuChat}
-					label={name}
-					preference={preferences[chatId]}
-					onUpdate={(change) => updatePreference(chatId, change)}
-					visible={optionsOpen}
-					onClose={() => setOptionsOpen(false)}
-					leaveOnRemove
-				/>
-			)}
-		</View>
+				)}
+				{menuChat && (
+					<ChatItemMenu
+						chat={menuChat}
+						label={name}
+						preference={preference}
+						onUpdate={(change) => updatePreference(chatId, change)}
+						visible={optionsOpen}
+						onClose={() => setOptionsOpen(false)}
+						leaveOnRemove
+					/>
+				)}
+			</View>
+		</ChatThemeContext.Provider>
 	);
 }

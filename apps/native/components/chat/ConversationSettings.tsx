@@ -1,0 +1,218 @@
+import Ionicons from "@expo/vector-icons/Ionicons";
+import {
+	type ChatPreference,
+	chatThemes,
+	chatWallpapers,
+	type QuickEmoji,
+	quickEmojiChoices,
+} from "@wave/state";
+import type { ReactNode } from "react";
+import { ScrollView, useWindowDimensions, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Avatar } from "@/components/ui/Avatar";
+import { IconButton } from "@/components/ui/IconButton";
+import { PressableScale } from "@/components/ui/PressableScale";
+import { Sheet } from "@/components/ui/Sheet";
+import { Text } from "@/components/ui/Text";
+import {
+	conversationColors,
+	themeNames,
+	wallpaperNames,
+} from "@/lib/chat-appearance";
+import { haptics } from "@/lib/haptics";
+import { useTheme } from "@/lib/theme";
+import ConversationWallpaper from "./ConversationWallpaper";
+
+function Swatch({
+	label,
+	selected,
+	onPress,
+	children,
+}: {
+	label: string;
+	selected: boolean;
+	onPress: () => void;
+	children: ReactNode;
+}) {
+	const { colors } = useTheme();
+	return (
+		<PressableScale
+			accessibilityRole="button"
+			accessibilityLabel={label}
+			accessibilityState={{ selected }}
+			onPress={onPress}
+			style={{ flex: 1 }}
+		>
+			<View
+				className="h-12 items-center justify-center overflow-hidden rounded-xl border"
+				style={{ borderColor: selected ? colors.accent : colors.border }}
+			>
+				{children}
+				{selected && (
+					<View className="absolute top-1 right-1 h-[17px] w-[17px] items-center justify-center rounded-full bg-foreground">
+						<Ionicons name="checkmark" size={12} color={colors.background} />
+					</View>
+				)}
+			</View>
+			<Text variant="meta" numberOfLines={1} className="mt-1 text-center">
+				{label}
+			</Text>
+		</PressableScale>
+	);
+}
+
+export default function ConversationSettings({
+	visible,
+	name,
+	image,
+	preference,
+	onUpdate,
+	onClose,
+}: {
+	visible: boolean;
+	name: string;
+	image: string | null;
+	preference?: ChatPreference;
+	onUpdate: (change: Partial<ChatPreference>) => void;
+	onClose: () => void;
+}) {
+	const { dark, colors } = useTheme();
+	const { height } = useWindowDimensions();
+	const insets = useSafeAreaInsets();
+	const theme = preference?.theme ?? "wave";
+	const wallpaper = preference?.wallpaper ?? "plain";
+	const quickEmoji = preference?.quickEmoji ?? "👍";
+	const preview = conversationColors(theme, dark);
+	const select = (change: Partial<ChatPreference>) => {
+		haptics.tap();
+		onUpdate(change);
+	};
+
+	return (
+		<Sheet visible={visible} onClose={onClose}>
+			<ScrollView
+				style={{ maxHeight: height - insets.top - insets.bottom - 52 }}
+				contentContainerStyle={{ gap: 18, paddingBottom: 4 }}
+				showsVerticalScrollIndicator={false}
+			>
+				<View className="flex-row items-center gap-3">
+					<Avatar name={name} image={image} size="sm" />
+					<View className="flex-1">
+						<Text variant="title" accessibilityRole="header">
+							Chat settings
+						</Text>
+						<Text variant="caption" tone="muted" numberOfLines={1}>
+							{name}
+						</Text>
+					</View>
+					<IconButton
+						icon="close"
+						label="Close chat settings"
+						onPress={onClose}
+					/>
+				</View>
+				<View
+					className="items-center gap-1.5 overflow-hidden rounded-2xl border border-border px-4 py-3"
+					accessibilityElementsHidden
+					importantForAccessibility="no-hide-descendants"
+				>
+					<ConversationWallpaper wallpaper={wallpaper} animate />
+					<View className="self-start rounded-2xl rounded-bl-sm bg-raised px-3 py-1">
+						<Text variant="caption">Hey!</Text>
+					</View>
+					<View
+						className="self-end rounded-2xl rounded-br-sm px-3 py-1"
+						style={{ backgroundColor: preview.bubbleOwn }}
+					>
+						<Text
+							variant="caption"
+							style={{ color: preview.bubbleOwnForeground }}
+						>
+							{quickEmoji}
+						</Text>
+					</View>
+				</View>
+				<View className="gap-2">
+					<Text variant="label" accessibilityRole="header">
+						Theme
+					</Text>
+					<View className="flex-row gap-2">
+						{chatThemes.map((choice) => {
+							const sample = conversationColors(choice, dark);
+							return (
+								<Swatch
+									key={choice}
+									label={themeNames[choice]}
+									selected={choice === theme}
+									onPress={() => select({ theme: choice })}
+								>
+									<View
+										className="absolute inset-0"
+										style={{ backgroundColor: sample.accentSoft }}
+									/>
+									<View
+										className="h-5 w-8 rounded-full rounded-br-sm"
+										style={{ backgroundColor: sample.bubbleOwn }}
+									/>
+								</Swatch>
+							);
+						})}
+					</View>
+				</View>
+				<View className="gap-2">
+					<Text variant="label" accessibilityRole="header">
+						Background
+					</Text>
+					<View className="flex-row gap-2">
+						{chatWallpapers.map((choice) => (
+							<Swatch
+								key={choice}
+								label={wallpaperNames[choice]}
+								selected={choice === wallpaper}
+								onPress={() => select({ wallpaper: choice })}
+							>
+								<ConversationWallpaper wallpaper={choice} />
+							</Swatch>
+						))}
+					</View>
+				</View>
+				<View className="gap-2">
+					<Text variant="label" accessibilityRole="header">
+						Quick emoji
+					</Text>
+					<View className="flex-row gap-1">
+						{(Object.keys(quickEmojiChoices) as QuickEmoji[]).map((emoji) => {
+							const selected = emoji === quickEmoji;
+							return (
+								<PressableScale
+									key={emoji}
+									accessibilityRole="button"
+									accessibilityLabel={quickEmojiChoices[emoji]}
+									accessibilityState={{ selected }}
+									onPress={() => select({ quickEmoji: emoji })}
+									style={{
+										flex: 1,
+										borderRadius: 14,
+										minHeight: 44,
+										alignItems: "center",
+										justifyContent: "center",
+										borderWidth: 1,
+										borderColor: selected ? colors.accent : colors.border,
+										backgroundColor: selected
+											? colors.accentSoft
+											: colors.background,
+									}}
+								>
+									<Text style={{ fontSize: 22, lineHeight: 30 }}>{emoji}</Text>
+								</PressableScale>
+							);
+						})}
+					</View>
+				</View>
+				<Text variant="caption" tone="muted">
+					Saved for this conversation on this device.
+				</Text>
+			</ScrollView>
+		</Sheet>
+	);
+}

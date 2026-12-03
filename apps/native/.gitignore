@@ -17,7 +17,7 @@ google-services.json
 .cache
 
 ios
-android
+/android/
 
 # macOS
 .DS_Store
