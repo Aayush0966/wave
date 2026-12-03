@@ -24,6 +24,16 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Fresh checkouts lack two generated artifacts the typecheck needs:
+      # the Prisma client (prisma.config.ts requires DATABASE_URL to load;
+      # generate never connects, so a dummy value is enough) and
+      # expo-env.d.ts (gitignored, normally created by the Expo CLI).
+      - name: Generate Prisma client
+        env:
+          DATABASE_URL: postgresql://dummy:dummy@localhost:5432/dummy
+        run: pnpm --filter @wave/db run db:generate
+      - name: Generate expo-env.d.ts
+        run: printf '/// <reference types="expo/types" />\n' > apps/native/expo-env.d.ts
       - run: pnpm --filter native run check-types
       - run: pnpm --filter native test
 
