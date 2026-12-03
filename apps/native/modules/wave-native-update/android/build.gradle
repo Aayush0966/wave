@@ -1,9 +1,9 @@
-version = "1.0.0"
-
 plugins {
   id 'com.android.library'
   id 'expo-module-gradle-plugin'
 }
+
+version = "1.0.0"
 
 android {
   namespace 'com.aayush.wave.update'
