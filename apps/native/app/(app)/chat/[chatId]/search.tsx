@@ -1,6 +1,6 @@
 import { useChatStore } from "@wave/state";
 import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, View } from "react-native";
 import Animated, { Easing, FadeInDown } from "react-native-reanimated";
 import { ModalHeader } from "@/components/modal/ModalHeader";
@@ -41,6 +41,13 @@ export default function ChatSearchScreen() {
 	const { data: session } = authClient.useSession();
 	const [input, setInput] = useState("");
 	const [query, setQuery] = useState("");
+	const closing = useRef(false);
+	const returnToChat = (messageId?: string) => {
+		if (closing.current) return;
+		closing.current = true;
+		if (messageId) useChatStore.getState().focusMessage(chatId, messageId);
+		router.dismissTo({ pathname: "/chat/[chatId]", params: { chatId } });
+	};
 	useEffect(() => {
 		const timer = setTimeout(() => setQuery(input.trim()), 250);
 		return () => clearTimeout(timer);
@@ -68,7 +75,7 @@ export default function ChatSearchScreen() {
 	const showResults = !!input.trim() && !waiting;
 	return (
 		<View className="flex-1 bg-background">
-			<ModalHeader title="Search messages" />
+			<ModalHeader title="Search messages" onClose={() => returnToChat()} />
 			<View className="px-5 pt-4 pb-2">
 				<SearchField
 					label="Search messages in this chat"
@@ -97,10 +104,7 @@ export default function ChatSearchScreen() {
 						<Pressable
 							accessibilityRole="button"
 							accessibilityHint="Shows this message in the conversation"
-							onPress={() => {
-								useChatStore.getState().focusMessage(chatId, message.id);
-								router.back();
-							}}
+							onPress={() => returnToChat(message.id)}
 							className="gap-1 border-border border-b-hairline px-5 py-3.5 active:bg-raised"
 						>
 							<View className="flex-row items-center justify-between gap-3">

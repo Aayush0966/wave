@@ -5,18 +5,15 @@ import CreteRepository from "./base.repository";
 
 const CreateChatRepository = (db: PrismaClient) => {
 	const getBlockStatus = async (chatId: string, userId: string) => {
-		const peers = await db.chatParticipant.findMany({
-			where: { chatId, userId: { not: userId } },
-			select: { userId: true },
-		});
-		const ids = peers.map((peer) => peer.userId);
+		const peer = { chatParticipants: { some: { chatId } } };
 		const blocks = await db.userBlock.findMany({
 			where: {
 				OR: [
-					{ blockerId: userId, blockedId: { in: ids } },
-					{ blockedId: userId, blockerId: { in: ids } },
+					{ blockerId: userId, blocked: peer },
+					{ blockedId: userId, blocker: peer },
 				],
 			},
+			select: { blockerId: true },
 		});
 		return {
 			isBlocked: blocks.length > 0,
@@ -67,11 +64,24 @@ const CreateChatRepository = (db: PrismaClient) => {
 					select: { userId: true },
 				})
 			).map((participant) => participant.userId),
-		removeForUser: (chatId: string, userId: string) =>
-			db.chatParticipant.update({
-				where: { userId_chatId: { userId, chatId } },
-				data: { removedAt: new Date() },
-			}),
+		removeForUser: async (chatId: string, userId: string) => {
+			const [participant] = await db.$transaction(
+				[
+					db.chatParticipant.update({
+						where: { userId_chatId: { userId, chatId } },
+						data: { removedAt: new Date() },
+					}),
+					db.liveLocation.deleteMany({
+						where: {
+							chatId,
+							OR: [{ ownerId: userId }, { recipientId: userId }],
+						},
+					}),
+				],
+				{ isolationLevel: "Serializable" },
+			);
+			return participant;
+		},
 		reopenForUser: (chatId: string, userId: string) =>
 			db.chatParticipant.update({
 				where: { userId_chatId: { userId, chatId } },
@@ -82,14 +92,32 @@ const CreateChatRepository = (db: PrismaClient) => {
 			otherUserId: string,
 			blocked: boolean,
 		) => {
-			if (blocked)
-				return db.userBlock.upsert({
-					where: {
-						blockerId_blockedId: { blockerId: userId, blockedId: otherUserId },
-					},
-					create: { blockerId: userId, blockedId: otherUserId },
-					update: {},
-				});
+			if (blocked) {
+				const [block] = await db.$transaction(
+					[
+						db.userBlock.upsert({
+							where: {
+								blockerId_blockedId: {
+									blockerId: userId,
+									blockedId: otherUserId,
+								},
+							},
+							create: { blockerId: userId, blockedId: otherUserId },
+							update: {},
+						}),
+						db.liveLocation.deleteMany({
+							where: {
+								OR: [
+									{ ownerId: userId, recipientId: otherUserId },
+									{ ownerId: otherUserId, recipientId: userId },
+								],
+							},
+						}),
+					],
+					{ isolationLevel: "Serializable" },
+				);
+				return block;
+			}
 			return db.userBlock.deleteMany({
 				where: { blockerId: userId, blockedId: otherUserId },
 			});

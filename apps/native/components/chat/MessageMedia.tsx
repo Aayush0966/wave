@@ -3,8 +3,9 @@ import { gifCredit } from "@wave/db/schemas/catalog-gif";
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { useVideoPlayer, VideoView } from "expo-video";
-import { useState } from "react";
-import { Linking, Pressable, View } from "react-native";
+import { useRef, useState } from "react";
+import { ActivityIndicator, Linking, Pressable, View } from "react-native";
+import Animated, { FadeOut } from "react-native-reanimated";
 import { Text } from "@/components/ui/Text";
 import { mediaSource } from "@/lib/chat-media";
 import { MESSAGE_LONG_PRESS_MS } from "@/lib/message-format";
@@ -16,41 +17,65 @@ const MAX_WIDTH = 248;
 function SharedImage({
 	url,
 	alt,
+	pending,
 	onLongPress,
 }: {
 	url: string;
 	alt: string;
+	pending: boolean;
 	onLongPress?: () => void;
 }) {
 	const { colors } = useTheme();
 	// Unknown until the image loads; a 4:3 frame keeps the bubble stable meanwhile.
 	const [ratio, setRatio] = useState(4 / 3);
-	const [failed, setFailed] = useState(false);
-	const credit = gifCredit(url);
+	const [failedUrl, setFailedUrl] = useState<string>();
+	const [attempt, setAttempt] = useState(0);
+	const preview = useRef(pending ? url : undefined).current;
+	const failed = failedUrl === url;
+	const source =
+		pending || (failed && preview) ? { uri: preview ?? url } : mediaSource(url);
+	const credit = pending ? null : gifCredit(url);
 	return (
 		<>
 			<Pressable
-				accessibilityRole="imagebutton"
-				accessibilityHint="Tap to view. Long press for message options."
-				delayLongPress={MESSAGE_LONG_PRESS_MS}
-				onLongPress={onLongPress}
-				accessibilityLabel={`${alt}. Opens full screen`}
-				onPress={() =>
-					router.push({ pathname: "/media", params: { url, kind: "image" } })
+				accessibilityRole={pending ? "image" : "imagebutton"}
+				accessibilityHint={
+					pending ? undefined : "Long press for message options."
 				}
+				delayLongPress={MESSAGE_LONG_PRESS_MS}
+				disabled={pending}
+				onLongPress={pending ? undefined : onLongPress}
+				accessibilityLabel={
+					pending
+						? `${alt}. Sending`
+						: failed
+							? "Retry loading image"
+							: `${alt}. Opens full screen`
+				}
+				onPress={() => {
+					if (failed) {
+						setFailedUrl(undefined);
+						setAttempt((value) => value + 1);
+						return;
+					}
+					router.push({ pathname: "/media", params: { url, kind: "image" } });
+				}}
 			>
-				{failed ? (
+				{failed && (!preview || pending) ? (
 					<View
 						className="items-center justify-center rounded-md bg-raised"
 						style={{ width: MAX_WIDTH, height: MAX_WIDTH / ratio }}
 					>
-						<Ionicons name="image-outline" size={28} color={colors.subtle} />
+						<Ionicons name="refresh-outline" size={24} color={colors.subtle} />
 					</View>
 				) : (
 					<Image
-						source={mediaSource(url)}
+						key={attempt}
+						source={source}
+						placeholder={!pending && preview ? { uri: preview } : undefined}
 						accessibilityLabel={alt}
-						contentFit="cover"
+						contentFit="contain"
+						placeholderContentFit="contain"
 						transition={220}
 						onLoad={(event) =>
 							setRatio(
@@ -60,7 +85,7 @@ function SharedImage({
 								),
 							)
 						}
-						onError={() => setFailed(true)}
+						onError={() => setFailedUrl(url)}
 						style={{
 							width: MAX_WIDTH,
 							height: MAX_WIDTH / ratio,
@@ -68,6 +93,20 @@ function SharedImage({
 							backgroundColor: colors.raised,
 						}}
 					/>
+				)}
+				{pending && (
+					<Animated.View
+						pointerEvents="none"
+						exiting={FadeOut.duration(180)}
+						className="absolute inset-0 items-center justify-center rounded-md bg-black/25"
+					>
+						<View className="flex-row items-center gap-2 rounded-full bg-black/70 px-3 py-2">
+							<ActivityIndicator size="small" color="#fff" />
+							<Text variant="meta" style={{ color: "#fff" }}>
+								Sending…
+							</Text>
+						</View>
+					</Animated.View>
 				)}
 			</Pressable>
 			{credit && (
@@ -126,6 +165,8 @@ export default function MessageMedia({
 	attachments,
 	kind,
 	alt,
+	pending = false,
+	clientMessageId,
 	foreground,
 }: {
 	onImageLongPress?: () => void;
@@ -137,12 +178,14 @@ export default function MessageMedia({
 	}[];
 	kind: "IMAGE" | "VIDEO" | "TEXT" | "ATTACHMENT" | "AUDIO";
 	alt: string;
+	pending?: boolean;
+	clientMessageId?: string | null;
 	foreground?: string;
 }) {
 	if (!attachments.length) return null;
 	return (
 		<View className="gap-1">
-			{attachments.map((attachment) =>
+			{attachments.map((attachment, index) =>
 				kind === "AUDIO" ? (
 					<VoicePlayer
 						key={attachment.id}
@@ -155,9 +198,12 @@ export default function MessageMedia({
 					<SharedVideo key={attachment.id} url={attachment.attachmentUrl} />
 				) : (
 					<SharedImage
-						key={attachment.id}
+						key={
+							index === 0 && clientMessageId ? clientMessageId : attachment.id
+						}
 						url={attachment.attachmentUrl}
 						alt={alt}
+						pending={pending}
 						onLongPress={onImageLongPress}
 					/>
 				),

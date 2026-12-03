@@ -1,0 +1,152 @@
+import {
+	type DehydratedState,
+	hashKey,
+	hydrate,
+	type QueryKey,
+} from "@tanstack/react-query";
+import { TRPCClientError } from "@trpc/client";
+import { getQueryKey } from "@trpc/react-query";
+import { useChatStore } from "@wave/state";
+import { useEffect, useRef, useState } from "react";
+import { AppState, Platform } from "react-native";
+import { env } from "@/lib/env";
+import { queryClient } from "@/lib/query-client";
+import { storage } from "@/lib/storage";
+import { trpc } from "@/lib/trpc-client";
+
+const maxAge = 24 * 60 * 60_000;
+const maxQueries = 81;
+const maxCharacters = 400_000;
+const inboxKey = getQueryKey(trpc.chat.getUserChats, undefined, "query");
+const roomPath = hashKey(getQueryKey(trpc.chat.getChatById));
+const pagePath = hashKey(getQueryKey(trpc.message.getMessagesByChatId));
+const storageKey = (userId: string) =>
+	`wave-chat-cache:v1:${env.serverUrl}:${userId}`;
+
+function cachedChatId(key: QueryKey) {
+	const path = hashKey(key.slice(0, 1));
+	if (path !== roomPath && path !== pagePath) return;
+	const query = key[1] as { type?: string; input?: Record<string, unknown> };
+	if (
+		query?.type === "query" &&
+		query.input &&
+		typeof query.input.chatId === "string" &&
+		Object.keys(query.input).length === 1
+	)
+		return query.input.chatId;
+}
+
+type Snapshot = DehydratedState["queries"][number];
+
+function persistChatCache(userId: string, onReady: () => void) {
+	const key = storageKey(userId);
+	const inboxHash = hashKey(inboxKey);
+	const snapshots = new Map<string, Snapshot>();
+	let cancelled = false;
+	let unsubscribe: (() => void) | undefined;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let writes = Promise.resolve();
+	const save = () => {
+		clearTimeout(timer);
+		timer = undefined;
+		let characters = 0;
+		const entries: string[] = [];
+		for (const entry of [...snapshots.values()].sort(
+			(a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt,
+		)) {
+			const json = JSON.stringify(entry);
+			if (
+				Date.now() - entry.state.dataUpdatedAt > maxAge ||
+				entries.length >= maxQueries ||
+				characters + json.length > maxCharacters
+			) {
+				snapshots.delete(entry.queryHash);
+				continue;
+			}
+			characters += json.length;
+			entries.push(json);
+		}
+		writes = writes.then(async () => {
+			await storage.set(key, `[${entries.join(",")}]`);
+		});
+	};
+	const restore = async () => {
+		const stored = await storage.get(key);
+		if (cancelled) return;
+		try {
+			const entries: Snapshot[] = stored ? JSON.parse(stored) : [];
+			for (const entry of entries) {
+				if (Date.now() - entry.state.dataUpdatedAt <= maxAge)
+					snapshots.set(entry.queryHash, entry);
+			}
+			hydrate(
+				queryClient,
+				{ queries: [...snapshots.values()] },
+				{ defaultOptions: { queries: { gcTime: maxAge } } },
+			);
+		} catch {
+			snapshots.clear();
+		}
+		unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+			if (event.type !== "updated") return;
+			const { query, action } = event;
+			const chatId = cachedChatId(query.queryKey);
+			if (!chatId && query.queryHash !== inboxHash) return;
+			if (action.type === "success") {
+				snapshots.set(query.queryHash, {
+					queryHash: query.queryHash,
+					queryKey: query.queryKey,
+					// Show the snapshot immediately and check the server on mount.
+					state: { ...query.state, isInvalidated: true },
+				});
+			} else if (
+				chatId &&
+				action.type === "error" &&
+				action.error instanceof TRPCClientError &&
+				["NOT_FOUND", "FORBIDDEN"].includes(action.error.data?.code)
+			) {
+				for (const entry of snapshots.values()) {
+					if (cachedChatId(entry.queryKey) === chatId)
+						snapshots.delete(entry.queryHash);
+				}
+			} else return;
+			clearTimeout(timer);
+			timer = setTimeout(save, 250);
+		});
+		onReady();
+	};
+	void restore();
+	const appState = AppState.addEventListener("change", (state) => {
+		if (state !== "active" && timer) save();
+	});
+	return () => {
+		cancelled = true;
+		unsubscribe?.();
+		appState.remove();
+		clearTimeout(timer);
+		return writes;
+	};
+}
+
+export function useChatCache(userId: string) {
+	const [restoredUser, setRestoredUser] = useState("");
+	const previous = useRef<{ userId: string; writes: Promise<void> } | null>(
+		null,
+	);
+	useEffect(() => {
+		if (Platform.OS === "web") return;
+		const prior = previous.current;
+		if (prior && prior.userId !== userId) {
+			queryClient.clear();
+			useChatStore.setState(useChatStore.getInitialState(), true);
+			void prior.writes.then(() => storage.remove(storageKey(prior.userId)));
+			previous.current = null;
+		}
+		if (!userId) return;
+		const stop = persistChatCache(userId, () => setRestoredUser(userId));
+		return () => {
+			previous.current = { userId, writes: stop() };
+		};
+	}, [userId]);
+	return Platform.OS === "web" || !userId || userId === restoredUser;
+}

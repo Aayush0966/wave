@@ -90,6 +90,16 @@ Open conversations catch up after subscription/reconnection, browser focus, and 
 
 New messages show in-app notifications. Desktop notifications are opt-in from the chat sidebar and require browser permission and an open app tab. These are browser notifications, not push delivery to a closed browser.
 
+### Mobile notifications and live location
+
+On a native Wave build, allow notifications to receive new-message alerts in the background. Tapping an alert opens the conversation. Muting a chat silences its alerts on that device.
+
+Wave stores recent conversation pages on the device for the signed-in account. Cached messages appear as soon as you open a chat, and Wave fetches updates in the background. Signing out clears the device cache.
+
+Open **Live location** in a one-to-one chat to share for one calendar month or until you stop. The recipient can open the same panel to see the latest reported position, its timestamp, and a Maps link. Updates require background location permission and connectivity. The operating system can pause updates, especially after the app is force-closed. Stopping the share, blocking the other person, or removing the conversation revokes access. Signing out ends the shares published from that installation.
+
+For release, apply the Prisma migrations and deploy the backend before distributing the native build. A `404` for `location.status` or `push.register` means the app is connected to a backend version that lacks those procedures. On Android, set the EAS `GOOGLE_SERVICES_JSON` file variable and assign the matching FCM v1 service account in EAS Credentials. Local Android builds can load `apps/native/google-services.json`. On iOS, configure APNs and set `IOS_BUNDLE_IDENTIFIER` if signing with an identifier other than `com.aayush.wave`. Set `EXPO_ACCESS_TOKEN` on the server if Expo push access security is enabled. Check device registration in Wave’s notification settings and test delivery on a physical device. [Expo push setup](https://docs.expo.dev/push-notifications/push-notifications-setup/)
+
 ### Database update
 
 Run `pnpm --filter @wave/db exec prisma migrate deploy` and `pnpm db:generate` when deploying. Migration `20261114000100_chat_reliability` adds nullable reply references, edit timestamps, sender-scoped client message identifiers, and a timeline index. Existing messages remain valid.

@@ -34,6 +34,7 @@ const ChatBox = ({
 				<Image
 					alt="profile image"
 					src={chat.image || avatars.defaultAvatar}
+					unoptimized={chat.image?.startsWith("/api/user/avatar/")}
 					width={56}
 					height={56}
 					className="rounded-full object-cover ring-2 ring-gray-200 transition-all duration-200 group-hover:ring-gray-300 dark:ring-gray-700 dark:group-hover:ring-gray-600"

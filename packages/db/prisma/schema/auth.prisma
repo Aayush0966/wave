@@ -1,4 +1,6 @@
 model User {
+  sharedLocations LiveLocation[] @relation("LocationOwner")
+  receivedLocations LiveLocation[] @relation("LocationRecipient")
   blockedUsers UserBlock[] @relation("UserBlocks")
   blockedBy UserBlock[] @relation("BlockedByUsers")
   id               String            @id @map("_id") @default(uuid())
@@ -31,6 +33,7 @@ model BiometricCredential {
 }
 
 model Session {
+  pushDevices PushDevice[]
   id        String   @id @map("_id") @default(uuid())
   expiresAt DateTime
   token     String

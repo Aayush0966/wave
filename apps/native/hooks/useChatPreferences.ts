@@ -16,7 +16,7 @@ export function useChatPreferences(userId: string) {
 	const [stored, setStored] = useState<{
 		userId: string;
 		preferences: ChatPreferences;
-	}>({ userId, preferences: {} });
+	}>({ userId: "", preferences: {} });
 	const current = useRef<ChatPreferences>({});
 	useEffect(() => {
 		let active = true;
@@ -63,6 +63,7 @@ export function useChatPreferences(userId: string) {
 		[userId],
 	);
 	return {
+		ready: !!userId && stored.userId === userId,
 		preferences: stored.userId === userId ? stored.preferences : {},
 		update,
 	};
