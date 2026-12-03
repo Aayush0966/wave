@@ -2,8 +2,7 @@ name: Release
 
 # On every push to main: run checks, publish an OTA update to the
 # production channel, build the production APK on EAS, and attach it to
-# a rolling GitHub Release tagged `latest` (stable asset name
-# wave-production.apk, so the in-app updater can always find it).
+# a rolling GitHub Release tagged `latest` alongside its update manifest.
 on:
   push:
     branches: [main]
@@ -63,6 +62,9 @@ jobs:
   build:
     needs: test
     runs-on: ubuntu-latest
+    concurrency:
+      group: wave-production-apk
+      queue: max
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -80,21 +82,24 @@ jobs:
       - name: Build production APK on EAS
         working-directory: apps/native
         run: eas build --platform android --profile production --non-interactive --wait --json > build.json
-      - name: Download APK from EAS
+      - name: Download APK and write update manifest
         working-directory: apps/native
         run: |
-          URL=$(jq -r '.artifacts.buildUrl // empty' build.json)
-          if [ -z "$URL" ] || [ "$URL" = "null" ]; then
-            URL=$(eas build:list --platform android --status finished --limit 1 --json | jq -r '.[0].artifacts.buildUrl // empty')
-          fi
-          if [ -z "$URL" ] || [ "$URL" = "null" ]; then
-            echo "could not find build artifact URL"; cat build.json; exit 1
-          fi
-          curl -L -o wave-production.apk "$URL"
-          ls -lh wave-production.apk
-      - name: Publish APK to rolling GitHub Release
+          BUILD=$(jq -ce '.[0] | select(.status == "FINISHED" and .platform == "ANDROID")' build.json)
+          URL=$(jq -er '.artifacts.applicationArchiveUrl // .artifacts.buildUrl | select(startswith("https://"))' <<< "$BUILD")
+          VERSION_CODE=$(jq -er '.appBuildVersion | tonumber | select(. > 0 and . == floor)' <<< "$BUILD")
+          VERSION=$(jq -er '.expo.version' app.json)
+          curl --fail --location --retry 3 --output wave-production.apk "$URL"
+          jq -n --arg version "$VERSION" --argjson versionCode "$VERSION_CODE" \
+            --arg apkUrl "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/latest/wave-production.apk" \
+            --arg publishedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{version: $version, versionCode: $versionCode, apkUrl: $apkUrl, publishedAt: $publishedAt}' > latest.json
+      - name: Publish APK and manifest to rolling GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create latest --title "Latest production build" --notes "Production APK built from ${{ github.sha }}" --target main 2>/dev/null || true
+          if ! gh release view latest >/dev/null 2>&1; then
+            gh release create latest --title "Latest production build" --notes "Production APK built from $GITHUB_SHA" --target main
+          fi
           gh release upload latest apps/native/wave-production.apk --clobber
+          gh release upload latest apps/native/latest.json --clobber

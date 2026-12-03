@@ -22,6 +22,8 @@ export type PickedMedia = {
 	voice?: VoiceShape;
 };
 
+type PickResult = { media: PickedMedia } | { error: string } | null;
+
 const EXTENSION_TYPES: Record<string, MediaType> = Object.fromEntries(
 	Object.entries(MEDIA_TYPES).map(([mime, extension]) => [
 		extension,
@@ -111,15 +113,15 @@ function mediaType(asset: ImagePicker.ImagePickerAsset) {
 }
 
 /** Opens the library for one photo or video. Returns an error message when the file cannot be sent. */
-export async function pickMedia(
-	gifOnly = false,
-): Promise<{ media: PickedMedia } | { error: string } | null> {
-	const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-	if (!permission.granted)
-		return {
-			error:
-				"Allow photo library access in Settings to share photos and videos.",
-		};
+export async function pickMedia(gifOnly = false): Promise<PickResult> {
+	if (Platform.OS !== "web") {
+		const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+		if (!permission.granted)
+			return {
+				error:
+					"Allow photo library access in Settings to share photos and videos.",
+			};
+	}
 	const result = await ImagePicker.launchImageLibraryAsync({
 		mediaTypes: gifOnly ? ["images"] : ["images", "videos"],
 		quality: 1,
@@ -129,6 +131,27 @@ export async function pickMedia(
 			: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
 		videoExportPreset: ImagePicker.VideoExportPreset.H264_1920x1080,
 	});
+	return readPickerResult(result, gifOnly);
+}
+
+export async function capturePhoto(): Promise<PickResult> {
+	if (Platform.OS !== "web") {
+		const permission = await ImagePicker.requestCameraPermissionsAsync();
+		if (!permission.granted)
+			return { error: "Allow camera access in Settings to take a photo." };
+	}
+	const result = await ImagePicker.launchCameraAsync({
+		mediaTypes: ["images"],
+		cameraType: ImagePicker.CameraType.back,
+		quality: 0.85,
+	});
+	return readPickerResult(result);
+}
+
+function readPickerResult(
+	result: ImagePicker.ImagePickerResult,
+	gifOnly = false,
+): PickResult {
 	const asset = result.canceled ? null : result.assets[0];
 	if (!asset) return null;
 	const type = mediaType(asset);

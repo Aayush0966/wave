@@ -16,8 +16,10 @@ import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import * as SystemUI from "expo-system-ui";
 import { useEffect, useState } from "react";
+import { Platform } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
+import NativeUpdatePrompt from "@/components/settings/NativeUpdatePrompt";
 import { Toaster } from "@/components/ui/Toaster";
 import { useChatCache } from "@/hooks/useChatCache";
 import { setAndroidNavigationBar } from "@/lib/android-navigation-bar";
@@ -98,6 +100,7 @@ export default function RootLayout() {
 							</Stack.Protected>
 						</Stack>
 						<Toaster />
+						{Platform.OS === "android" && <NativeUpdatePrompt />}
 					</ThemeProvider>
 				</TRPCProvider>
 			</KeyboardProvider>
