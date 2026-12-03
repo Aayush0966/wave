@@ -1,0 +1,25 @@
+model LiveLocation {
+  chatId      String
+  ownerId     String
+  recipientId String
+  deviceKeyHash String
+  expiresAt   DateTime?
+  latitude    Float
+  longitude   Float
+  sampledAt   DateTime
+  chat        Chat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  owner       User @relation("LocationOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  recipient   User @relation("LocationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@id([chatId, ownerId])
+  @@index([deviceKeyHash])
+}
+
+model PushDevice {
+  token        String @id
+  sessionId    String
+  mutedChatIds String[] @default([])
+  session      Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+}
