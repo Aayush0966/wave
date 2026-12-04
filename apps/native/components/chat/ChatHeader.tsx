@@ -16,20 +16,14 @@ export default function ChatHeader({
 	senderId,
 	name,
 	image,
-	onSearch,
 	onSettings,
-	onOptions,
-	onLocation,
 	onCall,
 }: {
 	chatId: string;
 	senderId: string | null;
 	name: string;
 	image: string | null;
-	onSearch?: () => void;
 	onSettings?: () => void;
-	onOptions?: () => void;
-	onLocation?: () => void;
 	onCall?: (kind: CallKind) => void;
 }) {
 	const insets = useSafeAreaInsets();
@@ -110,23 +104,6 @@ export default function ChatHeader({
 							onPress={() => onCall("video")}
 						/>
 					</>
-				)}
-				{onLocation && (
-					<IconButton
-						icon="location-outline"
-						label="Live location"
-						onPress={onLocation}
-					/>
-				)}
-				{onSearch && (
-					<IconButton icon="search" label="Search messages" onPress={onSearch} />
-				)}
-				{onOptions && (
-					<IconButton
-						icon="ellipsis-horizontal"
-						label="Conversation options"
-						onPress={onOptions}
-					/>
 				)}
 			</View>
 		</View>

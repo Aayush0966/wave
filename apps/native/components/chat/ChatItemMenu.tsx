@@ -1,11 +1,8 @@
-import { type Chat, useChatStore } from "@wave/state";
-import { router } from "expo-router";
-import { useState } from "react";
+import type { Chat } from "@wave/state";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { ActionSheet, type SheetAction } from "@/components/ui/Sheet";
+import { ActionSheet } from "@/components/ui/Sheet";
 import type { ChatPreference } from "@/hooks/useChatPreferences";
-import { toast } from "@/lib/toast";
-import { trpc } from "@/lib/trpc-client";
+import { useChatMenuActions } from "./useChatMenuActions";
 
 /** Conversation options: the same actions and server calls as the web menu, as a sheet. */
 export default function ChatItemMenu({
@@ -25,103 +22,8 @@ export default function ChatItemMenu({
 	onClose: () => void;
 	leaveOnRemove?: boolean;
 }) {
-	const [confirmation, setConfirmation] = useState<"remove" | "block" | null>(
-		null,
-	);
-	const utils = trpc.useUtils();
-	const markRead = trpc.chat.markAsRead.useMutation({
-		onSuccess: ({ count }) => {
-			const store = useChatStore.getState();
-			const unread =
-				store.chats.find((item) => item.id === chat.id)?.unseenMessageCount ??
-				0;
-			store.incrementUnreadCount(chat.id, -Math.min(unread, count));
-			void utils.chat.getUserChats.invalidate();
-		},
-		onError: () =>
-			toast.error(
-				"Could not mark this conversation as read. Please try again.",
-			),
-	});
-	const remove = trpc.chat.remove.useMutation({
-		onSuccess: () => {
-			setConfirmation(null);
-			useChatStore
-				.getState()
-				.setChats(
-					useChatStore.getState().chats.filter((item) => item.id !== chat.id),
-				);
-			utils.chat.getUserChats.setData(undefined, (items) =>
-				items?.filter((item) => item.id !== chat.id),
-			);
-			void utils.chat.getUserChats.invalidate();
-			if (leaveOnRemove) router.back();
-		},
-		onError: () =>
-			toast.error("Could not remove this conversation. Please try again."),
-	});
-	const block = trpc.chat.setBlocked.useMutation({
-		onSuccess: (status) => {
-			setConfirmation(null);
-			useChatStore
-				.getState()
-				.setChats(
-					useChatStore
-						.getState()
-						.chats.map((item) =>
-							item.id === chat.id ? { ...item, ...status } : item,
-						),
-				);
-			utils.chat.getUserChats.setData(undefined, (items) =>
-				items?.map((item) =>
-					item.id === chat.id ? { ...item, ...status } : item,
-				),
-			);
-			void utils.chat.getUserChats.invalidate();
-			void utils.chat.getChatById.invalidate({ chatId: chat.id });
-		},
-		onError: () => toast.error("Could not update blocking. Please try again."),
-	});
-	const busy = remove.isPending || block.isPending;
-	const actions: SheetAction[] = [
-		{
-			label: preference?.pinned ? "Unpin conversation" : "Pin conversation",
-			icon: preference?.pinned ? "pin-outline" : "pin",
-			onPress: () => onUpdate({ pinned: !preference?.pinned }),
-		},
-		{
-			label: preference?.muted ? "Unmute notifications" : "Mute notifications",
-			icon: preference?.muted ? "notifications" : "notifications-off",
-			onPress: () => onUpdate({ muted: !preference?.muted }),
-		},
-		{
-			label: markRead.isPending ? "Marking as read…" : "Mark as read",
-			icon: "checkmark-done",
-			disabled: !chat.unseenMessageCount || markRead.isPending,
-			onPress: () => markRead.mutate({ chatId: chat.id }),
-		},
-		...(chat.otherUserId
-			? [
-					{
-						label: chat.blockedByMe ? "Unblock person" : "Block person",
-						icon: "ban" as const,
-						destructive: true,
-						disabled: busy,
-						onPress: () =>
-							chat.blockedByMe
-								? block.mutate({ chatId: chat.id, blocked: false })
-								: setConfirmation("block"),
-					},
-				]
-			: []),
-		{
-			label: "Remove conversation",
-			icon: "trash-outline",
-			destructive: true,
-			disabled: busy,
-			onPress: () => setConfirmation("remove"),
-		},
-	];
+	const { actions, confirmation, cancelConfirmation, confirm, busy } =
+		useChatMenuActions({ chat, preference, onUpdate, leaveOnRemove });
 	return (
 		<>
 			<ActionSheet
@@ -142,11 +44,8 @@ export default function ChatItemMenu({
 						: "You won't be able to send each other messages. You can unblock this person from the conversation menu."
 				}
 				confirmLabel={confirmation === "remove" ? "Remove" : "Block"}
-				onCancel={() => setConfirmation(null)}
-				onConfirm={() => {
-					if (confirmation === "remove") remove.mutate({ chatId: chat.id });
-					else block.mutate({ chatId: chat.id, blocked: true });
-				}}
+				onCancel={cancelConfirmation}
+				onConfirm={confirm}
 			/>
 		</>
 	);
