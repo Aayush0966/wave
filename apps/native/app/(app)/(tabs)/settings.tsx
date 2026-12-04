@@ -1,10 +1,11 @@
 import Constants from "expo-constants";
 import { useFocusEffect } from "expo-router";
 import { useCallback } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import PageContent from "@/components/dashboard/PageContent";
 import LogoutButton from "@/components/LogoutButton";
 import AppearanceSetting from "@/components/settings/AppearanceSetting";
+import AppUpdatesSetting from "@/components/settings/AppUpdatesSetting";
 import BannerSetting from "@/components/settings/BannerSetting";
 import BiometricSetting from "@/components/settings/BiometricSetting";
 import BlockedPeople from "@/components/settings/BlockedPeople";
@@ -60,6 +61,11 @@ export default function SettingsScreen() {
 					<LogoutButton />
 				</View>
 			</Section>
+			{(Platform.OS === "android" || Platform.OS === "ios") && (
+				<Section title="App updates">
+					<AppUpdatesSetting />
+				</Section>
+			)}
 			<Text variant="meta" tone="subtle" className="mt-8 text-center">
 				Wave {Constants.expoConfig?.version ?? ""}
 			</Text>
