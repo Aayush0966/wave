@@ -6,6 +6,7 @@ model Message {
     messageStatus MessageStatus   @default(PENDING)
     content     String?
     callDurationSeconds Int?
+    callKind    CallKind?
     callStatus  String?
     clientMessageId String?
     editedAt DateTime?

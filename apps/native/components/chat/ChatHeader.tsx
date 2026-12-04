@@ -1,7 +1,8 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
+import type { CallKind } from "@wave/db/schemas/call.schemas";
 import { useChatStore } from "@wave/state";
 import { router } from "expo-router";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Avatar } from "@/components/ui/Avatar";
 import { IconButton } from "@/components/ui/IconButton";
@@ -29,10 +30,12 @@ export default function ChatHeader({
 	onSettings?: () => void;
 	onOptions?: () => void;
 	onLocation?: () => void;
-	onCall?: () => void;
+	onCall?: (kind: CallKind) => void;
 }) {
 	const insets = useSafeAreaInsets();
 	const colors = useConversationColors();
+	const { width, fontScale } = useWindowDimensions();
+	const wrapActions = !!onCall && width / fontScale < 400;
 	const online = useChatStore(
 		(state) =>
 			!!senderId &&
@@ -40,8 +43,12 @@ export default function ChatHeader({
 	);
 	return (
 		<View
-			className="flex-row items-center gap-1 border-border border-b-hairline bg-background pr-2 pl-1"
-			style={{ paddingTop: insets.top + 4, paddingBottom: 8 }}
+			className="flex-row items-center border-border border-b-hairline bg-background pr-2 pl-1"
+			style={{
+				flexWrap: wrapActions ? "wrap" : "nowrap",
+				paddingTop: insets.top + 4,
+				paddingBottom: 8,
+			}}
 		>
 			<IconButton
 				icon="chevron-back"
@@ -86,30 +93,42 @@ export default function ChatHeader({
 					) : null}
 				</View>
 			</PressableScale>
-			{onCall && (
-				<IconButton
-					icon="call-outline"
-					label="Start voice call"
-					onPress={onCall}
-				/>
-			)}
-			{onLocation && (
-				<IconButton
-					icon="location-outline"
-					label="Live location"
-					onPress={onLocation}
-				/>
-			)}
-			{onSearch && (
-				<IconButton icon="search" label="Search messages" onPress={onSearch} />
-			)}
-			{onOptions && (
-				<IconButton
-					icon="ellipsis-horizontal"
-					label="Conversation options"
-					onPress={onOptions}
-				/>
-			)}
+			<View
+				className="flex-row items-center justify-end"
+				style={wrapActions && { width: "100%" }}
+			>
+				{onCall && (
+					<>
+						<IconButton
+							icon="call-outline"
+							label="Start voice call"
+							onPress={() => onCall("voice")}
+						/>
+						<IconButton
+							icon="videocam-outline"
+							label="Start video call"
+							onPress={() => onCall("video")}
+						/>
+					</>
+				)}
+				{onLocation && (
+					<IconButton
+						icon="location-outline"
+						label="Live location"
+						onPress={onLocation}
+					/>
+				)}
+				{onSearch && (
+					<IconButton icon="search" label="Search messages" onPress={onSearch} />
+				)}
+				{onOptions && (
+					<IconButton
+						icon="ellipsis-horizontal"
+						label="Conversation options"
+						onPress={onOptions}
+					/>
+				)}
+			</View>
 		</View>
 	);
 }

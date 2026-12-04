@@ -27,7 +27,7 @@ import { Text } from "@/components/ui/Text";
 import { useChatPreferences } from "@/hooks/useChatPreferences";
 import { activeChat } from "@/lib/active-chat";
 import { authClient } from "@/lib/auth-client";
-import { startVoiceCall, voiceCallsSupported } from "@/lib/call-client";
+import { callsSupported, startCall } from "@/lib/call-client";
 import { ChatThemeContext } from "@/lib/chat-appearance";
 import { chatRoomCache } from "@/lib/chat-prefetch";
 import { deserializeMessage } from "@/lib/deserialize-message";
@@ -191,17 +191,17 @@ export default function ChatScreen() {
 					name={name || "Conversation"}
 					image={image}
 					onCall={
-						voiceCallsSupported &&
+						callsSupported &&
 						otherParticipant &&
 						sender &&
 						chat.data?.chatParticipants.length === 2 &&
 						!menuChat?.isBlocked
-							? () =>
-									void startVoiceCall(chatId, {
-										id: otherParticipant.user.id,
-										name,
-										image,
-									})
+							? (kind) =>
+									void startCall(
+										chatId,
+										{ id: otherParticipant.user.id, name, image },
+										kind,
+									)
 							: undefined
 					}
 					onSettings={

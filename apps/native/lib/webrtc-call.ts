@@ -1,4 +1,4 @@
-import type { CallSignal } from "@wave/db/schemas/call.schemas";
+import type { CallKind, CallSignal } from "@wave/db/schemas/call.schemas";
 import { setAudioModeAsync } from "expo-audio";
 import { NativeModules, Platform } from "react-native";
 import type {
@@ -6,14 +6,16 @@ import type {
 	MediaStreamTrack,
 	RTCIceCandidate,
 } from "react-native-webrtc";
+import type { CameraFacing } from "./call-store";
 
 type PeerSignal = Exclude<CallSignal, { type: "connected" | "heartbeat" }>;
 type Candidate = Extract<PeerSignal, { type: "candidate" }>;
 
-export const voiceCallsSupported =
+export const callsSupported =
 	(Platform.OS === "ios" || Platform.OS === "android") &&
 	!!NativeModules.WebRTCModule;
 
+const cameraSettings = { width: 640, height: 480, frameRate: 24 };
 let audioRoute = Promise.resolve();
 function setRoute(speaker: boolean | null) {
 	const next = audioRoute
@@ -29,23 +31,30 @@ function setRoute(speaker: boolean | null) {
 	return next;
 }
 
-export async function openVoicePeer({
+export async function openCallPeer({
+	kind,
 	iceServers,
 	abort,
 	send,
 	onConnected,
 	onDisconnected,
+	onLocalVideo,
+	onRemoteVideo,
 }: {
+	kind: CallKind;
 	iceServers: { urls: string }[];
 	abort: AbortSignal;
 	send: (signal: PeerSignal) => Promise<void>;
 	onConnected: () => void;
 	onDisconnected: () => void;
+	onLocalVideo: (url: string) => void;
+	onRemoteVideo: (url: string) => void;
 }) {
 	const { RTCPeerConnection, mediaDevices } = await import(
 		"react-native-webrtc"
 	);
 	if (abort.aborted) throw new Error("Call ended.");
+	const video = kind === "video";
 	const peer = new RTCPeerConnection({ iceServers });
 	const remoteTracks = new Set<MediaStreamTrack>();
 	const pendingCandidates: Candidate[] = [];
@@ -73,18 +82,23 @@ export async function openVoicePeer({
 	};
 	abort.addEventListener("abort", close);
 	try {
-		await setRoute(false);
+		await setRoute(video);
 		if (abort.aborted) throw new Error("Call ended.");
 		const stream = await mediaDevices.getUserMedia({
 			audio: true,
-			video: false,
+			video: video ? { ...cameraSettings, facingMode: "user" } : false,
 		});
 		if (closed) {
 			stopStream(stream);
 			throw new Error("Call ended.");
 		}
 		local = stream;
-		for (const track of stream.getAudioTracks()) peer.addTrack(track, stream);
+		if (!stream.getAudioTracks().length)
+			throw new Error("Couldn’t start the microphone.");
+		if (video && !stream.getVideoTracks().length)
+			throw new Error("Couldn’t start the camera.");
+		for (const track of stream.getTracks()) peer.addTrack(track, stream);
+		if (video) onLocalVideo(stream.toURL());
 	} catch (error) {
 		close();
 		throw error;
@@ -103,15 +117,23 @@ export async function openVoicePeer({
 			sdpMLineIndex: candidate.sdpMLineIndex ?? null,
 		}).catch(onDisconnected);
 	};
-	peer.ontrack = ({ track }: { track?: MediaStreamTrack | null }) => {
+	peer.ontrack = ({
+		track,
+		streams,
+	}: {
+		track: MediaStreamTrack | null;
+		streams: MediaStream[];
+	}) => {
 		if (!track || closed) return;
-		if (track.kind !== "audio") {
+		if (track.kind === "video" && !video) {
 			track.enabled = false;
 			return;
 		}
 		// Native WebRTC plays enabled remote audio tracks through its audio device.
 		track.enabled = true;
 		remoteTracks.add(track);
+		const stream = streams[0];
+		if (track.kind === "video" && stream) onRemoteVideo(stream.toURL());
 	};
 	peer.onconnectionstatechange = () => {
 		clearTimeout(disconnectTimer);
@@ -124,7 +146,10 @@ export async function openVoicePeer({
 	};
 	return {
 		async offer() {
-			const description = await peer.createOffer({ offerToReceiveAudio: true });
+			const description = await peer.createOffer({
+				offerToReceiveAudio: true,
+				offerToReceiveVideo: video,
+			});
 			if (closed) return;
 			await peer.setLocalDescription(description);
 			if (!closed) await send({ type: "offer", sdp: description.sdp });
@@ -160,6 +185,15 @@ export async function openVoicePeer({
 		},
 		setSpeaker(speaker: boolean) {
 			return closed ? Promise.resolve() : setRoute(speaker);
+		},
+		setCameraEnabled(enabled: boolean) {
+			const track = local?.getVideoTracks()[0];
+			if (track && !closed) track.enabled = enabled;
+		},
+		async setCameraFacing(facingMode: CameraFacing) {
+			const track = local?.getVideoTracks()[0];
+			if (!track || closed) return;
+			await track.applyConstraints({ ...cameraSettings, facingMode });
 		},
 		close,
 	};
