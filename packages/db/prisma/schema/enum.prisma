@@ -4,6 +4,7 @@ enum MessageType {
     IMAGE
     VIDEO
     AUDIO
+    CALL
 }
 
 enum ChatParticipantRole {

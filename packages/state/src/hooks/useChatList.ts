@@ -2,7 +2,7 @@ import type { MessageFull } from "@wave/db";
 import type Pusher from "pusher-js";
 import { useEffect, useRef } from "react";
 import { type Chat, useChatStore } from "../chat.store";
-import { retainChatChannel } from "../chat-channels";
+import { retainChatChannel, retainUserChannel } from "../chat-channels";
 
 type SharedChatListOptions = {
 	userId: string;
@@ -32,8 +32,7 @@ export function useSharedChatList(options: SharedChatListOptions) {
 
 	useEffect(() => {
 		if (!userId) return;
-		const channelName = `private-user-${userId}`;
-		const channel = pusherClient.subscribe(channelName);
+		const { channel, release } = retainUserChannel(pusherClient, userId);
 		const refresh = () => latest.current.onListChanged();
 		const hidden = ({
 			chatId,
@@ -52,7 +51,7 @@ export function useSharedChatList(options: SharedChatListOptions) {
 			channel.unbind("chat-list-updated", refresh);
 			channel.unbind("pusher:subscription_succeeded", refresh);
 			channel.unbind("message-hidden", hidden);
-			pusherClient.unsubscribe(channelName);
+			release();
 		};
 	}, [userId, pusherClient]);
 

@@ -177,7 +177,7 @@ export function MessageBubble({
 					</Text>
 				</Pressable>
 			)}
-			{hasMedia && (
+			{hasMedia && message.messageType !== "CALL" && (
 				<MessageMedia
 					attachments={message.MessageAttachment}
 					kind={message.messageType}
@@ -195,16 +195,33 @@ export function MessageBubble({
 					paddingBottom: hasMedia ? 4 : 8,
 				}}
 			>
-				{!!message.content && (
-					<Text
-						variant="body"
-						style={[
-							ownBubble && { color: colors.bubbleOwnForeground },
-							emojiOnly && { fontSize: 32, lineHeight: 43 },
-						]}
-					>
-						{message.content}
-					</Text>
+				{message.messageType === "CALL" ? (
+					<View className="flex-row items-center gap-2">
+						<Ionicons
+							name="call-outline"
+							size={16}
+							color={ownBubble ? colors.bubbleOwnForeground : colors.foreground}
+						/>
+						<Text
+							variant="body"
+							className="shrink"
+							style={ownBubble && { color: colors.bubbleOwnForeground }}
+						>
+							{message.content}
+						</Text>
+					</View>
+				) : (
+					!!message.content && (
+						<Text
+							variant="body"
+							style={[
+								ownBubble && { color: colors.bubbleOwnForeground },
+								emojiOnly && { fontSize: 32, lineHeight: 43 },
+							]}
+						>
+							{message.content}
+						</Text>
+					)
 				)}
 				<View className="mt-0.5 flex-row items-center justify-end gap-1 self-end">
 					{message.editedAt && (

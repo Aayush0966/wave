@@ -19,12 +19,14 @@ import { useEffect, useState } from "react";
 import { Platform } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
+import VoiceCallOverlay from "@/components/chat/VoiceCallOverlay";
 import NativeUpdatePrompt from "@/components/settings/NativeUpdatePrompt";
 import { Toaster } from "@/components/ui/Toaster";
 import { useChatCache } from "@/hooks/useChatCache";
 import { setAndroidNavigationBar } from "@/lib/android-navigation-bar";
 import { restorePreferences } from "@/lib/appearance";
 import { authClient } from "@/lib/auth-client";
+import { listenForCalls, voiceCallsSupported } from "@/lib/call-client";
 import { palette, useTheme } from "@/lib/theme";
 import { TRPCProvider } from "@/lib/trpc-client";
 
@@ -57,6 +59,7 @@ export default function RootLayout() {
 	});
 	const [preferencesReady, setPreferencesReady] = useState(false);
 	const { data: session, isPending } = authClient.useSession();
+	const userId = session?.user.id;
 	const chatCacheReady = useChatCache(session?.user.id ?? "");
 	const { dark, colors } = useTheme();
 	const ready =
@@ -76,6 +79,9 @@ export default function RootLayout() {
 	useEffect(() => {
 		if (ready) void SplashScreen.hideAsync();
 	}, [ready]);
+	useEffect(() => {
+		if (ready && userId) return listenForCalls(userId);
+	}, [ready, userId]);
 
 	if (!ready) return null;
 	return (
@@ -101,6 +107,7 @@ export default function RootLayout() {
 						</Stack>
 						<Toaster />
 						{Platform.OS === "android" && <NativeUpdatePrompt />}
+						{voiceCallsSupported && <VoiceCallOverlay />}
 					</ThemeProvider>
 				</TRPCProvider>
 			</KeyboardProvider>
