@@ -13,7 +13,6 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import ChatHeader from "@/components/chat/ChatHeader";
-import ChatItemMenu from "@/components/chat/ChatItemMenu";
 import ConversationSettings from "@/components/chat/ConversationSettings";
 import ConversationWallpaper from "@/components/chat/ConversationWallpaper";
 import LiveLocationSheet from "@/components/chat/LiveLocationSheet";
@@ -75,7 +74,6 @@ export default function ChatScreen() {
 	const { preferences, update: updatePreference } = useChatPreferences(userId);
 	const preference = preferences[chatId];
 	const [locationOpen, setLocationOpen] = useState(false);
-	const [optionsOpen, setOptionsOpen] = useState(false);
 	const [settingsOpen, setSettingsOpen] = useState(false);
 	const [actionTarget, setActionTarget] = useState<{
 		message: MessageFull;
@@ -212,21 +210,6 @@ export default function ChatScreen() {
 								}
 							: undefined
 					}
-					onSearch={
-						ready
-							? () =>
-									router.push({
-										pathname: "/chat/[chatId]/search",
-										params: { chatId },
-									})
-							: undefined
-					}
-					onLocation={
-						Platform.OS !== "web" && otherParticipant && !menuChat?.isBlocked
-							? () => setLocationOpen(true)
-							: undefined
-					}
-					onOptions={menuChat ? () => setOptionsOpen(true) : undefined}
 				/>
 				<View className="flex-1">
 					<ConversationWallpaper
@@ -297,6 +280,21 @@ export default function ChatScreen() {
 					name={name || "Conversation"}
 					image={image}
 					preference={preference}
+					chat={menuChat}
+					onSearch={
+						ready
+							? () =>
+									router.push({
+										pathname: "/chat/[chatId]/search",
+										params: { chatId },
+									})
+							: undefined
+					}
+					onLocation={
+						Platform.OS !== "web" && otherParticipant && !menuChat?.isBlocked
+							? () => setLocationOpen(true)
+							: undefined
+					}
 					onUpdate={(change) => updatePreference(chatId, change)}
 					onClose={() => setSettingsOpen(false)}
 				/>
@@ -320,17 +318,6 @@ export default function ChatScreen() {
 							setRevealedMessageId(null);
 							setActionTarget(null);
 						}}
-					/>
-				)}
-				{menuChat && (
-					<ChatItemMenu
-						chat={menuChat}
-						label={name}
-						preference={preference}
-						onUpdate={(change) => updatePreference(chatId, change)}
-						visible={optionsOpen}
-						onClose={() => setOptionsOpen(false)}
-						leaveOnRemove
 					/>
 				)}
 			</View>
