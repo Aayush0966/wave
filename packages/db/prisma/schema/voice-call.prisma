@@ -2,8 +2,14 @@ model VoiceCall {
     id          String   @id
     chatId      String   @unique
     callerId    String
+    kind        CallKind @default(voice)
     createdAt   DateTime @default(now())
     acceptedAt  DateTime?
     startedAt   DateTime?
     updatedAt   DateTime @updatedAt
+}
+
+enum CallKind {
+    voice
+    video
 }

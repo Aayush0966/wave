@@ -4,6 +4,8 @@ export const callRingMs = 30_000;
 export const callLeaseMs = 90_000;
 export const callStatusSchema = z.enum(["answered", "missed", "declined"]);
 export type CallStatus = z.infer<typeof callStatusSchema>;
+const callKindSchema = z.enum(["voice", "video"]);
+export type CallKind = z.infer<typeof callKindSchema>;
 
 export const callKeySchema = z.object({
 	callId: z.uuid(),
@@ -14,7 +16,7 @@ export const callPeerSchema = z.object({
 	image: z.string().nullable(),
 });
 
-// Keep individual events below Pusher's payload limit. Audio never goes through Pusher.
+// Keep individual events below Pusher's payload limit. Media travels over WebRTC.
 export const callSignalSchema = z.discriminatedUnion("type", [
 	z.object({ type: z.literal("offer"), sdp: z.string().min(1).max(8000) }),
 	z.object({ type: z.literal("answer"), sdp: z.string().min(1).max(8000) }),
@@ -35,7 +37,10 @@ export const callSignalSchema = z.discriminatedUnion("type", [
 export type CallSignal = z.infer<typeof callSignalSchema>;
 const callEventSchema = callKeySchema.extend({ fromUserId: z.string().min(1) });
 export const callInviteEventSchema = callEventSchema.extend({
-	payload: callPeerSchema.extend({ expiresAt: z.number().int().positive() }),
+	payload: callPeerSchema.extend({
+		expiresAt: z.number().int().positive(),
+		kind: callKindSchema.default("voice"),
+	}),
 });
 export const callAcceptedEventSchema = callEventSchema;
 export const callFinishedEventSchema = callEventSchema.extend({
@@ -51,8 +56,12 @@ export function callTime(seconds: number) {
 	return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-export function callMessageLabel(status: CallStatus, duration = 0) {
-	if (status === "declined") return "Declined voice call";
-	if (status === "missed") return "Missed voice call";
-	return `Voice call • ${callTime(duration)}`;
+export function callMessageLabel(
+	status: CallStatus,
+	duration = 0,
+	kind: CallKind = "voice",
+) {
+	if (status === "declined") return `Declined ${kind} call`;
+	if (status === "missed") return `Missed ${kind} call`;
+	return `${kind === "video" ? "Video" : "Voice"} call • ${callTime(duration)}`;
 }

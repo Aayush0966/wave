@@ -64,6 +64,7 @@ export function sendSubmission(item: Submission) {
 			clientMessageId,
 			content: text || (file?.kind === "image" ? null : (file?.name ?? null)),
 			callStatus: null,
+			callKind: null,
 			callDurationSeconds: null,
 			messageType:
 				file?.kind === "audio"

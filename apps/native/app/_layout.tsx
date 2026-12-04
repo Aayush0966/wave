@@ -19,14 +19,14 @@ import { useEffect, useState } from "react";
 import { Platform } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
-import VoiceCallOverlay from "@/components/chat/VoiceCallOverlay";
+import CallOverlay from "@/components/chat/CallOverlay";
 import NativeUpdatePrompt from "@/components/settings/NativeUpdatePrompt";
 import { Toaster } from "@/components/ui/Toaster";
 import { useChatCache } from "@/hooks/useChatCache";
 import { setAndroidNavigationBar } from "@/lib/android-navigation-bar";
 import { restorePreferences } from "@/lib/appearance";
 import { authClient } from "@/lib/auth-client";
-import { listenForCalls, voiceCallsSupported } from "@/lib/call-client";
+import { callsSupported, listenForCalls } from "@/lib/call-client";
 import { palette, useTheme } from "@/lib/theme";
 import { TRPCProvider } from "@/lib/trpc-client";
 
@@ -107,7 +107,7 @@ export default function RootLayout() {
 						</Stack>
 						<Toaster />
 						{Platform.OS === "android" && <NativeUpdatePrompt />}
-						{voiceCallsSupported && <VoiceCallOverlay />}
+						{callsSupported && <CallOverlay />}
 					</ThemeProvider>
 				</TRPCProvider>
 			</KeyboardProvider>
