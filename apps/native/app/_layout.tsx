@@ -16,7 +16,7 @@ import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import * as SystemUI from "expo-system-ui";
 import { useEffect, useState } from "react";
-import { Platform } from "react-native";
+import { ActivityIndicator, Platform, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import CallOverlay from "@/components/chat/CallOverlay";
@@ -58,6 +58,15 @@ export default function RootLayout() {
 		Sora_700Bold,
 	});
 	const [preferencesReady, setPreferencesReady] = useState(false);
+	const [checkSavedSession] = useState(() => {
+		// Native requests use SecureStore cookies. A fresh install can show sign-in right away.
+		if (Platform.OS === "web") return true;
+		try {
+			return !!authClient.getCookie();
+		} catch {
+			return true;
+		}
+	});
 	const { data: session, isPending } = authClient.useSession();
 	const userId = session?.user.id;
 	const chatCacheReady = useChatCache(session?.user.id ?? "");
@@ -65,7 +74,7 @@ export default function RootLayout() {
 	const ready =
 		(fontsLoaded || !!fontError) &&
 		preferencesReady &&
-		!isPending &&
+		(!checkSavedSession || !isPending) &&
 		chatCacheReady;
 
 	useEffect(() => {
@@ -77,40 +86,46 @@ export default function RootLayout() {
 		void setAndroidNavigationBar(dark ? "dark" : "light");
 	}, [colors.background, dark, preferencesReady]);
 	useEffect(() => {
-		if (ready) void SplashScreen.hideAsync();
-	}, [ready]);
-	useEffect(() => {
 		if (ready && userId) return listenForCalls(userId);
 	}, [ready, userId]);
 
-	if (!ready) return null;
 	return (
 		<GestureHandlerRootView
 			style={{ flex: 1, backgroundColor: colors.background }}
+			onLayout={SplashScreen.hide}
 		>
-			<KeyboardProvider>
-				<TRPCProvider>
-					<ThemeProvider value={navigationTheme(dark)}>
-						<StatusBar style={dark ? "light" : "dark"} />
-						<Stack
-							screenOptions={{
-								headerShown: false,
-								contentStyle: { backgroundColor: colors.background },
-							}}
-						>
-							<Stack.Protected guard={!!session}>
-								<Stack.Screen name="(app)" />
-							</Stack.Protected>
-							<Stack.Protected guard={!session}>
-								<Stack.Screen name="(auth)" options={{ animation: "fade" }} />
-							</Stack.Protected>
-						</Stack>
-						<Toaster />
-						{Platform.OS === "android" && <NativeUpdatePrompt />}
-						{callsSupported && <CallOverlay />}
-					</ThemeProvider>
-				</TRPCProvider>
-			</KeyboardProvider>
+			<StatusBar style={dark ? "light" : "dark"} />
+			{ready ? (
+				<KeyboardProvider>
+					<TRPCProvider>
+						<ThemeProvider value={navigationTheme(dark)}>
+							<Stack
+								screenOptions={{
+									headerShown: false,
+									contentStyle: { backgroundColor: colors.background },
+								}}
+							>
+								<Stack.Protected guard={!!session}>
+									<Stack.Screen name="(app)" />
+								</Stack.Protected>
+								<Stack.Protected guard={!session}>
+									<Stack.Screen name="(auth)" options={{ animation: "fade" }} />
+								</Stack.Protected>
+							</Stack>
+							<Toaster />
+							{Platform.OS === "android" && <NativeUpdatePrompt />}
+							{callsSupported && <CallOverlay />}
+						</ThemeProvider>
+					</TRPCProvider>
+				</KeyboardProvider>
+			) : (
+				<View className="flex-1 items-center justify-center">
+					<ActivityIndicator
+						accessibilityLabel="Opening Wave"
+						color={colors.accent}
+					/>
+				</View>
+			)}
 		</GestureHandlerRootView>
 	);
 }
