@@ -56,7 +56,7 @@ export default function MessageActions({
 					<Reply size={15} />
 				</button>
 			)}
-			{own && !unsent && (
+			{own && !unsent && message.messageType !== "CALL" && (
 				<button
 					type="button"
 					disabled={pending}

@@ -342,7 +342,7 @@ function Overlay({
 									}}
 								/>
 							)}
-							{own && !unsent && (
+							{own && !unsent && message.messageType !== "CALL" && (
 								<MenuItem
 									label="Edit"
 									icon="create-outline"

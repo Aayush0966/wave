@@ -185,6 +185,7 @@ export const createMessageRepository = (db: PrismaClient) => ({
 				where: {
 					id: messageId,
 					sender: { userId },
+					messageType: { not: "CALL" },
 					deletedBy: { none: { deleteType: "EVERYONE" } },
 				},
 				data: { content, editedAt: new Date() },

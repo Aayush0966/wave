@@ -32,6 +32,7 @@ import { IconButton } from "@/components/ui/IconButton";
 import { PressableScale } from "@/components/ui/PressableScale";
 import { Text } from "@/components/ui/Text";
 import { useNativeVoiceRecorder } from "@/hooks/useNativeVoiceRecorder";
+import { useCallStore } from "@/lib/call-store";
 import { useConversationColors } from "@/lib/chat-appearance";
 import { capturePhoto, type PickedMedia, pickMedia } from "@/lib/chat-media";
 import { haptics } from "@/lib/haptics";
@@ -218,9 +219,14 @@ const MessageComposer = ({
 	const voice = useVoiceRecording(recordVoice, selectFile, toast.error);
 	const cancelVoice = voice.cancel;
 	const focused = useIsFocused();
+	const usingCallMic = useCallStore(
+		(state) =>
+			state.current?.status === "connecting" ||
+			state.current?.status === "active",
+	);
 	useEffect(() => {
-		if (blocked || edit || !focused) cancelVoice();
-	}, [blocked, cancelVoice, edit, focused]);
+		if (blocked || edit || !focused || usingCallMic) cancelVoice();
+	}, [blocked, cancelVoice, edit, focused, usingCallMic]);
 	useEffect(() => {
 		if (blocked || edit || !focused) setPicking(false);
 		return () => {
