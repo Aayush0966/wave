@@ -1,14 +1,12 @@
-import Ionicons from "@expo/vector-icons/Ionicons";
 import type { CallKind } from "@wave/db/schemas/call.schemas";
 import { useChatStore } from "@wave/state";
 import { router } from "expo-router";
-import { useWindowDimensions, View } from "react-native";
+import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Avatar } from "@/components/ui/Avatar";
 import { IconButton } from "@/components/ui/IconButton";
 import { PressableScale } from "@/components/ui/PressableScale";
 import { Text } from "@/components/ui/Text";
-import { useConversationColors } from "@/lib/chat-appearance";
 import ChatPresence from "./ChatPresence";
 
 export default function ChatHeader({
@@ -27,9 +25,6 @@ export default function ChatHeader({
 	onCall?: (kind: CallKind) => void;
 }) {
 	const insets = useSafeAreaInsets();
-	const colors = useConversationColors();
-	const { width, fontScale } = useWindowDimensions();
-	const wrapActions = !!onCall && width / fontScale < 400;
 	const online = useChatStore(
 		(state) =>
 			!!senderId &&
@@ -39,7 +34,6 @@ export default function ChatHeader({
 		<View
 			className="flex-row items-center border-border border-b-hairline bg-background pr-2 pl-1"
 			style={{
-				flexWrap: wrapActions ? "wrap" : "nowrap",
 				paddingTop: insets.top + 4,
 				paddingBottom: 8,
 			}}
@@ -62,35 +56,24 @@ export default function ChatHeader({
 				onPress={onSettings}
 				style={{
 					flex: 1,
+					minWidth: 0,
 					flexDirection: "row",
 					alignItems: "center",
-					gap: 10,
+					gap: 8,
 					minHeight: 44,
 				}}
 			>
 				<Avatar name={name} image={image} size="sm" online={online} />
-				<View className="flex-1">
-					<View className="flex-row items-center gap-1">
-						<Text variant="heading" numberOfLines={1} className="shrink">
-							{name}
-						</Text>
-						{onSettings && (
-							<Ionicons
-								name="chevron-down"
-								size={13}
-								color={colors.accentInk}
-							/>
-						)}
-					</View>
+				<View className="min-w-0 flex-1">
+					<Text variant="heading" numberOfLines={1}>
+						{name}
+					</Text>
 					{senderId ? (
 						<ChatPresence chatId={chatId} senderId={senderId} />
 					) : null}
 				</View>
 			</PressableScale>
-			<View
-				className="flex-row items-center justify-end"
-				style={wrapActions && { width: "100%" }}
-			>
+			<View className="shrink-0 flex-row items-center">
 				{onCall && (
 					<>
 						<IconButton
@@ -104,6 +87,13 @@ export default function ChatHeader({
 							onPress={() => onCall("video")}
 						/>
 					</>
+				)}
+				{onSettings && (
+					<IconButton
+						icon="information-circle-outline"
+						label="Conversation settings"
+						onPress={onSettings}
+					/>
 				)}
 			</View>
 		</View>
