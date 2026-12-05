@@ -32,9 +32,7 @@ export function AuthScreen({
 		>
 			<WaveMark />
 			<Animated.View
-				entering={FadeInDown.delay(120)
-					.duration(180)
-					.easing(Easing.out(Easing.cubic))}
+				entering={FadeInDown.duration(160).easing(Easing.out(Easing.cubic))}
 			>
 				<View className="mt-10 mb-8 gap-2">
 					<Text variant="display" accessibilityRole="header">
@@ -46,9 +44,7 @@ export function AuthScreen({
 				</View>
 			</Animated.View>
 			<Animated.View
-				entering={FadeInDown.delay(220)
-					.duration(180)
-					.easing(Easing.out(Easing.cubic))}
+				entering={FadeInDown.duration(160).easing(Easing.out(Easing.cubic))}
 			>
 				{children}
 			</Animated.View>

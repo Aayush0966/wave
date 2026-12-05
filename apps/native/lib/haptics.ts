@@ -1,8 +1,10 @@
 import * as Haptics from "expo-haptics";
 import { Platform } from "react-native";
+import { usePreferencesStore } from "./appearance";
 
 const run = (effect: () => Promise<void>) => {
-	if (Platform.OS === "web") return;
+	if (Platform.OS === "web" || !usePreferencesStore.getState().hapticsEnabled)
+		return;
 	effect().catch(() => {});
 };
 

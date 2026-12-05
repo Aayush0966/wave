@@ -20,6 +20,7 @@ const failures = create<Record<string, Failure[]>>()(() => ({}));
 const empty: Failure[] = [];
 const messageQueues = new Map<string, Promise<void>>();
 const uploadQueues = new Map<string, Promise<void>>();
+const inFlight = new Set<string>();
 let generation = 0;
 
 // Participant IDs are unique to a user in a conversation.
@@ -47,6 +48,7 @@ export function resetOutbox() {
 	generation++;
 	messageQueues.clear();
 	uploadQueues.clear();
+	inFlight.clear();
 	failures.setState({}, true);
 }
 
@@ -54,6 +56,9 @@ export function sendSubmission(item: Submission) {
 	const { chatId, senderId } = item;
 	const epoch = generation;
 	const { text, file, reply, editId, id: clientMessageId } = item;
+	const submissionKey = `${senderId}:${clientMessageId}`;
+	if (inFlight.has(submissionKey)) return;
+	inFlight.add(submissionKey);
 	const tempId = `temp-${clientMessageId}`;
 	if (!editId) {
 		const now = new Date();
@@ -163,6 +168,7 @@ export function sendSubmission(item: Submission) {
 	});
 	queues.set(senderId, next);
 	void next.finally(() => {
+		if (epoch === generation) inFlight.delete(submissionKey);
 		if (queues.get(senderId) === next) queues.delete(senderId);
 	});
 }

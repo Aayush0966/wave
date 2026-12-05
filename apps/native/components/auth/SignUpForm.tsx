@@ -119,6 +119,7 @@ export default function SignUpForm() {
 						label="Password"
 						placeholder="At least 8 characters"
 						secureTextEntry
+						passwordToggle
 						autoComplete="new-password"
 						textContentType="newPassword"
 						returnKeyType="go"

@@ -9,7 +9,7 @@ import {
 } from "@wave/state";
 import type { ReactNode } from "react";
 import { useRef } from "react";
-import { ScrollView, useWindowDimensions, View } from "react-native";
+import { ScrollView, Switch, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Avatar } from "@/components/ui/Avatar";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -46,7 +46,7 @@ function Swatch({
 			accessibilityLabel={label}
 			accessibilityState={{ selected }}
 			onPress={onPress}
-			style={{ flex: 1 }}
+			style={{ width: "23%" }}
 		>
 			<View
 				className="h-12 items-center justify-center overflow-hidden rounded-xl border"
@@ -277,7 +277,7 @@ export default function ConversationSettings({
 								variant="caption"
 								style={{ color: preview.bubbleOwnForeground }}
 							>
-								{quickEmoji}
+								{preference?.hideQuickEmoji ? "Sounds good!" : quickEmoji}
 							</Text>
 						</View>
 					</View>
@@ -285,7 +285,7 @@ export default function ConversationSettings({
 						<Text variant="label" accessibilityRole="header">
 							Theme
 						</Text>
-						<View className="flex-row gap-2">
+						<View className="flex-row flex-wrap justify-between gap-y-3">
 							{chatThemes.map((choice) => {
 								const sample = conversationColors(choice, dark);
 								return (
@@ -312,7 +312,7 @@ export default function ConversationSettings({
 						<Text variant="label" accessibilityRole="header">
 							Background
 						</Text>
-						<View className="flex-row gap-2">
+						<View className="flex-row flex-wrap justify-between gap-y-3">
 							{chatWallpapers.map((choice) => (
 								<Swatch
 									key={choice}
@@ -327,39 +327,76 @@ export default function ConversationSettings({
 					</View>
 					<View className="gap-2">
 						<Text variant="label" accessibilityRole="header">
-							Quick emoji
+							Composer
 						</Text>
-						<View className="flex-row gap-1">
-							{(Object.keys(quickEmojiChoices) as QuickEmoji[]).map((emoji) => {
-								const selected = emoji === quickEmoji;
-								return (
-									<PressableScale
-										key={emoji}
-										accessibilityRole="button"
-										accessibilityLabel={quickEmojiChoices[emoji]}
-										accessibilityState={{ selected }}
-										onPress={() => select({ quickEmoji: emoji })}
-										style={{
-											flex: 1,
-											borderRadius: 14,
-											minHeight: 44,
-											alignItems: "center",
-											justifyContent: "center",
-											borderWidth: 1,
-											borderColor: selected ? colors.accent : colors.border,
-											backgroundColor: selected
-												? colors.accentSoft
-												: colors.background,
-										}}
-									>
-										<Text style={{ fontSize: 22, lineHeight: 30 }}>
-											{emoji}
-										</Text>
-									</PressableScale>
-								);
-							})}
-						</View>
+						{[
+							{
+								label: "Quick emoji button",
+								enabled: !preference?.hideQuickEmoji,
+								update: (enabled: boolean) =>
+									select({ hideQuickEmoji: !enabled }),
+							},
+							{
+								label: "Send with Enter",
+								enabled: !!preference?.sendOnEnter,
+								update: (enabled: boolean) => select({ sendOnEnter: enabled }),
+							},
+						].map(({ label, enabled, update }) => (
+							<View
+								key={label}
+								className="flex-row items-center justify-between rounded-xl bg-raised px-3 py-1"
+							>
+								<Text variant="label" className="shrink">
+									{label}
+								</Text>
+								<Switch
+									accessibilityLabel={label}
+									value={enabled}
+									onValueChange={update}
+									trackColor={{ true: colors.bubbleOwn, false: colors.border }}
+								/>
+							</View>
+						))}
 					</View>
+					{!preference?.hideQuickEmoji && (
+						<View className="gap-2">
+							<Text variant="label" accessibilityRole="header">
+								Quick emoji
+							</Text>
+							<View className="flex-row gap-1">
+								{(Object.keys(quickEmojiChoices) as QuickEmoji[]).map(
+									(emoji) => {
+										const selected = emoji === quickEmoji;
+										return (
+											<PressableScale
+												key={emoji}
+												accessibilityRole="button"
+												accessibilityLabel={quickEmojiChoices[emoji]}
+												accessibilityState={{ selected }}
+												onPress={() => select({ quickEmoji: emoji })}
+												style={{
+													flex: 1,
+													borderRadius: 14,
+													minHeight: 44,
+													alignItems: "center",
+													justifyContent: "center",
+													borderWidth: 1,
+													borderColor: selected ? colors.accent : colors.border,
+													backgroundColor: selected
+														? colors.accentSoft
+														: colors.background,
+												}}
+											>
+												<Text style={{ fontSize: 22, lineHeight: 30 }}>
+													{emoji}
+												</Text>
+											</PressableScale>
+										);
+									},
+								)}
+							</View>
+						</View>
+					)}
 					<Text variant="caption" tone="muted">
 						Saved for this conversation on this device.
 					</Text>

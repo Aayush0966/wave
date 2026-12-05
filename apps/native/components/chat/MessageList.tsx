@@ -1,15 +1,24 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import type { MessageFull } from "@wave/db";
-import { useChatStore } from "@wave/state";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useChatStore, useShallow } from "@wave/state";
+import {
+	memo,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import {
 	ActivityIndicator,
 	FlatList,
 	type NativeScrollEvent,
 	type NativeSyntheticEvent,
+	Platform,
 	Pressable,
 	View,
 } from "react-native";
+import { KeyboardGestureArea } from "react-native-keyboard-controller";
 import Animated, {
 	Easing,
 	FadeIn,
@@ -34,6 +43,12 @@ import TypingIndicator from "./TypingIndicator";
 
 const EMPTY_IDS: string[] = [];
 const AWAY_OFFSET = 400;
+const legacyAndroidKeyboard =
+	Platform.OS === "android" && Number(Platform.Version) < 30;
+const ChatScrollSurface =
+	Platform.OS === "android" && !legacyAndroidKeyboard
+		? KeyboardGestureArea
+		: View;
 // Temporary and saved copies share a client id, so the cell survives the swap without re-animating.
 const messageKey = (message: MessageFull) =>
 	message.clientMessageId
@@ -85,16 +100,12 @@ const MessageList = ({
 	}, [chatId, initialMessages]);
 
 	// 2. Read messages straight from the store.
-	const messageIds = useChatStore(
-		(state) => state.chatMessages[chatId] ?? EMPTY_IDS,
-	);
-	const messagesById = useChatStore((state) => state.messagesById);
-	const messages = useMemo(
-		() =>
-			messageIds
-				.map((id) => messagesById[id])
+	const messages = useChatStore(
+		useShallow((state) =>
+			(state.chatMessages[chatId] ?? EMPTY_IDS)
+				.map((id) => state.messagesById[id])
 				.filter((message): message is MessageFull => Boolean(message)),
-		[messageIds, messagesById],
+		),
 	);
 	// Inverted list: newest first, so the conversation sits on the composer.
 	const data = useMemo(() => [...messages].reverse(), [messages]);
@@ -138,7 +149,8 @@ const MessageList = ({
 		if (!newest || jumping) return;
 		if (newest.senderId === senderId) {
 			// Sending always brings the conversation back to the newest message.
-			listRef.current?.scrollToOffset({ offset: 0, animated: true });
+			if (offset.current > 80)
+				listRef.current?.scrollToOffset({ offset: 0, animated: true });
 		} else if (offset.current > AWAY_OFFSET) setMissed((count) => count + 1);
 	}, [jumping, newestKey, newest, senderId]);
 
@@ -150,7 +162,13 @@ const MessageList = ({
 	};
 
 	return (
-		<View className="flex-1">
+		<ChatScrollSurface
+			style={{ flex: 1 }}
+			{...(ChatScrollSurface === KeyboardGestureArea && {
+				interpolator: "linear" as const,
+				textInputNativeID: `message-input:${chatId}`,
+			})}
+		>
 			<FlatList
 				ref={listRef}
 				data={data}
@@ -158,7 +176,7 @@ const MessageList = ({
 				keyExtractor={messageKey}
 				onScroll={onScroll}
 				scrollEventThrottle={32}
-				keyboardDismissMode="interactive"
+				keyboardDismissMode={legacyAndroidKeyboard ? "on-drag" : "interactive"}
 				keyboardShouldPersistTaps="handled"
 				contentContainerStyle={{
 					flexGrow: 1,
@@ -298,8 +316,8 @@ const MessageList = ({
 					</Pressable>
 				</Animated.View>
 			)}
-		</View>
+		</ChatScrollSurface>
 	);
 };
 
-export default MessageList;
+export default memo(MessageList);
