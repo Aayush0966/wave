@@ -4,6 +4,7 @@ model Message {
     senderId    String
     sender      ChatParticipant @relation(fields: [senderId], references: [id])
     messageStatus MessageStatus   @default(PENDING)
+    deliveredAt DateTime?
     content     String?
     callDurationSeconds Int?
     callKind    CallKind?
@@ -22,6 +23,7 @@ model Message {
     createdAt         DateTime            @default(now())
     updatedAt         DateTime            @updatedAt
     MessageAttachment MessageAttachment[]
+    pin PinnedMessage?
 
     @@index([chatId, createdAt, id])
     @@unique([senderId, clientMessageId])
@@ -74,4 +76,32 @@ enum MessageStatus {
     PENDING
     SENT
     DELIVERED
+}
+
+/// A message either person pinned to the top of the conversation.
+model PinnedMessage {
+  messageId  String   @id
+  message    Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  chatId     String
+  chat       Chat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  pinnedById String
+  pinnedAt   DateTime @default(now())
+
+  @@index([chatId, pinnedAt])
+}
+
+/// A text message written now and delivered at sendAt. Releasing it creates a normal Message with the same clientMessageId, so a release that runs twice still sends once.
+model ScheduledMessage {
+  id              String   @id @default(uuid())
+  chatId          String
+  chat            Chat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  senderId        String
+  content         String
+  clientMessageId String   @unique
+  sendAt          DateTime
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([sendAt])
+  @@index([chatId, senderId])
 }

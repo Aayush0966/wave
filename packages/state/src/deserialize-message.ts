@@ -2,9 +2,16 @@ import type { MessageFull } from "@wave/db";
 
 type SerializedMessage = Omit<
 	MessageFull,
-	"createdAt" | "updatedAt" | "editedAt" | "seenBy" | "deletedBy" | "replyTo"
+	| "createdAt"
+	| "updatedAt"
+	| "editedAt"
+	| "deliveredAt"
+	| "seenBy"
+	| "deletedBy"
+	| "replyTo"
 > & {
 	editedAt: string | Date | null;
+	deliveredAt?: string | Date | null;
 	replyTo:
 		| (Omit<NonNullable<MessageFull["replyTo"]>, "deletedBy"> & {
 				deletedBy: (Omit<MessageFull["deletedBy"][number], "deletedAt"> & {
@@ -27,6 +34,7 @@ export function deserializeMessage(message: SerializedMessage): MessageFull {
 	return {
 		...message,
 		editedAt: message.editedAt ? new Date(message.editedAt) : null,
+		deliveredAt: message.deliveredAt ? new Date(message.deliveredAt) : null,
 		replyTo: message.replyTo
 			? {
 					...message.replyTo,

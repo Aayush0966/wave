@@ -15,6 +15,8 @@ type SharedChatRoomOptions = {
 	pusherClient: Pusher;
 	onMarkAsSeen: (messageIds: string[]) => Promise<void>;
 	onResync: () => Promise<void>;
+	/** Pinned messages or shared dates changed in this conversation; refetch them. */
+	onRoomChanged?: (change: "pins" | "moments") => void;
 	/** Calls back when the app returns to the foreground or regains network; defaults to browser events. */
 	subscribeToForeground?: (onForeground: () => void) => () => void;
 };
@@ -103,12 +105,29 @@ export function useSharedChatRoom(options: SharedChatRoomOptions) {
 					})),
 				),
 			);
-		const onDelivered = (data: { chatId: string; messageIds: string[] }) =>
+		const onDelivered = (data: {
+			chatId: string;
+			messageIds: string[];
+			deliveredAt?: string;
+		}) =>
 			apply(() =>
 				useChatStore
 					.getState()
-					.markMessagesDelivered(data.chatId, data.messageIds),
+					.markMessagesDelivered(
+						data.chatId,
+						data.messageIds,
+						data.deliveredAt,
+					),
 			);
+		const onActivity = (data: {
+			participantId: string;
+			activity: "viewing" | "recording" | "left";
+		}) =>
+			useChatStore
+				.getState()
+				.setPeerActivity(chatId, data.participantId, data.activity);
+		const onPins = () => latest.current.onRoomChanged?.("pins");
+		const onMoments = () => latest.current.onRoomChanged?.("moments");
 		const onReact = (update: MessageReactionUpdate) =>
 			apply(() => useChatStore.getState().applyMessageReaction(update));
 		const onUnsent = (message: MessageFull) =>
@@ -142,6 +161,9 @@ export function useSharedChatRoom(options: SharedChatRoomOptions) {
 		channel.bind("message-unsent", onUnsent);
 		channel.bind("message-edited", onEdited);
 		channel.bind("typing", onTyping);
+		channel.bind("peer-activity", onActivity);
+		channel.bind("pins-updated", onPins);
+		channel.bind("moments-updated", onMoments);
 		pusherClient.connection.bind("state_change", connection);
 		useChatStore.setState({ connectionState: pusherClient.connection.state });
 		if (channel.subscribed) subscribed();
@@ -167,6 +189,9 @@ export function useSharedChatRoom(options: SharedChatRoomOptions) {
 			channel.unbind("message-unsent", onUnsent);
 			channel.unbind("message-edited", onEdited);
 			channel.unbind("typing", onTyping);
+			channel.unbind("peer-activity", onActivity);
+			channel.unbind("pins-updated", onPins);
+			channel.unbind("moments-updated", onMoments);
 		};
 	}, [chatId, pusherClient]);
 }

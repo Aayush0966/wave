@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { MAX_PINS_PER_CHAT } from "../schemas/together.schemas";
 import type { VoiceShape } from "../schemas/voice";
 import createRepository from "./base.repository";
 
@@ -41,6 +42,115 @@ const format = (
 
 export const createMessageRepository = (db: PrismaClient) => ({
 	...createRepository(db.message),
+	getPins(chatId: string, participantId: string) {
+		return db.pinnedMessage.findMany({
+			where: {
+				chatId,
+				message: {
+					deletedBy: {
+						none: {
+							OR: [
+								{ deleteType: "EVERYONE" },
+								{ deleteType: "SELF", chatParticipantId: participantId },
+							],
+						},
+					},
+				},
+			},
+			orderBy: { pinnedAt: "desc" },
+			select: {
+				messageId: true,
+				pinnedById: true,
+				pinnedAt: true,
+				message: {
+					select: {
+						id: true,
+						senderId: true,
+						content: true,
+						messageType: true,
+						createdAt: true,
+						MessageAttachment: {
+							take: 1,
+							select: { attachmentUrl: true },
+						},
+					},
+				},
+			},
+		});
+	},
+	/** Pins or unpins a message. Returns "limit" when the conversation already has the maximum. */
+	async setPin(
+		messageId: string,
+		chatId: string,
+		participantId: string,
+		pinned: boolean,
+	) {
+		if (!pinned) {
+			await db.pinnedMessage.deleteMany({ where: { messageId, chatId } });
+			return "unpinned" as const;
+		}
+		return db.$transaction(
+			async (tx) => {
+				const existing = await tx.pinnedMessage.findUnique({
+					where: { messageId },
+				});
+				if (existing) return "pinned" as const;
+				if (
+					(await tx.pinnedMessage.count({ where: { chatId } })) >=
+					MAX_PINS_PER_CHAT
+				)
+					return "limit" as const;
+				await tx.pinnedMessage.create({
+					data: { messageId, chatId, pinnedById: participantId },
+				});
+				return "pinned" as const;
+			},
+			{ isolationLevel: "Serializable" },
+		);
+	},
+	/** Photos, stickers and longer notes from these days, in conversations the person can still read. */
+	async getMemories(userId: string, ranges: { from: Date; to: Date }[]) {
+		return Promise.all(
+			ranges.map(({ from, to }) =>
+				db.message.findMany({
+					where: {
+						createdAt: { gte: from, lt: to },
+						messageType: { in: ["TEXT", "IMAGE", "STICKER"] },
+						chat: {
+							chatParticipants: { some: { userId, removedAt: null } },
+						},
+						deletedBy: {
+							none: {
+								OR: [
+									{ deleteType: "EVERYONE" },
+									{ deleteType: "SELF", chatParticipant: { userId } },
+								],
+							},
+						},
+						OR: [
+							{ messageType: { in: ["IMAGE", "STICKER"] } },
+							{ content: { not: null } },
+						],
+					},
+					orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+					take: 200,
+					select: {
+						id: true,
+						chatId: true,
+						content: true,
+						messageType: true,
+						createdAt: true,
+						sender: { select: { userId: true } },
+						reacts: { select: { emoji: true } },
+						MessageAttachment: {
+							take: 1,
+							select: { attachmentUrl: true },
+						},
+					},
+				}),
+			),
+		);
+	},
 	async getMessagesByChatId(
 		chatId: string,
 		participantId: string,
@@ -89,7 +199,7 @@ export const createMessageRepository = (db: PrismaClient) => ({
 		chatId: string;
 		senderId: string;
 		content: string | null;
-		messageType: "TEXT" | "IMAGE" | "VIDEO" | "AUDIO";
+		messageType: "TEXT" | "IMAGE" | "VIDEO" | "AUDIO" | "STICKER";
 		clientMessageId: string;
 		replyToId?: string;
 		attachmentUrl?: string;
@@ -225,6 +335,7 @@ export const createMessageRepository = (db: PrismaClient) => ({
 			if (!message) return null;
 			await tx.messageAttachment.deleteMany({ where: { messageId } });
 			await tx.react.deleteMany({ where: { messageId } });
+			await tx.pinnedMessage.deleteMany({ where: { messageId } });
 			await tx.messageDelete.upsert({
 				where: {
 					chatParticipantId_messageId: {
@@ -306,7 +417,7 @@ export const createMessageRepository = (db: PrismaClient) => ({
 			if (!pending.length) return [];
 			await tx.message.updateMany({
 				where: { id: { in: pending.map((m) => m.id) }, messageStatus: "SENT" },
-				data: { messageStatus: "DELIVERED" },
+				data: { messageStatus: "DELIVERED", deliveredAt: new Date() },
 			});
 			return pending;
 		});
@@ -314,7 +425,7 @@ export const createMessageRepository = (db: PrismaClient) => ({
 	async markMessageDelivered(messageId: string) {
 		const updated = await db.message.updateMany({
 			where: { id: messageId, messageStatus: "SENT" },
-			data: { messageStatus: "DELIVERED" },
+			data: { messageStatus: "DELIVERED", deliveredAt: new Date() },
 		});
 		return updated.count > 0;
 	},
