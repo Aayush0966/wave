@@ -15,6 +15,8 @@ export type Chat = {
 	lastMessage: string;
 	lastMessageId?: string;
 	name: string | null;
+	/** The person's own name when `name` is a nickname you gave them. */
+	realName: string | null;
 	lastMessageSentBy: string;
 	time: string | null;
 	unseenMessageCount: number;
@@ -41,6 +43,7 @@ export function resolveChatSummary(
 	if (!fallback) return null;
 	return {
 		...fallback,
+		realName: fallback.name,
 		lastMessage: "",
 		lastMessageSentBy: "",
 		time: null,
@@ -55,7 +58,27 @@ const sortChats = (chats: Chat[]) =>
 			(new Date(a.time ?? 0).getTime() || 0),
 	);
 
+export type PeerActivityState = {
+	activity: "viewing" | "recording";
+	expiresAt: number;
+};
+export type PeerStatus = {
+	state: "active" | "background";
+	client: string;
+	at: string;
+};
+
 type ChatStore = {
+	/** What each person is doing inside a conversation, by participant. */
+	activityByChat: Record<string, Record<string, PeerActivityState>>;
+	setPeerActivity: (
+		chatId: string,
+		participantId: string,
+		activity: "viewing" | "recording" | "left",
+	) => void;
+	/** Whether each person has Wave open or in the background, by user. */
+	peerStatus: Record<string, PeerStatus>;
+	setPeerStatus: (userId: string, status: PeerStatus) => void;
 	messageFocus: { chatId: string; messageId: string; requestId: number } | null;
 	focusMessage: (chatId: string, messageId: string) => void;
 	chats: Chat[];
@@ -97,7 +120,11 @@ type ChatStore = {
 	applyMessageReaction: (update: MessageReactionUpdate) => void;
 	markMessageAsSeen: (seenRecord: MessageSeen) => void;
 	markAllMessagesAsSeen: (seenRecord: MessageSeen[]) => void;
-	markMessagesDelivered: (chatId: string, messageIds: string[]) => void;
+	markMessagesDelivered: (
+		chatId: string,
+		messageIds: string[],
+		deliveredAt?: string | Date,
+	) => void;
 	prependMessages: (chatId: string, olderMessages: MessageFull[]) => void;
 	setInitialMessages: (chatId: string, messages: MessageFull[]) => void;
 	incrementUnreadCount: (
@@ -164,6 +191,26 @@ function addOrConfirmMessage(
 
 export const useChatStore = create<ChatStore>()(
 	devtools((set, get) => ({
+		activityByChat: {},
+		setPeerActivity: (chatId, participantId, activity) =>
+			set((state) => {
+				const people = { ...state.activityByChat[chatId] };
+				if (activity === "left") delete people[participantId];
+				else
+					people[participantId] = {
+						activity,
+						// Viewing is refreshed every 30 seconds; recording lasts as long as a voice note.
+						expiresAt: Date.now() + (activity === "viewing" ? 45_000 : 120_000),
+					};
+				return {
+					activityByChat: { ...state.activityByChat, [chatId]: people },
+				};
+			}),
+		peerStatus: {},
+		setPeerStatus: (userId, status) =>
+			set((state) => ({
+				peerStatus: { ...state.peerStatus, [userId]: status },
+			})),
 		messageFocus: null,
 		focusMessage: (chatId, messageId) =>
 			set((state) => ({
@@ -422,7 +469,11 @@ export const useChatStore = create<ChatStore>()(
 				};
 			});
 		},
-		markMessagesDelivered: (chatId: string, messageIds: string[]) => {
+		markMessagesDelivered: (
+			chatId: string,
+			messageIds: string[],
+			deliveredAt?: string | Date,
+		) => {
 			if (!messageIds.length) return;
 			set((state) => {
 				const ids = new Set(messageIds);
@@ -440,6 +491,7 @@ export const useChatStore = create<ChatStore>()(
 					updatedMessagesById[id] = {
 						...message,
 						messageStatus: "DELIVERED",
+						deliveredAt: deliveredAt ? new Date(deliveredAt) : new Date(),
 					};
 				}
 				return changed ? { messagesById: updatedMessagesById } : state;

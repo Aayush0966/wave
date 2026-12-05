@@ -5,6 +5,7 @@ enum MessageType {
     VIDEO
     AUDIO
     CALL
+  STICKER
 }
 
 enum ChatParticipantRole {
@@ -15,4 +16,9 @@ enum ChatParticipantRole {
 enum MessageDeleteType {
     EVERYONE
     SELF
+}
+
+enum MomentKind {
+  anniversary
+  countdown
 }

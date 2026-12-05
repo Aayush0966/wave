@@ -3,6 +3,9 @@ import {
 	CreateChatRepository,
 	CreateUserRepository,
 	createMessageRepository,
+	createMomentRepository,
+	createScheduleRepository,
+	createStickerRepository,
 	prisma,
 } from "@wave/db";
 import type { NextRequest } from "next/server";
@@ -11,6 +14,9 @@ export const repos = {
 	chat: CreateChatRepository(prisma),
 	user: CreateUserRepository(prisma),
 	message: createMessageRepository(prisma),
+	moment: createMomentRepository(prisma),
+	schedule: createScheduleRepository(prisma),
+	sticker: createStickerRepository(prisma),
 };
 
 export type Repos = typeof repos;
