@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { View } from "react-native";
 import { Button } from "@/components/ui/Button";
 import { logError, logInfo } from "@/lib/logger";
+import { getUpdateLabel } from "@/lib/update-info";
 import { Text } from "@/components/ui/Text";
 
 const messages = {
@@ -140,6 +141,9 @@ export default function AppUpdatesSetting() {
 					{status}
 				</Text>
 			)}
+			<Text variant="caption" tone="muted">
+				{getUpdateLabel()}
+			</Text>
 		</View>
 	);
 }
