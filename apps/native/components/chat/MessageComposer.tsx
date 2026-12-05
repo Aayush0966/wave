@@ -49,10 +49,12 @@ import {
 	sendSubmission,
 	useFailedSends,
 } from "@/lib/message-outbox";
+import { sendSticker } from "@/lib/stickers";
 import { motion } from "@/lib/theme";
 import { toast } from "@/lib/toast";
 import { trpc } from "@/lib/trpc-client";
 import ExpressionPicker from "./ExpressionPicker";
+import StickerMaker from "./StickerMaker";
 import VoicePlayer, { pausePlayingVoice, WaveBars } from "./VoicePlayer";
 
 type MessageComposerProps = {
@@ -220,6 +222,7 @@ const MessageComposer = ({
 	const [isMultiline, setIsMultiline] = useState(false);
 	const failed = useFailedSends(senderId);
 	const [emojiOpen, setEmojiOpen] = useState(false);
+	const [makingSticker, setMakingSticker] = useState(false);
 	const [picking, setPicking] = useState(false);
 	const pickerRequest = useRef<symbol | null>(null);
 	const selectFile = (media: PickedMedia) => {
@@ -536,6 +539,21 @@ const MessageComposer = ({
 									}
 						}
 						onLibrary={() => void openMedia("gif")}
+						onSticker={
+							edit
+								? undefined
+								: (sticker) => {
+										if (blocked) return;
+										setEmojiOpen(false);
+										void sendSticker({
+											chatId,
+											senderId,
+											sticker,
+											reply: reply ?? null,
+										});
+									}
+						}
+						onNewSticker={edit ? undefined : () => setMakingSticker(true)}
 					/>
 				</Animated.View>
 			)}
@@ -750,6 +768,10 @@ const MessageComposer = ({
 					</View>
 				</Animated.View>
 			)}
+			<StickerMaker
+				visible={makingSticker}
+				onClose={() => setMakingSticker(false)}
+			/>
 		</View>
 	);
 };

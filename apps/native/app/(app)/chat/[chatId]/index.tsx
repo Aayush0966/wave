@@ -22,6 +22,7 @@ import type { BubbleRect } from "@/components/chat/Message";
 import MessageActions from "@/components/chat/MessageActions";
 import MessageComposer from "@/components/chat/MessageComposer";
 import MessageList from "@/components/chat/MessageList";
+import EffectOverlay from "@/components/effects/EffectOverlay";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Text } from "@/components/ui/Text";
@@ -335,6 +336,7 @@ export default function ChatScreen() {
 						onClose={() => setLocationMode(null)}
 					/>
 				)}
+				<EffectOverlay />
 				{sender && (
 					<MessageActions
 						target={actionTarget}
