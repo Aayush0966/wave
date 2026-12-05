@@ -41,6 +41,11 @@ export default function ChatSidebarList({
 		refetchInterval: 15000,
 		staleTime: 0,
 	});
+	const markDelivered = trpc.message.markDelivered.useMutation();
+	const markDeliveredMutate = useRef(markDelivered.mutate);
+	markDeliveredMutate.current = markDelivered.mutate;
+	const deliveredQueue = useRef(new Set<string>());
+	const deliveredTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	useSharedChatList({
 		userId,
 		chats: query.data ?? initialChats,
@@ -51,6 +56,16 @@ export default function ChatSidebarList({
 			document.visibilityState === "visible",
 		onListChanged: () => {
 			void utils.chat.getUserChats.invalidate();
+		},
+		onDelivered: (chatIds) => {
+			for (const id of chatIds) deliveredQueue.current.add(id);
+			if (deliveredTimer.current) return;
+			deliveredTimer.current = setTimeout(() => {
+				deliveredTimer.current = null;
+				const batch = [...deliveredQueue.current].slice(0, 100);
+				deliveredQueue.current.clear();
+				if (batch.length) markDeliveredMutate.current({ chatIds: batch });
+			}, 150);
 		},
 		onIncoming: (chat, message) => {
 			if (preferencesRef.current[chat.id]?.muted) return;

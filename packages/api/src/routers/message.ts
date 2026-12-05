@@ -216,6 +216,32 @@ export const message = router({
 				name: ctx.session.user.name,
 			});
 		}),
+	markDelivered: protectedProcedure
+		.input(z.object({ chatIds: z.array(z.string().min(1)).min(1).max(100) }))
+		.mutation(async ({ input, ctx }) => {
+			const delivered = await ctx.repos.message.markDelivered(
+				input.chatIds,
+				ctx.session.user.id,
+			);
+			if (!delivered.length) return { count: 0 };
+			const byChat = new Map<string, string[]>();
+			for (const item of delivered) {
+				const list = byChat.get(item.chatId) ?? [];
+				list.push(item.id);
+				byChat.set(item.chatId, list);
+			}
+			await Promise.all(
+				[...byChat.entries()].map(async ([chatId, messageIds]) => {
+					for (let offset = 0; offset < messageIds.length; offset += 80) {
+						await broadcast(chatChannel(chatId), "messages-delivered", {
+							chatId,
+							messageIds: messageIds.slice(offset, offset + 80),
+						});
+					}
+				}),
+			);
+			return { count: delivered.length };
+		}),
 	createManyMessageSeen: protectedProcedure
 		.input(createManyMessageSeenSchema)
 		.mutation(async ({ input, ctx }) => {

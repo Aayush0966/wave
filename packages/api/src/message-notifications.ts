@@ -1,25 +1,49 @@
 import { type MessageFull, prisma } from "@wave/db";
+import { mediaLabel } from "@wave/db/schemas/media.schemas";
 import { broadcast, chatChannel, notifyChatList } from "./chat-events";
 import type { Context } from "./context";
+import { pusherServer } from "./pusher-server";
 
-async function sendPush(chatId: string, messageId: string, senderId: string) {
-	const devices = await prisma.pushDevice.findMany({
-		where: {
-			NOT: { mutedChatIds: { has: chatId } },
-			session: {
-				expiresAt: { gt: new Date() },
-				user: {
-					id: { not: senderId },
-					chatParticipants: { some: { chatId } },
-					blockedUsers: { none: { blockedId: senderId } },
-					blockedBy: { none: { blockerId: senderId } },
-				},
-			},
-		},
-		select: { token: true, session: { select: { userId: true } } },
-	});
-	for (let i = 0; i < devices.length; i += 100) {
-		const batch = devices.slice(i, i + 100);
+async function markDeliveredIfPeerOnline(ctx: Context, message: MessageFull) {
+	try {
+		const res = await pusherServer.get({
+			path: `/channels/${chatChannel(message.chatId)}/users`,
+		});
+		if (!res.ok) return false;
+		const json = (await res.json()) as { users?: { id: string }[] };
+		const peerOnline = (json.users ?? []).some(
+			(member) => member.id !== message.senderId,
+		);
+		if (!peerOnline) return false;
+		const updated = await ctx.repos.message.markMessageDelivered(message.id);
+		if (updated) {
+			await broadcast(chatChannel(message.chatId), "messages-delivered", {
+				chatId: message.chatId,
+				messageIds: [message.id],
+			});
+		}
+		return updated;
+	} catch {
+		return false;
+	}
+}
+
+export type PushDispatchItem = {
+	token: string;
+	userId: string;
+	title: string;
+	body: string;
+	data: Record<string, unknown>;
+};
+
+export async function sendExpoPush(
+	items: PushDispatchItem[],
+	refId: string,
+): Promise<{ ok: boolean; error?: string }> {
+	if (!items.length) return { ok: true };
+	let lastError: string | undefined;
+	for (let i = 0; i < items.length; i += 100) {
+		const batch = items.slice(i, i + 100);
 		const request: RequestInit = {
 			method: "POST",
 			headers: {
@@ -29,13 +53,15 @@ async function sendPush(chatId: string, messageId: string, senderId: string) {
 				}),
 			},
 			body: JSON.stringify(
-				batch.map(({ token, session }) => ({
+				batch.map(({ token, title, body, data }) => ({
 					to: token,
-					title: "Wave",
-					body: "You have a new message.",
+					title,
+					body,
 					sound: "default",
+					priority: "high",
+					ttl: 2419200,
 					channelId: "messages",
-					data: { chatId, messageId, userId: session.userId },
+					data,
 				})),
 			),
 		};
@@ -50,14 +76,22 @@ async function sendPush(chatId: string, messageId: string, senderId: string) {
 			response = await post();
 		}
 		const result = (await response.json().catch(() => null)) as {
-			data?: { status: string; details?: { error?: string } }[];
-			errors?: { code?: string }[];
+			data?: {
+				status: string;
+				message?: string;
+				details?: { error?: string };
+			}[];
+			errors?: { code?: string; message?: string }[];
 		} | null;
 		if (!response.ok || !Array.isArray(result?.data)) {
+			const codes = result?.errors?.map(({ code }) => code);
+			lastError =
+				result?.errors?.[0]?.message ||
+				`Expo push service returned HTTP ${response.status}`;
 			console.error("Expo push request failed", {
-				messageId,
+				refId,
 				status: response.status,
-				codes: result?.errors?.map(({ code }) => code),
+				codes,
 			});
 			continue;
 		}
@@ -69,19 +103,99 @@ async function sendPush(chatId: string, messageId: string, senderId: string) {
 			.map((d) => d.token);
 		if (invalid.length)
 			await prisma.pushDevice.deleteMany({ where: { token: { in: invalid } } });
-		const declined = data.filter(
-			(ticket) =>
-				ticket.status === "error" &&
-				ticket.details?.error !== "DeviceNotRegistered",
-		);
-		if (declined.length)
-			console.error("Expo declined message notifications", {
-				messageId,
+		const declined = data.filter((ticket) => ticket.status === "error");
+		if (declined.length) {
+			lastError =
+				declined[0]?.message ||
+				declined[0]?.details?.error ||
+				"Push notification was declined by Expo.";
+			console.error("Expo declined push notifications", {
+				refId,
 				codes: declined.map(
 					(ticket) => ticket.details?.error ?? "UnknownError",
 				),
 			});
+		}
 	}
+	return lastError ? { ok: false, error: lastError } : { ok: true };
+}
+
+async function sendPush(message: MessageFull, senderId: string) {
+	const [devices, sender] = await Promise.all([
+		prisma.pushDevice.findMany({
+			where: {
+				NOT: { mutedChatIds: { has: message.chatId } },
+				session: {
+					expiresAt: { gt: new Date() },
+					user: {
+						id: { not: senderId },
+						chatParticipants: { some: { chatId: message.chatId } },
+						blockedUsers: { none: { blockedId: senderId } },
+						blockedBy: { none: { blockerId: senderId } },
+					},
+				},
+			},
+			select: { token: true, session: { select: { userId: true } } },
+		}),
+		prisma.user.findUnique({
+			where: { id: senderId },
+			select: { name: true },
+		}),
+	]);
+	if (!devices.length) return;
+	const title = sender?.name?.trim() || "Wave";
+	const preview =
+		message.content?.trim() ||
+		mediaLabel(message.messageType) ||
+		"You have a new message.";
+	const body = preview.length > 180 ? `${preview.slice(0, 177)}…` : preview;
+	await sendExpoPush(
+		devices.map(({ token, session }) => ({
+			token,
+			userId: session.userId,
+			title,
+			body,
+			data: {
+				chatId: message.chatId,
+				messageId: message.id,
+				userId: session.userId,
+			},
+		})),
+		message.id,
+	);
+}
+
+export async function sendCallPush(
+	peerUserId: string,
+	chatId: string,
+	callerName: string,
+	kind: "voice" | "video",
+) {
+	const devices = await prisma.pushDevice.findMany({
+		where: {
+			NOT: { mutedChatIds: { has: chatId } },
+			session: {
+				expiresAt: { gt: new Date() },
+				userId: peerUserId,
+			},
+		},
+		select: { token: true, session: { select: { userId: true } } },
+	});
+	if (!devices.length) return;
+	await sendExpoPush(
+		devices.map(({ token, session }) => ({
+			token,
+			userId: session.userId,
+			title: callerName || "Wave",
+			body: kind === "video" ? "Incoming video call…" : "Incoming voice call…",
+			data: {
+				chatId,
+				userId: session.userId,
+				type: "call",
+			},
+		})),
+		`call:${chatId}`,
+	);
 }
 
 export async function announceMessage(
@@ -90,10 +204,15 @@ export async function announceMessage(
 	senderUserId: string,
 ) {
 	await Promise.all([
-		broadcast(chatChannel(message.chatId), "new-message", message).then(() =>
-			notifyChatList(ctx, message.chatId),
+		broadcast(chatChannel(message.chatId), "new-message", message).then(
+			async () => {
+				await Promise.all([
+					notifyChatList(ctx, message.chatId),
+					markDeliveredIfPeerOnline(ctx, message),
+				]);
+			},
 		),
-		sendPush(message.chatId, message.id, senderUserId).catch((error: unknown) =>
+		sendPush(message, senderUserId).catch((error: unknown) =>
 			console.error(
 				"Could not deliver message push notification",
 				error instanceof Error ? error.message : "Unknown error",

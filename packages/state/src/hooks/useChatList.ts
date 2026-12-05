@@ -14,6 +14,8 @@ type SharedChatListOptions = {
 	onIncoming: (chat: Chat, message: MessageFull) => void;
 	/** The server reports that the chat list changed; refetch it. */
 	onListChanged: () => void;
+	/** Acknowledge incoming messages as delivered while the client is online. */
+	onDelivered?: (chatIds: string[]) => void;
 };
 
 /** Keeps the chat list, unread counts, and presence live for every conversation. */
@@ -28,6 +30,8 @@ export function useSharedChatList(options: SharedChatListOptions) {
 			if (chat.lastMessageId) received.current.add(chat.lastMessageId);
 		}
 		useChatStore.getState().setChats(chats);
+		const ids = chats.map((chat) => chat.id);
+		if (ids.length) latest.current.onDelivered?.(ids);
 	}, [chats]);
 
 	useEffect(() => {
@@ -89,6 +93,7 @@ export function useSharedChatList(options: SharedChatListOptions) {
 					useChatStore
 						.getState()
 						.incrementUnreadCount(id, own || reading || seen ? 0 : 1, message);
+					if (!own) latest.current.onDelivered?.([id]);
 					if (!own && !reading && !seen && !chat.isBlocked)
 						latest.current.onIncoming(chat, message);
 				};

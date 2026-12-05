@@ -8,13 +8,14 @@ import type {
 	NotificationPermissionsStatus,
 	NotificationResponse,
 } from "expo-notifications";
-import { router } from "expo-router";
 import { useEffect, useRef } from "react";
 import { AppState, Platform } from "react-native";
 import { activeChat } from "@/lib/active-chat";
 import { apiClient } from "@/lib/api-client";
 import { usePreferencesStore } from "@/lib/appearance";
 import { refreshLiveLocation } from "@/lib/live-location";
+import { logError, logInfo } from "@/lib/logger";
+import { openChat } from "@/lib/navigation";
 import { pusherClient } from "@/lib/pusher-client";
 
 type PushStatus =
@@ -96,10 +97,7 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 				const data = response.notification.request.content.data;
 				notifications.clearLastNotificationResponse();
 				if (data?.userId === userId && typeof data.chatId === "string")
-					router.push({
-						pathname: "/chat/[chatId]",
-						params: { chatId: data.chatId },
-					});
+					openChat(data.chatId);
 			};
 			const taps = notifications.addNotificationResponseReceivedListener(open);
 			open(notifications.getLastNotificationResponse());
@@ -116,15 +114,25 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 								name: "Messages",
 								importance: notifications.AndroidImportance.HIGH,
 								sound: "default",
+								enableVibrate: true,
+								vibrationPattern: [0, 250, 250, 250],
+								lockscreenVisibility:
+									notifications.AndroidNotificationVisibility.PUBLIC,
+								showBadge: true,
 							})
 						: null;
 				let permission = await notifications.getPermissionsAsync();
 				if (permission.status === "undetermined" && !cancelled)
 					permission = await notifications.requestPermissionsAsync();
 				if (cancelled) return;
-				if (!canNotify(permission)) return setStatus("permission-required");
-				if (channel?.importance === notifications.AndroidImportance.NONE)
+				if (!canNotify(permission)) {
+					logInfo("push", "Push permission not granted", permission.status);
+					return setStatus("permission-required");
+				}
+				if (channel?.importance === notifications.AndroidImportance.NONE) {
+					logInfo("push", "Messages notification channel disabled");
 					return setStatus("channel-disabled");
+				}
 				const projectId =
 					Constants.easConfig?.projectId ??
 					Constants.expoConfig?.extra?.eas?.projectId;
@@ -148,6 +156,7 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 				});
 				registration = write.catch(() => {});
 				await write;
+				logInfo("push", "Push token registered", `muted=${muted.length}`);
 				setStatus("registered");
 			};
 			let pending = false;
@@ -166,6 +175,11 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 					attempts = 0;
 				} catch (error) {
 					if (cancelled) return;
+					logError(
+						"push",
+						"Push registration failed",
+						error instanceof Error ? error.message : String(error),
+					);
 					if (
 						error instanceof TRPCClientError &&
 						error.data?.code === "NOT_FOUND"

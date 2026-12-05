@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SearchField } from "@/components/ui/SearchField";
 import { Text } from "@/components/ui/Text";
+import { openChat } from "@/lib/navigation";
 import { useTheme } from "@/lib/theme";
 import { toast } from "@/lib/toast";
 import { trpc } from "@/lib/trpc-client";
@@ -30,7 +31,7 @@ export default function NewMessageScreen() {
 		onSuccess: (chat) => {
 			void utils.chat.getUserChats.invalidate();
 			router.dismiss();
-			router.push({ pathname: "/chat/[chatId]", params: { chatId: chat.id } });
+			openChat(chat.id);
 		},
 		onError: () =>
 			toast.error("Could not open this conversation. Please try again."),

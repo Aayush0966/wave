@@ -9,6 +9,7 @@ import Animated, { FadeOut } from "react-native-reanimated";
 import { Text } from "@/components/ui/Text";
 import { mediaSource } from "@/lib/chat-media";
 import { MESSAGE_LONG_PRESS_MS } from "@/lib/message-format";
+import { pushOnce } from "@/lib/navigation";
 import { useTheme } from "@/lib/theme";
 import VoicePlayer from "./VoicePlayer";
 
@@ -58,7 +59,9 @@ function SharedImage({
 						setAttempt((value) => value + 1);
 						return;
 					}
-					router.push({ pathname: "/media", params: { url, kind: "image" } });
+					pushOnce(`media:${url}`, () =>
+						router.push({ pathname: "/media", params: { url, kind: "image" } }),
+					);
 				}}
 			>
 				{failed && (!preview || pending) ? (

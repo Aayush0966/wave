@@ -106,3 +106,24 @@ test("two identical texts confirmed out of order keep both bubbles in place", ()
 	ack();
 	assert.deepEqual(store().chatMessages.chat, [saved.id, second.id]);
 });
+
+test("markMessagesDelivered transitions only SENT messages in the target chat", () => {
+	const otherChat = { ...saved, id: "other-chat-msg", chatId: "other" };
+	store().setInitialMessages("chat", [saved]);
+	store().sendMessage({
+		...pending,
+		id: "temp-send-2",
+		clientMessageId: "send-2",
+	});
+	store().setInitialMessages("other", [otherChat]);
+
+	store().markMessagesDelivered("chat", [
+		saved.id,
+		"temp-send-2",
+		otherChat.id,
+	]);
+
+	assert.equal(store().messagesById[saved.id].messageStatus, "DELIVERED");
+	assert.equal(store().messagesById["temp-send-2"].messageStatus, "PENDING");
+	assert.equal(store().messagesById[otherChat.id].messageStatus, "SENT");
+});

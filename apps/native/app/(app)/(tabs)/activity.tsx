@@ -13,6 +13,7 @@ import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Text } from "@/components/ui/Text";
+import { openChat } from "@/lib/navigation";
 import { useTheme } from "@/lib/theme";
 import { trpc } from "@/lib/trpc-client";
 
@@ -127,12 +128,7 @@ export default function ActivityScreen() {
 						<Pressable
 							key={chat.id}
 							accessibilityRole="button"
-							onPress={() =>
-								router.push({
-									pathname: "/chat/[chatId]",
-									params: { chatId: chat.id },
-								})
-							}
+							onPress={() => openChat(chat.id)}
 							className="-mx-5 flex-row items-center gap-3.5 px-5 py-3 active:bg-raised"
 						>
 							<Avatar name={chat.name || "You"} image={chat.image} />

@@ -1,6 +1,7 @@
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { isRunningInExpoGo } from "expo";
 import * as Location from "expo-location";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
 	Linking,
 	Platform,
@@ -8,37 +9,71 @@ import {
 	useWindowDimensions,
 	View,
 } from "react-native";
+import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
 import { IconButton } from "@/components/ui/IconButton";
 import { Sheet } from "@/components/ui/Sheet";
 import { Text } from "@/components/ui/Text";
 import { useNow } from "@/hooks/useNow";
-import { shareLiveLocation, stopSharingLocation } from "@/lib/live-location";
-import { type Coordinates, distanceMiles } from "@/lib/location-map";
+import {
+	getAccurateCurrentPosition,
+	hasPreciseLocationPermission,
+	type LocationSample,
+	refreshLiveLocation,
+	shareLiveLocation,
+	stopSharingLocation,
+} from "@/lib/live-location";
+import {
+	type Coordinates,
+	distanceMiles,
+	formatDistance,
+	formatRelativeTime,
+} from "@/lib/location-map";
+import { useTheme } from "@/lib/theme";
 import { trpc } from "@/lib/trpc-client";
-import { LiveLocationMap, locationColors } from "./LiveLocationMap";
+import {
+	LiveLocationMap,
+	locationColors,
+	type MapPinPoint,
+} from "./LiveLocationMap";
 
 export type LocationMode = "share" | "map";
-type Sample = Coordinates & { sampledAt: string };
-const distanceFormat = new Intl.NumberFormat(undefined, {
-	maximumFractionDigits: 1,
-});
+
+type PersonInfo = {
+	name: string;
+	image?: string | null;
+};
+
+function formatAddress(place: Location.LocationGeocodedAddress | undefined) {
+	if (!place) return "";
+	const parts = [
+		place.street || place.district || place.name,
+		place.city || place.subregion || place.region,
+	]
+		.map((part) => part?.trim())
+		.filter((part): part is string => !!part);
+	return [...new Set(parts)].join(", ");
+}
 
 export default function LiveLocationSheet({
 	chatId,
 	userId,
-	name,
+	ownUser,
+	peerUser,
 	mode,
 	onClose,
 }: {
 	chatId: string;
 	userId: string;
-	name: string;
+	ownUser: PersonInfo;
+	peerUser: PersonInfo;
 	mode: LocationMode;
 	onClose: () => void;
 }) {
+	const { colors } = useTheme();
 	const canShare = !isRunningInExpoGo();
-	const viewing = mode === "map";
+	const [activeMode, setActiveMode] = useState<LocationMode>(mode);
+	const viewing = activeMode === "map";
 	const status = trpc.location.status.useQuery(
 		{ chatId },
 		{
@@ -52,8 +87,14 @@ export default function LiveLocationSheet({
 		},
 	);
 	const [busy, setBusy] = useState(false);
+	const [locating, setLocating] = useState(false);
 	const [error, setError] = useState("");
-	const [localPosition, setLocalPosition] = useState<Sample | null>(null);
+	const [coarseWarning, setCoarseWarning] = useState(false);
+	const [localPosition, setLocalPosition] = useState<LocationSample | null>(
+		null,
+	);
+	const [places, setPlaces] = useState<Record<string, string>>({});
+	const geocodeCache = useRef(new Map<string, string>());
 	const { height } = useWindowDimensions();
 	const now = useNow(1000);
 	const active = <T extends { expiresAt: string | null }>(
@@ -64,12 +105,124 @@ export default function LiveLocationSheet({
 			: null;
 	const own = active(status.data?.own);
 	const peer = active(status.data?.peer);
-	const myPoint = own?.sampledAt ? own : localPosition;
-	const points = [
-		...(myPoint ? [{ ...myPoint, person: "own" as const }] : []),
-		...(peer ? [{ ...peer, person: "peer" as const }] : []),
+	const myPoint: LocationSample | null =
+		own?.sampledAt &&
+		(!localPosition ||
+			Date.parse(own.sampledAt) >= Date.parse(localPosition.sampledAt))
+			? own
+			: (localPosition ?? (own?.sampledAt ? own : null));
+
+	const points: MapPinPoint[] = [
+		...(myPoint
+			? [
+					{
+						...myPoint,
+						person: "own" as const,
+						name: ownUser.name || "You",
+						image: ownUser.image,
+					},
+				]
+			: []),
+		...(peer
+			? [
+					{
+						...peer,
+						person: "peer" as const,
+						name: peerUser.name || "Friend",
+						image: peerUser.image,
+					},
+				]
+			: []),
 	];
 	const distance = myPoint && peer ? distanceMiles(myPoint, peer) : null;
+	const formattedDistance = distance !== null ? formatDistance(distance) : null;
+
+	const refreshMyFix = useCallback(
+		async (askPermission: boolean) => {
+			setLocating(true);
+			if (askPermission) setError("");
+			try {
+				const permission = askPermission
+					? await Location.requestForegroundPermissionsAsync()
+					: await Location.getForegroundPermissionsAsync();
+				if (!permission.granted) {
+					if (askPermission) {
+						setError(
+							"Allow location access in device settings to show your position.",
+						);
+					}
+					return;
+				}
+				const precise = hasPreciseLocationPermission(permission);
+				setCoarseWarning(!precise);
+				const fix = await getAccurateCurrentPosition();
+				setLocalPosition(fix);
+				if (fix.accuracy && fix.accuracy > 150) setCoarseWarning(true);
+				if (own?.sampledAt && canShare) {
+					await refreshLiveLocation(userId).catch(() => {});
+					await status.refetch().catch(() => {});
+				}
+			} catch (cause) {
+				if (askPermission) {
+					setError(
+						cause instanceof Error ? cause.message : "Couldn’t find GPS fix.",
+					);
+				}
+			} finally {
+				setLocating(false);
+			}
+		},
+		[canShare, own?.sampledAt, status.refetch, userId],
+	);
+
+	// Automatically fetch a fresh GPS position when opening the map.
+	useEffect(() => {
+		if (!viewing) return;
+		void refreshMyFix(false);
+	}, [viewing, refreshMyFix]);
+
+	// Reverse-geocode coordinates on device so users see real street/area names.
+	const ownLat = myPoint?.latitude;
+	const ownLng = myPoint?.longitude;
+	const peerLat = peer?.latitude;
+	const peerLng = peer?.longitude;
+	useEffect(() => {
+		let cancelled = false;
+		const resolvePlace = async (
+			key: string,
+			lat: number | undefined,
+			lng: number | undefined,
+		) => {
+			if (lat === undefined || lng === undefined) return;
+			const coordKey = `${lat.toFixed(4)},${lng.toFixed(4)}`;
+			const cached = geocodeCache.current.get(coordKey);
+			if (cached !== undefined) {
+				if (!cancelled && cached)
+					setPlaces((prev) =>
+						prev[key] === cached ? prev : { ...prev, [key]: cached },
+					);
+				return;
+			}
+			try {
+				const results = await Location.reverseGeocodeAsync({
+					latitude: lat,
+					longitude: lng,
+				});
+				const label = formatAddress(results[0]);
+				geocodeCache.current.set(coordKey, label);
+				if (!cancelled && label)
+					setPlaces((prev) => ({ ...prev, [key]: label }));
+			} catch {
+				// Geocoding can fail offline; coordinates & Maps link remain available.
+			}
+		};
+		void resolvePlace("own", ownLat, ownLng);
+		void resolvePlace("peer", peerLat, peerLng);
+		return () => {
+			cancelled = true;
+		};
+	}, [ownLat, ownLng, peerLat, peerLng]);
+
 	const run = async (work: () => Promise<unknown>) => {
 		setBusy(true);
 		setError("");
@@ -86,27 +239,12 @@ export default function LiveLocationSheet({
 			await work();
 			await status.refetch();
 		});
-	const locate = () =>
-		void run(async () => {
-			const permission = await Location.requestForegroundPermissionsAsync();
-			if (!permission.granted)
-				throw new Error(
-					"Allow location access in device settings to show your position.",
-				);
-			const { coords, timestamp } = await Location.getCurrentPositionAsync({
-				accuracy: Location.Accuracy.Balanced,
-			});
-			setLocalPosition({
-				latitude: coords.latitude,
-				longitude: coords.longitude,
-				sampledAt: new Date(timestamp).toISOString(),
-			});
-		});
-	const openMaps = (point: Coordinates) => {
+	const openMaps = (point: Coordinates, label: string) => {
 		const coordinates = `${point.latitude},${point.longitude}`;
+		const encoded = encodeURIComponent(label);
 		const url =
 			Platform.OS === "ios"
-				? `https://maps.apple.com/?ll=${coordinates}&q=Shared+location`
+				? `https://maps.apple.com/?ll=${coordinates}&q=${encoded}`
 				: `https://www.google.com/maps/search/?api=1&query=${coordinates}`;
 		void Linking.openURL(url).catch(() => setError("Couldn’t open Maps."));
 	};
@@ -115,12 +253,36 @@ export default function LiveLocationSheet({
 		<Sheet
 			visible
 			onClose={onClose}
-			title={viewing ? "Location map" : "Share live location"}
+			title={viewing ? "Live locations" : "Share live location"}
 		>
 			<ScrollView
-				style={{ maxHeight: height * 0.75 }}
+				style={{ maxHeight: height * 0.78 }}
 				contentContainerClassName="gap-3 p-2"
+				showsVerticalScrollIndicator={false}
 			>
+				{canShare && (
+					<View className="flex-row gap-2 rounded-xl bg-raised p-1">
+						{(
+							[
+								{ key: "map", label: "Map", icon: "map-outline" },
+								{ key: "share", label: "Sharing", icon: "navigate-outline" },
+							] as const
+						).map((tab) => {
+							const selected = activeMode === tab.key;
+							return (
+								<View key={tab.key} className="flex-1">
+									<Button
+										label={tab.label}
+										compact
+										variant={selected ? "primary" : "ghost"}
+										onPress={() => setActiveMode(tab.key)}
+									/>
+								</View>
+							);
+						})}
+					</View>
+				)}
+
 				{!viewing && !canShare ? (
 					<Text>Live sharing requires an installed Wave build.</Text>
 				) : status.isError ? (
@@ -140,81 +302,186 @@ export default function LiveLocationSheet({
 					<Text>Checking shared locations…</Text>
 				) : viewing ? (
 					<>
-						{distance !== null && (
-							<View className="rounded-xl bg-accent-soft px-4 py-3">
-								<Text variant="title" tone="accent">
-									{distance > 0 && distance < 0.1
-										? "Less than 0.1 mi apart"
-										: `${distanceFormat.format(distance)} mi apart`}
+						{formattedDistance && (
+							<View className="flex-row items-center justify-between rounded-xl bg-accent-soft px-4 py-3">
+								<View>
+									<Text variant="title" tone="accent">
+										{formattedDistance.primary}
+									</Text>
+									<Text variant="caption" tone="muted">
+										{formattedDistance.secondary} · Straight-line distance
+									</Text>
+								</View>
+								<Ionicons name="navigate" size={20} color={colors.accent} />
+							</View>
+						)}
+
+						{coarseWarning && (
+							<View className="flex-row items-center justify-between gap-2 rounded-xl border border-border bg-raised px-3.5 py-2.5">
+								<Text variant="caption" tone="muted" className="flex-1">
+									Using approximate location. Turn on Precise location for exact
+									GPS accuracy.
 								</Text>
-								<Text variant="caption" tone="muted">
-									Straight-line distance
+								<Button
+									label="Settings"
+									compact
+									variant="secondary"
+									onPress={() => void Linking.openSettings().catch(() => {})}
+								/>
+							</View>
+						)}
+
+						{points.length > 0 ? (
+							<LiveLocationMap points={points} />
+						) : (
+							<View className="items-center gap-2 rounded-2xl border border-border bg-raised px-5 py-8">
+								<Ionicons
+									name="location-outline"
+									size={28}
+									color={colors.muted}
+								/>
+								<Text variant="label">No locations on the map yet</Text>
+								<Text variant="caption" tone="muted" className="text-center">
+									Show your GPS position or share your live location with{" "}
+									{peerUser.name}.
 								</Text>
 							</View>
 						)}
-						{points.length > 0 && <LiveLocationMap points={points} />}
+
 						<View className="overflow-hidden rounded-xl bg-raised">
 							{(["own", "peer"] as const).map((person) => {
 								const point = person === "own" ? myPoint : peer;
-								const label = person === "own" ? "You" : name;
+								const info = person === "own" ? ownUser : peerUser;
+								const displayName = person === "own" ? "You" : peerUser.name;
+								const place = places[person];
+								const accuracyText =
+									person === "own" &&
+									localPosition?.accuracy &&
+									localPosition.accuracy > 0
+										? ` · ±${Math.round(localPosition.accuracy)}m`
+										: "";
 								return (
 									<View
 										key={person}
-										className={`min-h-14 flex-row items-center gap-3 px-3 py-1.5 ${person === "peer" ? "border-border border-t-hairline" : ""}`}
+										className={`min-h-16 flex-row items-center gap-3 px-3 py-2.5 ${person === "peer" ? "border-border border-t-hairline" : ""}`}
 									>
 										<View
-											className="h-2.5 w-2.5 rounded-full"
-											style={{ backgroundColor: locationColors[person] }}
-										/>
+											style={{
+												borderRadius: 999,
+												borderWidth: 2,
+												borderColor: locationColors[person],
+												padding: 1,
+											}}
+										>
+											<Avatar
+												name={info.name}
+												image={info.image}
+												size="sm"
+												online={!!point}
+											/>
+										</View>
 										<View className="min-w-0 flex-1">
-											<Text variant="label" numberOfLines={1}>
-												{label}
-											</Text>
-											<Text variant="caption" tone="muted">
-												{point
-													? `${person === "own" && !own?.sampledAt ? "Only visible to you · " : ""}Updated ${new Date(point.sampledAt).toLocaleString()}`
-													: person === "own"
+											<View className="flex-row items-center gap-1.5">
+												<Text variant="label" numberOfLines={1}>
+													{displayName}
+												</Text>
+												{person === "own" && own && (
+													<View className="rounded-full bg-accent-soft px-2 py-0.5">
+														<Text
+															variant="meta"
+															tone="accent"
+															style={{ fontSize: 10, lineHeight: 13 }}
+														>
+															Live
+														</Text>
+													</View>
+												)}
+											</View>
+											{point ? (
+												<>
+													{!!place && (
+														<Text variant="caption" numberOfLines={1}>
+															{place}
+														</Text>
+													)}
+													<Text variant="meta" tone="muted" numberOfLines={1}>
+														{person === "own" && !own?.sampledAt
+															? "Only visible to you · "
+															: ""}
+														{formatRelativeTime(point.sampledAt, now)}
+														{accuracyText}
+													</Text>
+												</>
+											) : (
+												<Text variant="caption" tone="muted">
+													{person === "own"
 														? "Your position isn’t on the map yet."
 														: "Hasn’t shared a live location with you."}
-											</Text>
+												</Text>
+											)}
 										</View>
 										{point && (
 											<IconButton
 												icon="open-outline"
-												label={`Open ${label === "You" ? "your" : `${label}’s`} location in Maps`}
+												label={`Open ${displayName === "You" ? "your" : `${displayName}’s`} location in Maps`}
 												size={18}
-												onPress={() => openMaps(point)}
+												onPress={() => openMaps(point, displayName)}
 											/>
 										)}
 									</View>
 								);
 							})}
 						</View>
-						{!own?.sampledAt && (
-							<Button
-								label={
-									localPosition ? "Refresh my position" : "Show my position"
-								}
-								pending={busy}
-								pendingLabel="Finding your position…"
-								variant="secondary"
-								onPress={locate}
-							/>
-						)}
+
+						<View className="flex-row gap-2">
+							<View className="flex-1">
+								<Button
+									label={myPoint ? "Refresh GPS" : "Show my position"}
+									pending={locating}
+									pendingLabel="Locating…"
+									variant="secondary"
+									onPress={() => void refreshMyFix(true)}
+								/>
+							</View>
+							{canShare && !own && (
+								<View className="flex-1">
+									<Button
+										label="Share live"
+										disabled={busy}
+										onPress={() => setActiveMode("share")}
+									/>
+								</View>
+							)}
+						</View>
 					</>
 				) : own ? (
-					<Text>
-						You’re sharing with {name}{" "}
-						{own.expiresAt
-							? `until ${new Date(own.expiresAt).toLocaleString()}`
-							: "until you stop"}
-						.
-					</Text>
+					<View className="gap-3">
+						{points.length > 0 && <LiveLocationMap points={points} />}
+						<View className="flex-row items-center gap-3 rounded-xl bg-accent-soft px-4 py-3">
+							<Avatar
+								name={peerUser.name}
+								image={peerUser.image}
+								size="sm"
+								online={!!peer}
+							/>
+							<View className="flex-1">
+								<Text variant="label" tone="accent">
+									Sharing live with {peerUser.name}
+								</Text>
+								<Text variant="caption" tone="muted">
+									{own.expiresAt
+										? `Until ${new Date(own.expiresAt).toLocaleString()}`
+										: "Active until you stop"}
+								</Text>
+							</View>
+						</View>
+					</View>
 				) : (
 					<>
+						{points.length > 0 && <LiveLocationMap points={points} />}
 						<Text>
-							Share your live location with {name}, including while Wave is in
-							the background. You can stop at any time.
+							Share your live GPS location with {peerUser.name}, including while
+							Wave is in the background. You can stop at any time.
 						</Text>
 						<Button
 							label="Share for one month"
@@ -236,6 +503,7 @@ export default function LiveLocationSheet({
 						/>
 					</>
 				)}
+
 				{!viewing && canShare && (own || status.isError) && (
 					<Button
 						label="Stop sharing my location"
@@ -247,6 +515,7 @@ export default function LiveLocationSheet({
 						}
 					/>
 				)}
+
 				{!!error && (
 					<Text tone="danger" accessibilityRole="alert">
 						{error}

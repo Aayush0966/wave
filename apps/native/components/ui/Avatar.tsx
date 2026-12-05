@@ -37,20 +37,23 @@ export function Avatar({
 	const [failedImage, setFailedImage] = useState<string>();
 	const box = sizes[size];
 	const dot = Math.max(10, Math.round(box * 0.26));
+	const resolvedSource = image
+		? image.startsWith("/")
+			? { uri: `${env.serverUrl}${image}`, headers: authHeaders() }
+			: { uri: image }
+		: null;
 	return (
 		<View
 			style={{ width: box, height: box }}
 			accessibilityElementsHidden
 			importantForAccessibility="no-hide-descendants"
 		>
-			{image && image !== failedImage ? (
+			{resolvedSource && image !== failedImage ? (
 				<Image
-					source={
-						image.startsWith("/api/user/avatar/")
-							? { uri: `${env.serverUrl}${image}`, headers: authHeaders() }
-							: { uri: image }
-					}
-					onError={() => setFailedImage(image)}
+					source={resolvedSource}
+					recyclingKey={image ?? undefined}
+					cachePolicy="memory-disk"
+					onError={() => setFailedImage(image ?? undefined)}
 					style={{ width: box, height: box, borderRadius: box / 2 }}
 					contentFit="cover"
 					transition={180}

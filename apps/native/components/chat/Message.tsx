@@ -40,7 +40,7 @@ export type BubbleRect = {
 const STATUS = {
 	PENDING: { icon: "time-outline", label: "Sending" },
 	SENT: { icon: "checkmark", label: "Sent" },
-	DELIVERED: { icon: "checkmark-circle-outline", label: "Delivered" },
+	DELIVERED: { icon: "checkmark-done", label: "Delivered" },
 } as const;
 
 /** The bubble alone, so the long-press overlay can render an identical copy. */

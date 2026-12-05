@@ -1,8 +1,8 @@
 import { Stack } from "expo-router";
 import { useEffect } from "react";
 import { useChatList } from "@/hooks/useChatList";
-import { pusherClient } from "@/lib/pusher-client";
 import { logError, logInfo } from "@/lib/logger";
+import { pusherClient } from "@/lib/pusher-client";
 
 export default function AppLayout() {
 	// Realtime for the whole chat list stays mounted on every signed-in screen.
@@ -30,7 +30,12 @@ export default function AppLayout() {
 		<Stack screenOptions={{ headerShown: false }}>
 			<Stack.Screen name="(tabs)" />
 			<Stack.Screen name="logs" />
-			<Stack.Screen name="chat/[chatId]/index" />
+			<Stack.Screen
+				name="chat/[chatId]/index"
+				getId={({ params }) =>
+					typeof params?.chatId === "string" ? params.chatId : undefined
+				}
+			/>
 			<Stack.Screen
 				name="chat/[chatId]/search"
 				options={{ presentation: "modal" }}
