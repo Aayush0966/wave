@@ -108,6 +108,9 @@ jobs:
         working-directory: apps/native
         env:
           COMMIT_MSG: ${{ github.event.head_commit.message }}
+          EXPO_PUBLIC_SERVER_URL: ${{ secrets.EXPO_PUBLIC_SERVER_URL }}
+          EXPO_PUBLIC_PUSHER_KEY: ${{ secrets.EXPO_PUBLIC_PUSHER_KEY }}
+          EXPO_PUBLIC_PUSHER_CLUSTER: ${{ secrets.EXPO_PUBLIC_PUSHER_CLUSTER }}
         run: eas update --branch production --non-interactive --message "$COMMIT_MSG"
 
   build:
