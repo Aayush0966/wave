@@ -1,0 +1,13 @@
+# 06 — Profile tab: profile loads with the editable display name.
+# Deliberately does NOT type or save: editing the name would change
+# the real profile. If you want to test saving, do it by hand.
+# Prerequisite: signed in.
+appId: host.exp.exponent
+---
+- runFlow:
+    file: _open-app.yaml
+- tapOn: "Profile"
+- extendedWaitUntil:
+    visible: "Display name"
+    timeout: 30000
+- assertVisible: "Save changes"

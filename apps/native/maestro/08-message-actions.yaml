@@ -1,0 +1,30 @@
+# 08 — Message actions: send a message, long-press it, check the
+# action sheet, then delete-for-me and confirm it disappears.
+# Prerequisite: signed in, and a second account exists.
+# Needs env var: MAESTRO_PEER_USERNAME (display name / username of the other account)
+appId: host.exp.exponent
+---
+- runFlow:
+    file: _open-app.yaml
+- tapOn: "People"
+- tapOn: "Search people"
+- inputText: ${MAESTRO_PEER_USERNAME}
+- extendedWaitUntil:
+    visible: ${MAESTRO_PEER_USERNAME}
+    timeout: 30000
+- tapOn: ${MAESTRO_PEER_USERNAME}
+- extendedWaitUntil:
+    visible: "Message"
+    timeout: 30000
+- tapOn: "Message"
+- inputText: "Maestro actions test"
+- tapOn: "Send message"
+- assertVisible: "Maestro actions test"
+- longPressOn: "Maestro actions test"
+- assertVisible: "Reply"
+- assertVisible: "Edit"
+- assertVisible: "Copy"
+- assertVisible: "Delete"
+- tapOn: "Delete"
+- tapOn: "Delete for me"
+- assertNotVisible: "Maestro actions test"

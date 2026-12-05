@@ -40,7 +40,7 @@ export default function ExpressionPicker({
 		[query, activeGroup, showGifs],
 	);
 	const library = showGifs && activeGroup === "GIPHY";
-	const online = useGifSearch(env.serverUrl, query, library);
+	const online = useGifSearch(env.serverUrl, query, library, env.giphyKey);
 	const results = library ? online.items : local;
 	const groups = showGifs
 		? ["GIPHY", "", ...pickerGroups]

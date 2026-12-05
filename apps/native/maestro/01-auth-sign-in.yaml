@@ -1,0 +1,20 @@
+# 01 — Auth: open Wave in Expo Go and sign in (if signed out).
+# Run: MAESTRO_EXPO_URL='exp://<laptop-lan-ip>:8081' \
+#        MAESTRO_TEST_EMAIL='...' MAESTRO_TEST_PASSWORD='...' \
+#        maestro test apps/native/maestro/01-auth-sign-in.yaml
+appId: host.exp.exponent
+---
+- launchApp:
+    clearState: true
+- openLink: ${MAESTRO_EXPO_URL}
+- tapOn:
+    text: "Wave"
+    optional: true
+- extendedWaitUntil:
+    visible: "Welcome back"
+    timeout: 90000
+- runFlow:
+    file: _sign-in.yaml
+    when:
+      visible: "Welcome back"
+- assertVisible: "Chats"

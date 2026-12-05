@@ -5,6 +5,7 @@ import { getContentUriAsync } from "expo-file-system/legacy";
 import { Platform } from "react-native";
 import { z } from "zod";
 import { isNewerVersionCode } from "./native-update-version";
+import { logError, logInfo, logWarn } from "./logger";
 import { storage } from "./storage";
 
 const repo = "Aayush0966/wave";
@@ -84,24 +85,53 @@ export async function checkForNativeUpdate() {
 	checking = true;
 	try {
 		const { channel } = await import("expo-updates");
-		if (channel !== "production") return;
+		if (channel !== "production") {
+			logInfo(
+				"updates",
+				"Native update check skipped — not the production channel",
+			);
+			return;
+		}
 		if (!cleanedCache) {
 			removeCachedApk(cacheFile());
 			cleanedCache = true;
 		}
 		const { nativeBuildVersion } = await import("expo-application");
 		const update = await fetchNativeUpdate();
-		if (!update || !isNewerVersionCode(update.versionCode, nativeBuildVersion))
+		if (!update) {
+			logInfo("updates", "Native update check: no release found");
 			return;
+		}
+		if (!isNewerVersionCode(update.versionCode, nativeBuildVersion)) {
+			logInfo(
+				"updates",
+				`Native update check: already on the newest build (code ${update.versionCode})`,
+			);
+			return;
+		}
 		const remembered = Number(await storage.get(promptKey)) || 0;
-		if (update.versionCode <= Math.max(lastOffered, remembered)) return;
+		if (update.versionCode <= Math.max(lastOffered, remembered)) {
+			logInfo(
+				"updates",
+				`Native update v${update.version} already offered — not showing again`,
+			);
+			return;
+		}
 
 		// Record the offer before showing it so Later, Back, and relaunch all work the same way.
 		lastOffered = update.versionCode;
 		await storage.set(promptKey, String(update.versionCode));
 		useNativeUpdate.setState({ offer: update });
-	} catch {
-		// Offline and unavailable releases can be retried on the next check.
+		logInfo(
+			"updates",
+			`Native update available: v${update.version} (code ${update.versionCode})`,
+		);
+	} catch (error) {
+		logWarn(
+			"updates",
+			"Native update check failed",
+			error instanceof Error ? error.message : String(error),
+		);
 	} finally {
 		checking = false;
 	}
@@ -132,6 +162,7 @@ export async function downloadAndInstallUpdate(
 	onInstalling: () => void,
 ) {
 	const file = cacheFile();
+	logInfo("updates", `Downloading native update v${update.version}…`);
 	const { startActivityAsync } = await import("expo-intent-launcher");
 	try {
 		removeCachedApk(file);
@@ -146,12 +177,18 @@ export async function downloadAndInstallUpdate(
 			});
 			const downloaded = await task.downloadAsync();
 			if (!downloaded?.size) throw new Error("Empty APK");
-		} catch {
+		} catch (error) {
+			logError(
+				"updates",
+				"Native APK download failed",
+				error instanceof Error ? error.message : String(error),
+			);
 			throw new Error(
 				"The APK download failed. Check your connection and available storage, then try again.",
 			);
 		}
 		onInstalling();
+		logInfo("updates", "Opening the installer for the native update");
 		const data = await getContentUriAsync(file.uri);
 		// Keep Android's own failure dialog for installer errors, including signing conflicts.
 		await startActivityAsync("android.intent.action.VIEW", {
