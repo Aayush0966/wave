@@ -1,91 +1,89 @@
 import { Image } from "expo-image";
 import { memo } from "react";
 import { StyleSheet, View } from "react-native";
-import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
+import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
+import { usePreferencesStore } from "@/lib/appearance";
 import { useTheme } from "@/lib/theme";
+import { type AppTheme, isLandscape } from "@/lib/theme-colors";
 
-const art = {
-	header: {
-		light: require("../../assets/horizon/koshi-header.webp"),
-		dark: require("../../assets/horizon/moonrise-header.webp"),
+const scenes = {
+	wave: {
+		light: require("../../assets/horizon/wave-light.webp"),
+		dark: require("../../assets/horizon/wave-dark.webp"),
 	},
-	chat: {
-		light: require("../../assets/horizon/koshi-chat.webp"),
-		dark: require("../../assets/horizon/moonrise-chat.webp"),
+	lagoon: {
+		light: require("../../assets/horizon/lagoon-light.webp"),
+		dark: require("../../assets/horizon/lagoon-dark.webp"),
+	},
+	alpenglow: {
+		light: require("../../assets/horizon/alpenglow-light.webp"),
+		dark: require("../../assets/horizon/alpenglow-dark.webp"),
 	},
 };
+export function landscapeSource(theme: AppTheme, dark: boolean) {
+	return isLandscape(theme)
+		? scenes[theme][dark ? "dark" : "light"]
+		: undefined;
+}
 
-/** Keep the scene outside the scrolling message cells. Blend only the edge
- * adjoining the page so the horizon stays sharp on different screen sizes. */
+// One fixed image behind the list. Keep the text area quiet without blurring on scroll.
 export const HorizonLandscape = memo(function HorizonLandscape({
 	position,
 }: {
-	position: keyof typeof art;
+	position: "header" | "chat" | "inbox";
 }) {
 	const { dark, colors } = useTheme();
-	const chat = position === "chat";
-	const fade = chat ? "chat-sky" : "header-edge";
+	const theme = usePreferencesStore((s) => s.appTheme);
+	const header = position === "header";
+	const inbox = position === "inbox";
+	const source =
+		header && theme === "wave"
+			? dark
+				? require("../../assets/horizon/moonrise-header.webp")
+				: require("../../assets/horizon/koshi-header.webp")
+			: landscapeSource(theme, dark);
+	const id = `wash-${position}`;
 	return (
 		<View
 			accessible={false}
 			pointerEvents="none"
 			style={StyleSheet.absoluteFill}
 		>
-			{chat && dark && (
-				<Svg
-					width="100%"
-					height="100%"
-					viewBox="0 0 390 680"
-					preserveAspectRatio="xMidYMin slice"
-					style={StyleSheet.absoluteFill}
-				>
-					<Path
-						d="M19 34h.1 M41 10h.1 M78 20h.1 M124 40h.1 M147 12h.1 M247 22h.1 M293 44h.1 M334 17h.1 M377 31h.1 M316 81h.1 M260 66h.1 M358 124h.1 M22 146h.1 M179 179h.1 M365 212h.1 M9 303h.1 M332 275h.1 M369 389h.1 M127 352h.1 M42 447h.1 M235 422h.1 M82 498h.1 M348 527h.1"
-						stroke="#F8EADA"
-						strokeOpacity={0.68}
-						strokeWidth={0.85}
-						strokeLinecap="round"
-					/>
-				</Svg>
-			)}
-			<View style={chat ? styles.footer : StyleSheet.absoluteFill}>
-				<Image
-					source={art[position][dark ? "dark" : "light"]}
-					style={StyleSheet.absoluteFill}
-					contentFit="fill"
-					cachePolicy="memory"
-					transition={0}
-				/>
-				<Svg width="100%" height="100%" style={StyleSheet.absoluteFill}>
-					<Defs>
-						<LinearGradient
-							id={fade}
-							x1="0"
-							x2="0"
-							y1={chat ? "0" : "1"}
-							y2={chat ? "1" : "0"}
-						>
-							<Stop offset="0" stopColor={colors.background} />
-							<Stop
-								offset={chat ? "0.45" : "0.14"}
-								stopColor={colors.background}
-								stopOpacity={0}
-							/>
-						</LinearGradient>
-					</Defs>
-					<Rect width="100%" height="100%" fill={`url(#${fade})`} />
-				</Svg>
-			</View>
+			<Image
+				source={source}
+				style={StyleSheet.absoluteFill}
+				contentFit="cover"
+				contentPosition={header ? "center" : "top"}
+				cachePolicy="memory"
+				transition={0}
+			/>
+			<Svg width="100%" height="100%" style={StyleSheet.absoluteFill}>
+				<Defs>
+					<LinearGradient id={id} x1="0" x2="0" y1="0" y2="1">
+						<Stop
+							offset="0"
+							stopColor={colors.background}
+							stopOpacity={header ? 0.18 : 0.4}
+						/>
+						<Stop
+							offset="0.18"
+							stopColor={colors.background}
+							stopOpacity={header ? 0.22 : inbox ? 0.48 : 0.36}
+						/>
+						<Stop
+							offset="0.55"
+							stopColor={colors.background}
+							stopOpacity={header ? 0.26 : inbox ? 0.84 : 0.67}
+						/>
+						<Stop
+							offset="1"
+							stopColor={colors.background}
+							stopOpacity={header ? 1 : inbox ? 0.77 : 0.57}
+						/>
+					</LinearGradient>
+				</Defs>
+				<Rect width="100%" height="100%" fill={`url(#${id})`} />
+			</Svg>
 		</View>
 	);
-});
-
-const styles = StyleSheet.create({
-	footer: {
-		position: "absolute",
-		bottom: 0,
-		width: "100%",
-		aspectRatio: 2.4,
-		maxHeight: 230,
-	},
 });

@@ -16,6 +16,7 @@ import {
 } from "@/components/dashboard/PageContent";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { HorizonLandscape } from "@/components/ui/HorizonLandscape";
 import { IconButton } from "@/components/ui/IconButton";
 import { SearchField } from "@/components/ui/SearchField";
 import { ChatRowSkeleton } from "@/components/ui/Skeleton";
@@ -43,7 +44,7 @@ export default function ChatsScreen() {
 	const { data: session } = authClient.useSession();
 	const userId = session?.user.id ?? "";
 	const name = session?.user.name ?? "";
-	const { colors, dark } = useTheme();
+	const { colors, dark, landscape } = useTheme();
 	const memoriesEnabled = usePreferencesStore((state) => state.memoriesEnabled);
 	const [searching, setSearching] = useState(false);
 	const focused = useIsFocused();
@@ -143,6 +144,7 @@ export default function ChatsScreen() {
 		<View>
 			<PageHeader
 				title="Messages"
+				transparent={landscape}
 				animated
 				scrollY={scrollY}
 				description={
@@ -294,6 +296,7 @@ export default function ChatsScreen() {
 
 	return (
 		<View className="flex-1 bg-background">
+			{landscape && <HorizonLandscape position="inbox" />}
 			<Animated.FlatList
 				data={loading ? [] : visibleChats}
 				keyExtractor={(chat) => chat.id}
@@ -339,7 +342,11 @@ export default function ChatsScreen() {
 									setMenuChat(chat);
 									setMenuOpen(true);
 								}}
-								className="bg-background active:bg-raised"
+								className={
+									landscape
+										? "active:bg-raised"
+										: "bg-background active:bg-raised"
+								}
 							>
 								<ChatBox
 									chat={chat}

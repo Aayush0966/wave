@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
 	cameraZoom,
+	clipZoom,
 	fittedPhoto,
 	scaleSticker,
 	trimAt,
@@ -19,7 +20,7 @@ test("camera duration formats milliseconds as minutes and seconds", () => {
 test("camera zoom clamps to the native range and rounds fine gesture updates", () => {
 	assert.equal(cameraZoom(-0.2), 0);
 	assert.equal(cameraZoom(1.5), 1);
-	assert.equal(cameraZoom(0.124), 0.12);
+	assert.equal(cameraZoom(0.1241), 0.124);
 });
 
 test("photo stickers use the fitted image bounds inside the preview", () => {
@@ -70,4 +71,24 @@ test("resizing a saved sticker preserves its source and keeps it on the image", 
 		size: 0.8,
 	});
 	assert.equal(scaleSticker(sticker, 0, frame).size, 0.08);
+});
+
+test("video pinch zoom compounds and returns to the full frame without exposing borders", () => {
+	assert.equal(clipZoom(1, 1.35), 1.35);
+	assert.equal(clipZoom(2, 1.5), 3);
+	assert.equal(clipZoom(3, 3), 4);
+	assert.equal(clipZoom(2, 0.3), 1);
+});
+test("trim handles can move both ways without losing the opposite edge", () => {
+	const range = { startMs: 2000, endMs: 5200 };
+	const longer = trimAt(range, "start", 500, 7000);
+	assert.deepEqual(longer, { startMs: 500, endMs: 5200 });
+	assert.deepEqual(trimAt(longer, "end", 6500, 7000), {
+		startMs: 500,
+		endMs: 6500,
+	});
+	assert.deepEqual(trimAt(longer, "end", 200, 7000), {
+		startMs: 500,
+		endMs: 1000,
+	});
 });

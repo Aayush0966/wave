@@ -8,6 +8,14 @@ import type { StickerModelProbe } from "./sticker-cutout-model";
 
 export const cameraEditor = requireOptionalNativeModule<{
 	videoFrame?(uri: string): Promise<{ width: number; height: number }>;
+	editZoomedVideo?(
+		uri: string,
+		stickers: Omit<PhotoSticker, "id">[],
+		startMs: number,
+		endMs: number,
+		muted: boolean,
+		zoom: number,
+	): Promise<string>;
 	editVideo?(
 		uri: string,
 		stickers: Omit<PhotoSticker, "id">[],
@@ -64,8 +72,9 @@ export async function renderEdits(
 		uri: string,
 		stickers: Omit<PhotoSticker, "id">[],
 	) => Promise<string>,
+	zoom = 1,
 ) {
-	if (video && !stickers.length && !range.startMs && !range.endMs)
+	if (video && zoom === 1 && !stickers.length && !range.startMs && !range.endMs)
 		return muted ? muteCameraVideo(uri) : undefined;
 	if (!video && !stickers.length) return undefined;
 	const local = new Map<string, File>();
@@ -90,6 +99,18 @@ export async function renderEdits(
 		if (!video) return await renderPhoto(uri, layers);
 		if (!cameraEditor?.editVideo)
 			throw new Error("Update Wave to export video edits.");
+		if (zoom > 1) {
+			if (!cameraEditor.editZoomedVideo)
+				throw new Error("Update Wave to export zoomed videos.");
+			return await cameraEditor.editZoomedVideo(
+				uri,
+				layers,
+				range.startMs,
+				range.endMs,
+				muted,
+				zoom,
+			);
+		}
 		return await cameraEditor.editVideo(
 			uri,
 			layers,
