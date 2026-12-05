@@ -57,6 +57,10 @@ export function useChatRoom(
 		isFocused: screenFocused && appActive,
 		pusherClient,
 		subscribeToForeground,
+		onRoomChanged: (change) => {
+			if (change === "pins") void utils.message.getPins.invalidate({ chatId });
+			else void utils.moment.list.invalidate({ chatId });
+		},
 		onMarkAsSeen: async (messageIds) => {
 			const seen = await markSeen.mutateAsync({ chatId, messageIds });
 			if (!active.current) return;

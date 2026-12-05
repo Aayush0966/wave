@@ -21,7 +21,12 @@ import LiveLocationSheet, {
 import type { BubbleRect } from "@/components/chat/Message";
 import MessageActions from "@/components/chat/MessageActions";
 import MessageComposer from "@/components/chat/MessageComposer";
+import MessageInfoSheet from "@/components/chat/MessageInfoSheet";
 import MessageList from "@/components/chat/MessageList";
+import MomentsSheet from "@/components/chat/MomentsSheet";
+import NicknameSheet from "@/components/chat/NicknameSheet";
+import { MomentsStrip, PinnedBar } from "@/components/chat/RoomBanners";
+import { ScheduledList } from "@/components/chat/ScheduleSheet";
 import EffectOverlay from "@/components/effects/EffectOverlay";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -81,6 +86,13 @@ export default function ChatScreen() {
 	const preference = preferences[chatId];
 	const [locationMode, setLocationMode] = useState<LocationMode | null>(null);
 	const [settingsOpen, setSettingsOpen] = useState(false);
+	const [sheet, setSheet] = useState<
+		"moments" | "nickname" | "scheduled" | null
+	>(null);
+	const [info, setInfo] = useState<{
+		message: MessageFull;
+		open: boolean;
+	} | null>(null);
 	const [actionTarget, setActionTarget] = useState<{
 		message: MessageFull;
 		rect: BubbleRect;
@@ -123,7 +135,9 @@ export default function ChatScreen() {
 		(participant) => participant.user.id === userId,
 	);
 	const senderId = sender?.id ?? listChat?.participantId;
+	const realName = otherParticipant?.user.name ?? null;
 	const name =
+		otherParticipant?.nickname ??
 		otherParticipant?.user.name ??
 		listChat?.name ??
 		(chat.data ? (session?.user.name ?? "") : "");
@@ -133,7 +147,7 @@ export default function ChatScreen() {
 			Object.fromEntries(
 				(chat.data?.chatParticipants ?? []).map((participant) => [
 					participant.id,
-					participant.user.name,
+					participant.nickname ?? participant.user.name,
 				]),
 			),
 		[chat.data],
@@ -200,6 +214,7 @@ export default function ChatScreen() {
 				<ChatHeader
 					chatId={chatId}
 					senderId={senderId ?? null}
+					peerUserId={otherParticipant?.user.id}
 					name={name || "Conversation"}
 					image={image}
 					onCall={
@@ -225,11 +240,21 @@ export default function ChatScreen() {
 							: undefined
 					}
 				/>
+				{ready && <PinnedBar chatId={chatId} />}
 				<View className="flex-1">
 					<ConversationWallpaper
 						wallpaper={preference?.wallpaper ?? "plain"}
 						animate
 					/>
+					{ready && otherParticipant && (
+						<MomentsStrip
+							chatId={chatId}
+							onOpen={() => {
+								Keyboard.dismiss();
+								setSheet("moments");
+							}}
+						/>
+					)}
 					{senderId && (firstPage.data || hasLocalMessages) ? (
 						<MessageList
 							key={`messages:${chatId}`}
@@ -319,7 +344,45 @@ export default function ChatScreen() {
 					}
 					onUpdate={(change) => updatePreference(chatId, change)}
 					onClose={() => setSettingsOpen(false)}
+					peerUserId={otherParticipant?.user.id}
+					nickname={otherParticipant?.nickname ?? null}
+					onNickname={otherParticipant ? () => setSheet("nickname") : undefined}
+					onMoments={otherParticipant ? () => setSheet("moments") : undefined}
+					onScheduled={ready ? () => setSheet("scheduled") : undefined}
 				/>
+				<MomentsSheet
+					chatId={chatId}
+					visible={sheet === "moments"}
+					onClose={() => setSheet(null)}
+				/>
+				<ScheduledList
+					chatId={chatId}
+					visible={sheet === "scheduled"}
+					onClose={() => setSheet(null)}
+				/>
+				{otherParticipant && (
+					<NicknameSheet
+						key={otherParticipant.nickname ?? ""}
+						visible={sheet === "nickname"}
+						chatId={chatId}
+						userId={otherParticipant.user.id}
+						realName={realName ?? "them"}
+						nickname={otherParticipant.nickname ?? null}
+						onClose={() => setSheet(null)}
+					/>
+				)}
+				{sender && (
+					<MessageInfoSheet
+						message={info?.message ?? null}
+						visible={!!info?.open}
+						currentUserId={sender.id}
+						participantNames={participantNames}
+						onClose={() =>
+							setInfo((current) => current && { ...current, open: false })
+						}
+						onClosed={() => setInfo(null)}
+					/>
+				)}
 				{locationMode && !menuChat?.isBlocked && (
 					<LiveLocationSheet
 						userId={userId}
@@ -345,6 +408,10 @@ export default function ChatScreen() {
 						onRevealMessage={() =>
 							setRevealedMessageId(actionTarget?.message.id ?? null)
 						}
+						onInfo={(message) => {
+							Keyboard.dismiss();
+							setInfo({ message, open: true });
+						}}
 						onClose={() => {
 							setRevealedMessageId(null);
 							setActionTarget(null);

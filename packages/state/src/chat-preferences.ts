@@ -17,7 +17,20 @@ export const chatWallpapers = [
 	"clay",
 	"moss",
 	"ink",
+	"drift",
+	"hearts",
+	"stars",
+	"bubbles",
+	"photo",
 ] as const;
+/** Wallpapers that move. They hold still when the system asks for reduced motion. */
+export const animatedWallpapers = [
+	"drift",
+	"hearts",
+	"stars",
+	"bubbles",
+] as const;
+export const WALLPAPER_DIM_MAX = 0.7;
 export const quickEmojiChoices = {
 	"👍": "Thumbs up",
 	"❤️": "Heart",
@@ -38,6 +51,10 @@ export type ChatPreference = {
 	quickEmoji?: QuickEmoji;
 	hideQuickEmoji?: boolean;
 	sendOnEnter?: boolean;
+	/** A photo saved on this device, used when the wallpaper is "photo". */
+	wallpaperImage?: string;
+	/** How much the photo is darkened behind messages, 0 to WALLPAPER_DIM_MAX. */
+	wallpaperDim?: number;
 };
 export type ChatPreferences = Record<string, ChatPreference>;
 export const chatPreferenceKey = (userId: string) =>
@@ -64,6 +81,16 @@ export function parseChatPreferences(raw: string | null): ChatPreferences {
 						Object.hasOwn(quickEmojiChoices, value.quickEmoji)
 							? (value.quickEmoji as QuickEmoji)
 							: undefined;
+					const wallpaperImage =
+						typeof value.wallpaperImage === "string" &&
+						value.wallpaperImage.length < 2048
+							? value.wallpaperImage
+							: undefined;
+					const wallpaperDim =
+						typeof value.wallpaperDim === "number" &&
+						Number.isFinite(value.wallpaperDim)
+							? Math.min(WALLPAPER_DIM_MAX, Math.max(0, value.wallpaperDim))
+							: undefined;
 					return [
 						id,
 						{
@@ -71,6 +98,8 @@ export function parseChatPreferences(raw: string | null): ChatPreferences {
 							muted: value.muted === true,
 							...(theme && { theme }),
 							...(wallpaper && { wallpaper }),
+							...(wallpaperImage && { wallpaperImage }),
+							...(wallpaperDim !== undefined && { wallpaperDim }),
 							...(quickEmoji && { quickEmoji }),
 							...(value.hideQuickEmoji === true && { hideQuickEmoji: true }),
 							...(value.sendOnEnter === true && { sendOnEnter: true }),
