@@ -23,13 +23,15 @@ export const createScheduleRepository = (db: PrismaClient) => ({
 	countForSender(chatId: string, senderId: string) {
 		return db.scheduledMessage.count({ where: { chatId, senderId } });
 	},
-	findForUser(id: string, userId: string) {
-		return db.scheduledMessage.findFirst({
-			where: {
-				id,
-				chat: { chatParticipants: { some: { userId } } },
-			},
+	/** The scheduled message, only when this person is the one who scheduled it. */
+	async findForUser(id: string, userId: string) {
+		const scheduled = await db.scheduledMessage.findUnique({ where: { id } });
+		if (!scheduled) return null;
+		const sender = await db.chatParticipant.findFirst({
+			where: { id: scheduled.senderId, chatId: scheduled.chatId, userId },
+			select: { id: true },
 		});
+		return sender ? scheduled : null;
 	},
 	async update(
 		id: string,
