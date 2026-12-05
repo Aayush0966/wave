@@ -43,7 +43,7 @@ export function resolveChatSummary(
 	if (!fallback) return null;
 	return {
 		...fallback,
-		realName: fallback.name,
+		realName: null,
 		lastMessage: "",
 		lastMessageSentBy: "",
 		time: null,
