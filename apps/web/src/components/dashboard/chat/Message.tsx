@@ -31,7 +31,11 @@ const Message = ({ message, currentUserId }: MessageProps) => {
 		!isUnsent &&
 		message.messageType === "TEXT" &&
 		isEmojiMessage(message.content);
-	const unframed = isPhoto || emojiOnly;
+	const isSticker =
+		!isUnsent &&
+		message.messageType === "STICKER" &&
+		message.MessageAttachment.length > 0;
+	const unframed = isPhoto || emojiOnly || isSticker;
 	const touch = useRef<{ x: number; y: number; id: number } | null>(null);
 	const createdAt = new Date(message.createdAt);
 	const isOwnMessage = message.senderId === currentUserId;
@@ -135,6 +139,16 @@ const Message = ({ message, currentUserId }: MessageProps) => {
 										src={attachment.attachmentUrl}
 										waveform={attachment.waveform}
 										durationMs={attachment.durationMs}
+									/>
+								) : isSticker ? (
+									<img
+										key={attachment.id}
+										src={attachment.attachmentUrl}
+										alt="Sticker"
+										loading="lazy"
+										width={148}
+										height={148}
+										className="h-[148px] w-[148px] object-contain drop-shadow-sm"
 									/>
 								) : message.messageType === "VIDEO" ? (
 									<video

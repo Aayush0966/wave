@@ -244,6 +244,8 @@ export default function ChatScreen() {
 				<View className="flex-1">
 					<ConversationWallpaper
 						wallpaper={preference?.wallpaper ?? "plain"}
+						image={preference?.wallpaperImage}
+						dim={preference?.wallpaperDim}
 						animate
 					/>
 					{ready && otherParticipant && (

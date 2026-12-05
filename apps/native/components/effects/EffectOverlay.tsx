@@ -263,7 +263,6 @@ function Firework({ burst, height }: { burst: Burst; height: number }) {
 			/>
 			{burst.sparks.map((spark, index) => (
 				<Spark
-					// biome-ignore lint/suspicious/noArrayIndexKey: Sparks are generated once and never reorder.
 					key={index}
 					burst={burst}
 					angle={spark.angle}
@@ -367,7 +366,6 @@ function NightSky({ width, height, duration }: Scene) {
 	return (
 		<Veil color="rgba(8, 12, 38, 0.62)" duration={duration}>
 			{stars.map((star, index) => (
-				// biome-ignore lint/suspicious/noArrayIndexKey: Stars are generated once and never reorder.
 				<Twinkle key={index} star={star} />
 			))}
 			<ShootingStar width={width} height={height} />
@@ -433,7 +431,6 @@ function Sunrise({ width, height, duration }: Scene) {
 				<Animated.View style={[StyleSheet.absoluteFill, rayStyle]}>
 					{Array.from({ length: 12 }, (_, index) => (
 						<View
-							// biome-ignore lint/suspicious/noArrayIndexKey: Rays are fixed decoration.
 							key={index}
 							style={{
 								position: "absolute",
@@ -600,15 +597,12 @@ function Particles({
 				<Veil color="rgba(186, 230, 253, 0.16)" duration={duration} />
 			)}
 			{floats.map((particle, index) => (
-				// biome-ignore lint/suspicious/noArrayIndexKey: Particles are generated once and never reorder.
 				<FloatingParticle key={index} particle={particle} height={height} />
 			))}
 			{falls.map((particle, index) => (
-				// biome-ignore lint/suspicious/noArrayIndexKey: Particles are generated once and never reorder.
 				<FallingParticle key={index} particle={particle} />
 			))}
 			{bursts.map((burst, index) => (
-				// biome-ignore lint/suspicious/noArrayIndexKey: Bursts are generated once and never reorder.
 				<Firework key={index} burst={burst} height={height} />
 			))}
 		</>

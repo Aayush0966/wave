@@ -40,6 +40,7 @@ test("resolveChatSummary synthesizes a menu-ready chat before the inbox refreshe
 		title: "",
 		image: "https://example.com/avatar.png",
 		name: "Bo",
+		realName: null,
 		lastMessage: "",
 		lastMessageSentBy: "",
 		time: null,
