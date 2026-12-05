@@ -1,5 +1,5 @@
-import Ionicons from "@expo/vector-icons/Ionicons";
 import { isRunningInExpoGo } from "expo";
+import * as Location from "expo-location";
 import { useState } from "react";
 import {
 	Linking,
@@ -9,33 +9,42 @@ import {
 	View,
 } from "react-native";
 import { Button } from "@/components/ui/Button";
-import { PressableScale } from "@/components/ui/PressableScale";
+import { IconButton } from "@/components/ui/IconButton";
 import { Sheet } from "@/components/ui/Sheet";
 import { Text } from "@/components/ui/Text";
 import { useNow } from "@/hooks/useNow";
 import { shareLiveLocation, stopSharingLocation } from "@/lib/live-location";
-import { useTheme } from "@/lib/theme";
+import { type Coordinates, distanceMiles } from "@/lib/location-map";
 import { trpc } from "@/lib/trpc-client";
-import { LiveLocationMap } from "./LiveLocationMap";
+import { LiveLocationMap, locationColors } from "./LiveLocationMap";
+
+export type LocationMode = "share" | "map";
+type Sample = Coordinates & { sampledAt: string };
+const distanceFormat = new Intl.NumberFormat(undefined, {
+	maximumFractionDigits: 1,
+});
 
 export default function LiveLocationSheet({
 	chatId,
 	userId,
 	name,
+	mode,
 	onClose,
 }: {
 	chatId: string;
 	userId: string;
 	name: string;
+	mode: LocationMode;
 	onClose: () => void;
 }) {
-	const nativeBuild = !isRunningInExpoGo();
+	const canShare = !isRunningInExpoGo();
+	const viewing = mode === "map";
 	const status = trpc.location.status.useQuery(
 		{ chatId },
 		{
-			enabled: nativeBuild,
+			enabled: viewing || canShare,
 			meta: { showErrorToast: false },
-			refetchInterval: 10000,
+			refetchInterval: 10_000,
 			retry: false,
 			gcTime: 0,
 			staleTime: 0,
@@ -44,202 +53,200 @@ export default function LiveLocationSheet({
 	);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
-	const [selected, setSelected] = useState<"own" | "peer">("peer");
-	const { colors } = useTheme();
+	const [localPosition, setLocalPosition] = useState<Sample | null>(null);
 	const { height } = useWindowDimensions();
+	const now = useNow(1000);
+	const active = <T extends { expiresAt: string | null }>(
+		share: T | null | undefined,
+	) =>
+		share && (!share.expiresAt || Date.parse(share.expiresAt) > now)
+			? share
+			: null;
+	const own = active(status.data?.own);
+	const peer = active(status.data?.peer);
+	const myPoint = own?.sampledAt ? own : localPosition;
+	const points = [
+		...(myPoint ? [{ ...myPoint, person: "own" as const }] : []),
+		...(peer ? [{ ...peer, person: "peer" as const }] : []),
+	];
+	const distance = myPoint && peer ? distanceMiles(myPoint, peer) : null;
 	const run = async (work: () => Promise<unknown>) => {
 		setBusy(true);
 		setError("");
 		try {
 			await work();
-			await status.refetch();
-		} catch (e) {
-			setError(e instanceof Error ? e.message : "Please try again.");
+		} catch (cause) {
+			setError(cause instanceof Error ? cause.message : "Please try again.");
 		} finally {
 			setBusy(false);
 		}
 	};
-	const apiUnavailable =
-		status.error?.data?.code === "NOT_FOUND" &&
-		status.error.message.includes("No procedure found");
-	const now = useNow(1000);
-	const isActive = (share: { expiresAt: string | null }) =>
-		!share.expiresAt || Date.parse(share.expiresAt) > now;
-	const own = status.data?.own;
-	const peer = status.data?.peer;
-	const activeOwn = own && isActive(own) ? own : null;
-	const activePeer = peer && isActive(peer) ? peer : null;
-	// Older servers still return the share expiry but omit the sender's sample.
-	const ownLocation = activeOwn?.sampledAt ? activeOwn : null;
-	const showingOwn = !!ownLocation && (selected === "own" || !activePeer);
-	const point = showingOwn ? ownLocation : activePeer;
+	const updateSharing = (work: () => Promise<unknown>) =>
+		void run(async () => {
+			await work();
+			await status.refetch();
+		});
+	const locate = () =>
+		void run(async () => {
+			const permission = await Location.requestForegroundPermissionsAsync();
+			if (!permission.granted)
+				throw new Error(
+					"Allow location access in device settings to show your position.",
+				);
+			const { coords, timestamp } = await Location.getCurrentPositionAsync({
+				accuracy: Location.Accuracy.Balanced,
+			});
+			setLocalPosition({
+				latitude: coords.latitude,
+				longitude: coords.longitude,
+				sampledAt: new Date(timestamp).toISOString(),
+			});
+		});
+	const openMaps = (point: Coordinates) => {
+		const coordinates = `${point.latitude},${point.longitude}`;
+		const url =
+			Platform.OS === "ios"
+				? `https://maps.apple.com/?ll=${coordinates}&q=Shared+location`
+				: `https://www.google.com/maps/search/?api=1&query=${coordinates}`;
+		void Linking.openURL(url).catch(() => setError("Couldn’t open Maps."));
+	};
+
 	return (
-		<Sheet visible onClose={onClose} title="Live location">
+		<Sheet
+			visible
+			onClose={onClose}
+			title={viewing ? "Location map" : "Share live location"}
+		>
 			<ScrollView
-				style={{ maxHeight: height * 0.72 }}
+				style={{ maxHeight: height * 0.75 }}
 				contentContainerClassName="gap-3 p-2"
 			>
-				{!nativeBuild ? (
-					<Text>Live location requires an installed Wave build.</Text>
-				) : apiUnavailable ? (
-					<Text tone="danger" accessibilityRole="alert">
-						This Wave server needs an update before you can share live location.
-					</Text>
-				) : status.isPending ? (
-					<Text>Checking sharing status…</Text>
+				{!viewing && !canShare ? (
+					<Text>Live sharing requires an installed Wave build.</Text>
 				) : status.isError ? (
 					<>
 						<Text tone="danger" accessibilityRole="alert">
-							Couldn’t check live location. {status.error.message}
+							{status.error.message.includes("No procedure found")
+								? "This Wave server needs an update to support live location."
+								: `Couldn’t load shared locations. ${status.error.message}`}
 						</Text>
 						<Button
-							label="Retry sharing status"
+							label="Retry"
+							pending={status.isFetching}
 							onPress={() => void status.refetch()}
 						/>
 					</>
-				) : (
+				) : status.isPending ? (
+					<Text>Checking shared locations…</Text>
+				) : viewing ? (
 					<>
-						{ownLocation && activePeer && (
-							<View
-								className="flex-row gap-1 rounded-xl bg-raised p-1"
-								accessibilityRole="tablist"
-							>
-								{(["own", "peer"] as const).map((person) => {
-									const active = person === selected;
-									return (
-										<PressableScale
-											key={person}
-											style={{ flex: 1 }}
-											accessibilityRole="tab"
-											accessibilityState={{ selected: active }}
-											onPress={() => setSelected(person)}
-										>
-											<View
-												className={`flex-row items-center justify-center gap-1.5 rounded-lg px-2 py-2 ${active ? "bg-surface" : ""}`}
-											>
-												<Ionicons
-													name={
-														person === "own"
-															? "navigate-outline"
-															: "person-outline"
-													}
-													size={16}
-													color={active ? colors.foreground : colors.muted}
-												/>
-												<Text
-													variant="label"
-													tone={active ? "default" : "muted"}
-													numberOfLines={1}
-													className="shrink"
-												>
-													{person === "own" ? "You" : name}
-												</Text>
-											</View>
-										</PressableScale>
-									);
-								})}
+						{distance !== null && (
+							<View className="rounded-xl bg-accent-soft px-4 py-3">
+								<Text variant="title" tone="accent">
+									{distance > 0 && distance < 0.1
+										? "Less than 0.1 mi apart"
+										: `${distanceFormat.format(distance)} mi apart`}
+								</Text>
+								<Text variant="caption" tone="muted">
+									Straight-line distance
+								</Text>
 							</View>
 						)}
-						{point ? (
-							<>
-								<View className="flex-row items-center gap-2">
-									<Ionicons
-										name="location-outline"
-										size={18}
-										color={colors.accent}
-									/>
-									<Text variant="heading" className="shrink">
-										{showingOwn
-											? "Your shared location"
-											: `${name}’s shared location`}
-									</Text>
-								</View>
-								<LiveLocationMap
-									key={showingOwn ? "own" : "peer"}
-									latitude={point.latitude}
-									longitude={point.longitude}
-								/>
-								<View>
-									<Text variant="caption" tone="muted">
-										Updated {new Date(point.sampledAt).toLocaleString()}
-									</Text>
-									<Text variant="meta" tone="muted">
-										{point.latitude.toFixed(5)}, {point.longitude.toFixed(5)}
-									</Text>
-								</View>
-								<PressableScale
-									accessibilityRole="button"
-									onPress={() => {
-										const coordinates = `${point.latitude},${point.longitude}`;
-										void Linking.openURL(
-											Platform.OS === "ios"
-												? `https://maps.apple.com/?ll=${coordinates}&q=Shared+location`
-												: `https://www.google.com/maps/search/?api=1&query=${coordinates}`,
-										).catch(() => setError("Could not open Maps."));
-									}}
-								>
-									<View className="flex-row items-center justify-center gap-2 rounded-xl bg-raised px-4 py-3">
-										<Ionicons
-											name="map-outline"
-											size={18}
-											color={colors.foreground}
+						{points.length > 0 && <LiveLocationMap points={points} />}
+						<View className="overflow-hidden rounded-xl bg-raised">
+							{(["own", "peer"] as const).map((person) => {
+								const point = person === "own" ? myPoint : peer;
+								const label = person === "own" ? "You" : name;
+								return (
+									<View
+										key={person}
+										className={`min-h-14 flex-row items-center gap-3 px-3 py-1.5 ${person === "peer" ? "border-border border-t-hairline" : ""}`}
+									>
+										<View
+											className="h-2.5 w-2.5 rounded-full"
+											style={{ backgroundColor: locationColors[person] }}
 										/>
-										<Text variant="label">Open in Maps</Text>
-										<Ionicons
-											name="open-outline"
-											size={16}
-											color={colors.muted}
-										/>
+										<View className="min-w-0 flex-1">
+											<Text variant="label" numberOfLines={1}>
+												{label}
+											</Text>
+											<Text variant="caption" tone="muted">
+												{point
+													? `${person === "own" && !own?.sampledAt ? "Only visible to you · " : ""}Updated ${new Date(point.sampledAt).toLocaleString()}`
+													: person === "own"
+														? "Your position isn’t on the map yet."
+														: "Hasn’t shared a live location with you."}
+											</Text>
+										</View>
+										{point && (
+											<IconButton
+												icon="open-outline"
+												label={`Open ${label === "You" ? "your" : `${label}’s`} location in Maps`}
+												size={18}
+												onPress={() => openMaps(point)}
+											/>
+										)}
 									</View>
-								</PressableScale>
-							</>
-						) : (
-							<Text variant="caption">
-								{name} hasn’t shared a location with you.
-							</Text>
-						)}
-						{activeOwn ? (
-							<Text variant="caption" tone="muted">
-								You’re sharing with {name}{" "}
-								{activeOwn.expiresAt
-									? `until ${new Date(activeOwn.expiresAt).toLocaleString()}`
-									: "until you stop"}
-								.
-							</Text>
-						) : (
-							<>
-								<Text>
-									Share your location with {name}, including while Wave is in
-									the background. You can stop here at any time.
-								</Text>
-								<Button
-									disabled={busy}
-									label="Share for one month"
-									onPress={() =>
-										void run(() => shareLiveLocation(userId, chatId, "month"))
-									}
-								/>
-								<Button
-									disabled={busy}
-									label="Share until I stop"
-									variant="secondary"
-									onPress={() =>
-										void run(() => shareLiveLocation(userId, chatId, "forever"))
-									}
-								/>
-							</>
+								);
+							})}
+						</View>
+						{!own?.sampledAt && (
+							<Button
+								label={
+									localPosition ? "Refresh my position" : "Show my position"
+								}
+								pending={busy}
+								pendingLabel="Finding your position…"
+								variant="secondary"
+								onPress={locate}
+							/>
 						)}
 					</>
+				) : own ? (
+					<Text>
+						You’re sharing with {name}{" "}
+						{own.expiresAt
+							? `until ${new Date(own.expiresAt).toLocaleString()}`
+							: "until you stop"}
+						.
+					</Text>
+				) : (
+					<>
+						<Text>
+							Share your live location with {name}, including while Wave is in
+							the background. You can stop at any time.
+						</Text>
+						<Button
+							label="Share for one month"
+							pending={busy}
+							pendingLabel="Starting sharing…"
+							onPress={() =>
+								updateSharing(() => shareLiveLocation(userId, chatId, "month"))
+							}
+						/>
+						<Button
+							label="Share until I stop"
+							disabled={busy}
+							variant="secondary"
+							onPress={() =>
+								updateSharing(() =>
+									shareLiveLocation(userId, chatId, "forever"),
+								)
+							}
+						/>
+					</>
 				)}
-				{nativeBuild && !apiUnavailable && (activeOwn || status.isError) && (
+				{!viewing && canShare && (own || status.isError) && (
 					<Button
-						disabled={busy}
 						label="Stop sharing my location"
+						pending={busy}
+						pendingLabel="Stopping sharing…"
 						variant="danger"
-						onPress={() => void run(() => stopSharingLocation(userId, chatId))}
+						onPress={() =>
+							updateSharing(() => stopSharingLocation(userId, chatId))
+						}
 					/>
 				)}
-				{busy && <Text variant="caption">Updating location sharing…</Text>}
 				{!!error && (
 					<Text tone="danger" accessibilityRole="alert">
 						{error}

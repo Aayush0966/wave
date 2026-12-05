@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { distanceMiles, mapHeight, mapViewport } from "../lib/location-map.ts";
+
+const point = (latitude, longitude) => ({ latitude, longitude });
+
+test("distance uses miles and takes the short path across the antimeridian", () => {
+	assert.equal(distanceMiles(point(0, 0), point(0, 0)), 0);
+	assert.ok(Math.abs(distanceMiles(point(0, 0), point(0, 1)) - 69.09) < 0.02);
+	assert.ok(
+		Math.abs(distanceMiles(point(0, 179.9), point(0, -179.9)) - 13.82) < 0.02,
+	);
+});
+
+test("map fits both pins and wraps the visible tile columns", () => {
+	const view = mapViewport([point(27, 179.9), point(28, -179.9)], 320);
+	assert.equal(view.pins.length, 2);
+	for (const pin of view.pins) {
+		assert.ok(pin.x > 0 && pin.x < 320);
+		assert.ok(pin.y > 0 && pin.y < mapHeight);
+	}
+	for (const tile of view.tiles) {
+		const [, zoom, x, y] = /\/(\d+)\/(\d+)\/(\d+)\.png$/
+			.exec(tile.uri)
+			.map(Number);
+		assert.ok(x < 2 ** zoom && y < 2 ** zoom);
+	}
+	assert.ok(Math.abs(view.pins[0].x - view.pins[1].x) < 100);
+});
+
+test("map fits widely separated locations and supports a single pin", () => {
+	const viewport = mapViewport([point(89, 0), point(-89, 179)], 320);
+	assert.ok(viewport.tilePixels < 256);
+	assert.ok(viewport.pins.every(({ y }) => y > 0 && y < mapHeight - 20));
+	const single = mapViewport([point(0, 0)], 320);
+	assert.deepEqual(single.pins, [{ x: 160, y: 102 }]);
+});

@@ -25,6 +25,7 @@ import {
 import { haptics } from "@/lib/haptics";
 import { useTheme } from "@/lib/theme";
 import ConversationWallpaper from "./ConversationWallpaper";
+import type { LocationMode } from "./LiveLocationSheet";
 import { useChatMenuActions } from "./useChatMenuActions";
 
 function Swatch({
@@ -118,7 +119,7 @@ export default function ConversationSettings({
 	preference?: ChatPreference;
 	chat?: Chat | null;
 	onSearch?: () => void;
-	onLocation?: () => void;
+	onLocation?: (mode: LocationMode) => void;
 	onUpdate: (change: Partial<ChatPreference>) => void;
 	onClose: () => void;
 }) {
@@ -152,20 +153,25 @@ export default function ConversationSettings({
 					},
 				]
 			: []),
-		...(onLocation
-			? [
-					{
-						label: "Share live location",
-						icon: "location" as const,
-						onPress: () => runAfterClose(onLocation),
-					},
-				]
-			: []),
 	];
 	const select = (change: Partial<ChatPreference>) => {
 		haptics.tap();
 		onUpdate(change);
 	};
+	const locationActions: SheetAction[] = onLocation
+		? [
+				{
+					label: "Share live location",
+					icon: "location-outline",
+					onPress: () => runAfterClose(() => onLocation("share")),
+				},
+				{
+					label: "View locations on map",
+					icon: "map-outline",
+					onPress: () => runAfterClose(() => onLocation("map")),
+				},
+			]
+		: [];
 
 	return (
 		<>
@@ -206,6 +212,23 @@ export default function ConversationSettings({
 							</Text>
 							<View className="overflow-hidden rounded-2xl bg-raised">
 								{quickActions.map((action, index) => (
+									<SettingRow
+										key={action.label}
+										action={action}
+										divided={index > 0}
+										onPress={action.onPress}
+									/>
+								))}
+							</View>
+						</View>
+					)}
+					{locationActions.length > 0 && (
+						<View className="gap-2">
+							<Text variant="label" accessibilityRole="header">
+								Location
+							</Text>
+							<View className="overflow-hidden rounded-2xl bg-raised">
+								{locationActions.map((action, index) => (
 									<SettingRow
 										key={action.label}
 										action={action}
@@ -329,7 +352,9 @@ export default function ConversationSettings({
 												: colors.background,
 										}}
 									>
-										<Text style={{ fontSize: 22, lineHeight: 30 }}>{emoji}</Text>
+										<Text style={{ fontSize: 22, lineHeight: 30 }}>
+											{emoji}
+										</Text>
 									</PressableScale>
 								);
 							})}
