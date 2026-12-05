@@ -77,6 +77,11 @@ export const wallpaperNames: Record<ChatWallpaper, string> = {
 	clay: "Clay",
 	moss: "Moss",
 	ink: "Ink",
+	drift: "Drift",
+	hearts: "Hearts",
+	stars: "Stars",
+	bubbles: "Bubbles",
+	photo: "Photo",
 };
 
 export const wallpaperColors = {
