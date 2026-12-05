@@ -93,9 +93,8 @@ export const location = router({
 					sampledAt: true,
 				},
 			});
-			const own = shares.find((s) => s.ownerId === userId);
 			return {
-				own: own ? { expiresAt: own.expiresAt } : null,
+				own: shares.find((s) => s.ownerId === userId) ?? null,
 				peer: shares.find((s) => s.ownerId === peer) ?? null,
 			};
 		}),

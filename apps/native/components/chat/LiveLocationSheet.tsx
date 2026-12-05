@@ -1,12 +1,22 @@
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { isRunningInExpoGo } from "expo";
 import { useState } from "react";
-import { Linking, Platform, View } from "react-native";
+import {
+	Linking,
+	Platform,
+	ScrollView,
+	useWindowDimensions,
+	View,
+} from "react-native";
 import { Button } from "@/components/ui/Button";
+import { PressableScale } from "@/components/ui/PressableScale";
 import { Sheet } from "@/components/ui/Sheet";
 import { Text } from "@/components/ui/Text";
 import { useNow } from "@/hooks/useNow";
 import { shareLiveLocation, stopSharingLocation } from "@/lib/live-location";
+import { useTheme } from "@/lib/theme";
 import { trpc } from "@/lib/trpc-client";
+import { LiveLocationMap } from "./LiveLocationMap";
 
 export default function LiveLocationSheet({
 	chatId,
@@ -34,6 +44,9 @@ export default function LiveLocationSheet({
 	);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
+	const [selected, setSelected] = useState<"own" | "peer">("peer");
+	const { colors } = useTheme();
+	const { height } = useWindowDimensions();
 	const run = async (work: () => Promise<unknown>) => {
 		setBusy(true);
 		setError("");
@@ -46,19 +59,26 @@ export default function LiveLocationSheet({
 			setBusy(false);
 		}
 	};
-	const own = status.data?.own;
-	const peer = status.data?.peer;
 	const apiUnavailable =
 		status.error?.data?.code === "NOT_FOUND" &&
 		status.error.message.includes("No procedure found");
 	const now = useNow(1000);
-	const visiblePeer =
-		peer &&
-		!status.isError &&
-		(!peer.expiresAt || Date.parse(peer.expiresAt) > now);
+	const isActive = (share: { expiresAt: string | null }) =>
+		!share.expiresAt || Date.parse(share.expiresAt) > now;
+	const own = status.data?.own;
+	const peer = status.data?.peer;
+	const activeOwn = own && isActive(own) ? own : null;
+	const activePeer = peer && isActive(peer) ? peer : null;
+	// Older servers still return the share expiry but omit the sender's sample.
+	const ownLocation = activeOwn?.sampledAt ? activeOwn : null;
+	const showingOwn = !!ownLocation && (selected === "own" || !activePeer);
+	const point = showingOwn ? ownLocation : activePeer;
 	return (
 		<Sheet visible onClose={onClose} title="Live location">
-			<View className="gap-3 p-2">
+			<ScrollView
+				style={{ maxHeight: height * 0.72 }}
+				contentContainerClassName="gap-3 p-2"
+			>
 				{!nativeBuild ? (
 					<Text>Live location requires an installed Wave build.</Text>
 				) : apiUnavailable ? (
@@ -79,36 +99,110 @@ export default function LiveLocationSheet({
 					</>
 				) : (
 					<>
-						{visiblePeer ? (
+						{ownLocation && activePeer && (
+							<View
+								className="flex-row gap-1 rounded-xl bg-raised p-1"
+								accessibilityRole="tablist"
+							>
+								{(["own", "peer"] as const).map((person) => {
+									const active = person === selected;
+									return (
+										<PressableScale
+											key={person}
+											style={{ flex: 1 }}
+											accessibilityRole="tab"
+											accessibilityState={{ selected: active }}
+											onPress={() => setSelected(person)}
+										>
+											<View
+												className={`flex-row items-center justify-center gap-1.5 rounded-lg px-2 py-2 ${active ? "bg-surface" : ""}`}
+											>
+												<Ionicons
+													name={
+														person === "own"
+															? "navigate-outline"
+															: "person-outline"
+													}
+													size={16}
+													color={active ? colors.foreground : colors.muted}
+												/>
+												<Text
+													variant="label"
+													tone={active ? "default" : "muted"}
+													numberOfLines={1}
+													className="shrink"
+												>
+													{person === "own" ? "You" : name}
+												</Text>
+											</View>
+										</PressableScale>
+									);
+								})}
+							</View>
+						)}
+						{point ? (
 							<>
-								<Text variant="heading">{name}’s last known location</Text>
-								<Text variant="caption">
-									Updated {new Date(peer.sampledAt).toLocaleString()} ·{" "}
-									{peer.latitude.toFixed(5)}, {peer.longitude.toFixed(5)}
-								</Text>
-								<Button
-									label="Open in Maps"
-									variant="secondary"
+								<View className="flex-row items-center gap-2">
+									<Ionicons
+										name="location-outline"
+										size={18}
+										color={colors.accent}
+									/>
+									<Text variant="heading" className="shrink">
+										{showingOwn
+											? "Your shared location"
+											: `${name}’s shared location`}
+									</Text>
+								</View>
+								<LiveLocationMap
+									key={showingOwn ? "own" : "peer"}
+									latitude={point.latitude}
+									longitude={point.longitude}
+								/>
+								<View>
+									<Text variant="caption" tone="muted">
+										Updated {new Date(point.sampledAt).toLocaleString()}
+									</Text>
+									<Text variant="meta" tone="muted">
+										{point.latitude.toFixed(5)}, {point.longitude.toFixed(5)}
+									</Text>
+								</View>
+								<PressableScale
+									accessibilityRole="button"
 									onPress={() => {
-										const point = `${peer.latitude},${peer.longitude}`;
+										const coordinates = `${point.latitude},${point.longitude}`;
 										void Linking.openURL(
 											Platform.OS === "ios"
-												? `https://maps.apple.com/?ll=${point}`
-												: `https://www.google.com/maps/search/?api=1&query=${point}`,
+												? `https://maps.apple.com/?ll=${coordinates}&q=Shared+location`
+												: `https://www.google.com/maps/search/?api=1&query=${coordinates}`,
 										).catch(() => setError("Could not open Maps."));
 									}}
-								/>
+								>
+									<View className="flex-row items-center justify-center gap-2 rounded-xl bg-raised px-4 py-3">
+										<Ionicons
+											name="map-outline"
+											size={18}
+											color={colors.foreground}
+										/>
+										<Text variant="label">Open in Maps</Text>
+										<Ionicons
+											name="open-outline"
+											size={16}
+											color={colors.muted}
+										/>
+									</View>
+								</PressableScale>
 							</>
 						) : (
 							<Text variant="caption">
 								{name} hasn’t shared a location with you.
 							</Text>
 						)}
-						{own ? (
-							<Text>
+						{activeOwn ? (
+							<Text variant="caption" tone="muted">
 								You’re sharing with {name}{" "}
-								{own.expiresAt
-									? `until ${new Date(own.expiresAt).toLocaleString()}`
+								{activeOwn.expiresAt
+									? `until ${new Date(activeOwn.expiresAt).toLocaleString()}`
 									: "until you stop"}
 								.
 							</Text>
@@ -137,7 +231,7 @@ export default function LiveLocationSheet({
 						)}
 					</>
 				)}
-				{nativeBuild && !apiUnavailable && (own || status.isError) && (
+				{nativeBuild && !apiUnavailable && (activeOwn || status.isError) && (
 					<Button
 						disabled={busy}
 						label="Stop sharing my location"
@@ -151,7 +245,7 @@ export default function LiveLocationSheet({
 						{error}
 					</Text>
 				)}
-			</View>
+			</ScrollView>
 		</Sheet>
 	);
 }
