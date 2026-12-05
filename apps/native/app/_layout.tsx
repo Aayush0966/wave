@@ -33,6 +33,7 @@ import { callsSupported, listenForCalls } from "@/lib/call-client";
 import { initLogger, logError, logInfo } from "@/lib/logger";
 import { palette, useTheme } from "@/lib/theme";
 import { TRPCProvider } from "@/lib/trpc-client";
+import { getUpdateLabel } from "@/lib/update-info";
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -119,6 +120,16 @@ export default function RootLayout() {
 			void SplashScreen.hideAsync();
 		}
 	}, [ready]);
+	// Backstop: if the root view never lays out (so onLayout never fires),
+	// the splash would stick forever. Hide it after 5s anyway so the
+	// loading state is at least visible instead of a black screen.
+	useEffect(() => {
+		if (ready) return;
+		const timer = setTimeout(() => {
+			void SplashScreen.hideAsync();
+		}, 5_000);
+		return () => clearTimeout(timer);
+	}, [ready]);
 	useEffect(() => {
 		if (ready && userId) return listenForCalls(userId);
 	}, [ready, userId]);
@@ -180,13 +191,19 @@ export default function RootLayout() {
 						Check your connection and try again.
 					</Text>
 					<Button label="Retry" onPress={() => void retryStartup()} />
+					<Text variant="caption" tone="subtle">
+						{getUpdateLabel()}
+					</Text>
 				</View>
 			) : (
-				<View className="flex-1 items-center justify-center">
+				<View className="flex-1 items-center justify-center gap-4">
 					<ActivityIndicator
 						accessibilityLabel="Opening Wave"
 						color={colors.accent}
 					/>
+					<Text variant="caption" tone="subtle">
+						{getUpdateLabel()}
+					</Text>
 				</View>
 			)}
 		</GestureHandlerRootView>
