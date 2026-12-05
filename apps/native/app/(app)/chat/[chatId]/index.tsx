@@ -15,7 +15,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import ChatHeader from "@/components/chat/ChatHeader";
 import ConversationSettings from "@/components/chat/ConversationSettings";
 import ConversationWallpaper from "@/components/chat/ConversationWallpaper";
-import LiveLocationSheet from "@/components/chat/LiveLocationSheet";
+import LiveLocationSheet, {
+	type LocationMode,
+} from "@/components/chat/LiveLocationSheet";
 import type { BubbleRect } from "@/components/chat/Message";
 import MessageActions from "@/components/chat/MessageActions";
 import MessageComposer from "@/components/chat/MessageComposer";
@@ -73,7 +75,7 @@ export default function ChatScreen() {
 	);
 	const { preferences, update: updatePreference } = useChatPreferences(userId);
 	const preference = preferences[chatId];
-	const [locationOpen, setLocationOpen] = useState(false);
+	const [locationMode, setLocationMode] = useState<LocationMode | null>(null);
 	const [settingsOpen, setSettingsOpen] = useState(false);
 	const [actionTarget, setActionTarget] = useState<{
 		message: MessageFull;
@@ -291,19 +293,23 @@ export default function ChatScreen() {
 							: undefined
 					}
 					onLocation={
-						Platform.OS !== "web" && otherParticipant && !menuChat?.isBlocked
-							? () => setLocationOpen(true)
+						Platform.OS !== "web" &&
+						otherParticipant &&
+						chat.data?.chatParticipants.length === 2 &&
+						!menuChat?.isBlocked
+							? setLocationMode
 							: undefined
 					}
 					onUpdate={(change) => updatePreference(chatId, change)}
 					onClose={() => setSettingsOpen(false)}
 				/>
-				{locationOpen && !menuChat?.isBlocked && (
+				{locationMode && !menuChat?.isBlocked && (
 					<LiveLocationSheet
 						userId={userId}
 						chatId={chatId}
 						name={name}
-						onClose={() => setLocationOpen(false)}
+						mode={locationMode}
+						onClose={() => setLocationMode(null)}
 					/>
 				)}
 				{sender && (
