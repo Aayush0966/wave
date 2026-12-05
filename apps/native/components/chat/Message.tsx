@@ -2,7 +2,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import type { MessageFull } from "@wave/db";
 import { isEmojiMessage } from "@wave/db/schemas/message.schemas";
 import { useChatStore } from "@wave/state";
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import { Pressable, type PressableInstance, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
@@ -199,7 +199,9 @@ export function MessageBubble({
 					<View className="flex-row items-center gap-2">
 						<Ionicons
 							name={
-								message.callKind === "video" ? "videocam-outline" : "call-outline"
+								message.callKind === "video"
+									? "videocam-outline"
+									: "call-outline"
 							}
 							size={16}
 							color={ownBubble ? colors.bubbleOwnForeground : colors.foreground}
@@ -463,4 +465,4 @@ const Message = ({
 	);
 };
 
-export default Message;
+export default memo(Message);

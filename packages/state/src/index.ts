@@ -1,6 +1,7 @@
 export type { StoreApi, UseBoundStore } from "zustand";
 export { create } from "zustand";
 export { devtools } from "zustand/middleware";
+export { useShallow } from "zustand/react/shallow";
 export { startBrowserVoiceRecording } from "./browser-voice-recording";
 export type { Chat, ChatFallback } from "./chat.store";
 export { resolveChatSummary, useChatStore } from "./chat.store";

@@ -1,5 +1,23 @@
-export const chatThemes = ["wave", "ocean", "lavender", "rose"] as const;
-export const chatWallpapers = ["plain", "tide", "dusk", "sand"] as const;
+export const chatThemes = [
+	"wave",
+	"ocean",
+	"lavender",
+	"rose",
+	"ember",
+	"midnight",
+	"matcha",
+	"neon",
+] as const;
+export const chatWallpapers = [
+	"plain",
+	"tide",
+	"dusk",
+	"sand",
+	"aurora",
+	"clay",
+	"moss",
+	"ink",
+] as const;
 export const quickEmojiChoices = {
 	"👍": "Thumbs up",
 	"❤️": "Heart",
@@ -18,6 +36,8 @@ export type ChatPreference = {
 	theme?: ChatTheme;
 	wallpaper?: ChatWallpaper;
 	quickEmoji?: QuickEmoji;
+	hideQuickEmoji?: boolean;
+	sendOnEnter?: boolean;
 };
 export type ChatPreferences = Record<string, ChatPreference>;
 export const chatPreferenceKey = (userId: string) =>
@@ -52,6 +72,8 @@ export function parseChatPreferences(raw: string | null): ChatPreferences {
 							...(theme && { theme }),
 							...(wallpaper && { wallpaper }),
 							...(quickEmoji && { quickEmoji }),
+							...(value.hideQuickEmoji === true && { hideQuickEmoji: true }),
+							...(value.sendOnEnter === true && { sendOnEnter: true }),
 						},
 					];
 				}),

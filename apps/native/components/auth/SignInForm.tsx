@@ -130,6 +130,7 @@ export default function SignInForm() {
 						label="Password"
 						placeholder="At least 8 characters"
 						secureTextEntry
+						passwordToggle
 						autoComplete="current-password"
 						textContentType="password"
 						returnKeyType="go"
