@@ -1,0 +1,11 @@
+# 05 — Activity tab: sent/received counts load.
+# Prerequisite: signed in.
+appId: host.exp.exponent
+---
+- runFlow:
+    file: _open-app.yaml
+- tapOn: "Activity"
+- extendedWaitUntil:
+    visible: "Messages sent"
+    timeout: 30000
+- assertVisible: "Messages received"

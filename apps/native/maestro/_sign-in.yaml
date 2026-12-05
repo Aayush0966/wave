@@ -1,0 +1,16 @@
+# Sub-flow: sign in with the test account.
+# Run by 01-auth-sign-in.yaml when the "Welcome back" screen is visible.
+# Needs env vars: MAESTRO_TEST_EMAIL, MAESTRO_TEST_PASSWORD
+# (set them in the shell before running maestro test).
+# NOTE: Maestro requires an appId in every flow file, helpers included.
+appId: host.exp.exponent
+---
+- tapOn: "Email"
+- inputText: ${MAESTRO_TEST_EMAIL}
+- tapOn: "Password"
+- inputText: ${MAESTRO_TEST_PASSWORD}
+- hideKeyboard
+- tapOn: "Sign in"
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 60000

@@ -1,0 +1,15 @@
+# 02 — Chats tab: list, search field, and the New message sheet.
+# Prerequisite: signed in (run 01 first, or sign in manually in Expo Go).
+appId: host.exp.exponent
+---
+- runFlow:
+    file: _open-app.yaml
+- assertVisible: "Search conversations"
+- assertVisible: "New message"
+- tapOn: "New message"
+- assertVisible: "Search by username"
+- assertVisible: "Start a conversation"
+# NOTE: Android back does NOT close this modal (verified 2026-12-02:
+# Maestro's back press left the sheet open). Close with the X instead.
+- tapOn: "Close"
+- assertVisible: "Chats"

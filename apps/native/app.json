@@ -40,7 +40,8 @@
         "android.permission.RECEIVE_BOOT_COMPLETED",
         "android.permission.FOREGROUND_SERVICE_LOCATION",
         "android.permission.POST_NOTIFICATIONS"
-      ]
+      ],
+      "versionCode": 13
     },
     "web": {
       "output": "static",
@@ -119,13 +120,13 @@
         "enforceContrast": false
       },
       "eas": {
-        "projectId": "b2aa2c49-9482-400a-b063-7129554a9c44"
+        "projectId": "1d520567-3743-42bc-a1d2-5ae7ddc6c119"
       }
     },
-    "owner": "aayushx699",
+    "owner": "lowkey69",
     "runtimeVersion": "1.0.1",
     "updates": {
-      "url": "https://u.expo.dev/b2aa2c49-9482-400a-b063-7129554a9c44"
+      "url": "https://u.expo.dev/1d520567-3743-42bc-a1d2-5ae7ddc6c119"
     }
   }
 }

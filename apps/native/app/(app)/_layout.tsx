@@ -2,6 +2,7 @@ import { Stack } from "expo-router";
 import { useEffect } from "react";
 import { useChatList } from "@/hooks/useChatList";
 import { pusherClient } from "@/lib/pusher-client";
+import { logError, logInfo } from "@/lib/logger";
 
 export default function AppLayout() {
 	// Realtime for the whole chat list stays mounted on every signed-in screen.
@@ -9,10 +10,26 @@ export default function AppLayout() {
 	// Signing out disconnects realtime; signing back in reconnects it.
 	useEffect(() => {
 		pusherClient.connect();
+		const connection = pusherClient.connection;
+		const onStateChange = (states: { previous: string; current: string }) =>
+			logInfo("realtime", `Realtime ${states.previous} → ${states.current}`);
+		const onError = (error: unknown) =>
+			logError(
+				"realtime",
+				"Realtime connection error",
+				error instanceof Error ? error.message : String(error),
+			);
+		connection.bind("state_change", onStateChange);
+		connection.bind("error", onError);
+		return () => {
+			connection.unbind("state_change", onStateChange);
+			connection.unbind("error", onError);
+		};
 	}, []);
 	return (
 		<Stack screenOptions={{ headerShown: false }}>
 			<Stack.Screen name="(tabs)" />
+			<Stack.Screen name="logs" />
 			<Stack.Screen name="chat/[chatId]/index" />
 			<Stack.Screen
 				name="chat/[chatId]/search"

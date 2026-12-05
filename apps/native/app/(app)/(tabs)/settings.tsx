@@ -1,5 +1,5 @@
 import Constants from "expo-constants";
-import { useFocusEffect } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useCallback } from "react";
 import { Platform, View } from "react-native";
 import PageContent from "@/components/dashboard/PageContent";
@@ -10,6 +10,7 @@ import BannerSetting from "@/components/settings/BannerSetting";
 import BiometricSetting from "@/components/settings/BiometricSetting";
 import BlockedPeople from "@/components/settings/BlockedPeople";
 import HapticsSetting from "@/components/settings/HapticsSetting";
+import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import { checkForNativeUpdate } from "@/lib/native-update";
 
@@ -72,6 +73,19 @@ export default function SettingsScreen() {
 					<AppUpdatesSetting />
 				</Section>
 			)}
+			<Section title="Diagnostics">
+				<Text variant="caption" tone="muted">
+					Wave records what it does from startup, so you can see why
+					something failed.
+				</Text>
+				<View className="mt-3">
+					<Button
+						label="View app logs"
+						variant="secondary"
+						onPress={() => router.push("/logs")}
+					/>
+				</View>
+			</Section>
 			<Text variant="meta" tone="subtle" className="mt-8 text-center">
 				Wave {Constants.expoConfig?.version ?? ""}
 			</Text>
