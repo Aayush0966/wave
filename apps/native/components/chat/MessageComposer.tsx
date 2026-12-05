@@ -14,6 +14,7 @@ import { useIsFocused } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
 	Platform,
+	Pressable,
 	TextInput,
 	type TextInputInstance,
 	View,
@@ -21,9 +22,12 @@ import {
 import { KeyboardController } from "react-native-keyboard-controller";
 import Animated, {
 	Easing,
+	FadeIn,
 	FadeInDown,
+	FadeOut,
 	FadeOutDown,
 	interpolateColor,
+	LinearTransition,
 	useAnimatedStyle,
 	useDerivedValue,
 	useSharedValue,
@@ -212,6 +216,8 @@ const MessageComposer = ({
 	);
 	const [file, setFile] = useState<PickedMedia | null>(null);
 	const [content, setContent] = useState("");
+	const [showTools, setShowTools] = useState(false);
+	const [isMultiline, setIsMultiline] = useState(false);
 	const failed = useFailedSends(senderId);
 	const [emojiOpen, setEmojiOpen] = useState(false);
 	const [picking, setPicking] = useState(false);
@@ -285,6 +291,8 @@ const MessageComposer = ({
 	const changeContent = (value: string) => {
 		if (value === content) return;
 		setContent(value);
+		if (!value.length) setIsMultiline(false);
+		if (showTools) setShowTools(false);
 		sendGate.resetDraft();
 		if (!value.trim()) {
 			stopTyping();
@@ -350,6 +358,8 @@ const MessageComposer = ({
 		setEmojiOpen(false);
 		setFile(null);
 		setContent("");
+		setShowTools(false);
+		setIsMultiline(false);
 		if (edit) useChatStore.getState().setEditDraft(chatId, null);
 		else if (reply) useChatStore.getState().setReplyDraft(chatId, null);
 		haptics.send();
@@ -571,41 +581,79 @@ const MessageComposer = ({
 					/>
 				</View>
 			) : (
-				<View className="flex-row items-end gap-1 px-2 py-2">
-					<View className="flex-row">
-						<IconButton
-							icon="mic-outline"
-							label="Record voice message"
-							size={21}
-							tone="muted"
-							disabled={blocked || !!edit || !!file || picking}
-							onPress={() => {
-								emojiRequest.current++;
-								setEmojiOpen(false);
-								inputRef.current?.blur();
-								pausePlayingVoice();
-								void voice.start();
-							}}
-						/>
-						<IconButton
-							icon="camera-outline"
-							label="Take photo"
-							size={21}
-							tone="muted"
-							disabled={blocked || !!edit || picking}
-							onPress={() => void openMedia("camera")}
-						/>
-						<IconButton
-							icon="image-outline"
-							label="Share photo or video"
-							size={20}
-							tone="muted"
-							disabled={blocked || !!edit || picking}
-							onPress={() => void openMedia("library")}
-						/>
-					</View>
+				<Animated.View
+					layout={LinearTransition.duration(180).easing(
+						Easing.out(Easing.cubic),
+					)}
+					className="flex-row items-end gap-1.5 px-2.5 py-2"
+				>
+					{content.length > 0 && !showTools ? (
+						<Animated.View
+							key="tools-collapsed"
+							entering={FadeIn.duration(140)}
+							exiting={FadeOut.duration(100)}
+							className="pb-0.5"
+						>
+							<Pressable
+								accessibilityRole="button"
+								accessibilityLabel="Show voice and media buttons"
+								onPress={() => {
+									haptics.tap();
+									setShowTools(true);
+								}}
+								className="h-10 w-8 items-center justify-center rounded-full bg-raised active:opacity-70"
+							>
+								<Ionicons
+									name="chevron-forward"
+									size={18}
+									color={colors.muted}
+								/>
+							</Pressable>
+						</Animated.View>
+					) : (
+						<Animated.View
+							key="tools-expanded"
+							entering={FadeIn.duration(140)}
+							exiting={FadeOut.duration(100)}
+							className="flex-row pb-0.5"
+						>
+							<IconButton
+								icon="mic-outline"
+								label="Record voice message"
+								size={21}
+								tone="muted"
+								disabled={blocked || !!edit || !!file || picking}
+								onPress={() => {
+									emojiRequest.current++;
+									setEmojiOpen(false);
+									inputRef.current?.blur();
+									pausePlayingVoice();
+									void voice.start();
+								}}
+							/>
+							<IconButton
+								icon="camera-outline"
+								label="Take photo"
+								size={21}
+								tone="muted"
+								disabled={blocked || !!edit || picking}
+								onPress={() => void openMedia("camera")}
+							/>
+							<IconButton
+								icon="image-outline"
+								label="Share photo or video"
+								size={20}
+								tone="muted"
+								disabled={blocked || !!edit || picking}
+								onPress={() => void openMedia("library")}
+							/>
+						</Animated.View>
+					)}
 					<Animated.View
-						className="flex-1 flex-row items-end rounded-[22px] border bg-raised pl-2.5"
+						layout={LinearTransition.duration(180).easing(
+							Easing.out(Easing.cubic),
+						)}
+						className={`flex-1 flex-row items-end border bg-raised pr-1 pl-4 ${isMultiline ? "rounded-2xl" : "rounded-[22px]"}`}
 						style={inputStyle}
 					>
 						<TextInput
@@ -614,6 +662,11 @@ const MessageComposer = ({
 							accessibilityLabel="Message"
 							value={content}
 							onChangeText={changeContent}
+							onContentSizeChange={(event) => {
+								const nextMultiline = event.nativeEvent.contentSize.height > 48;
+								if (nextMultiline !== isMultiline)
+									setIsMultiline(nextMultiline);
+							}}
 							onSelectionChange={(event) => {
 								selection.current = event.nativeEvent.selection;
 							}}
@@ -641,52 +694,61 @@ const MessageComposer = ({
 										? "Edit message…"
 										: file
 											? "Add a caption…"
-											: "Message"
+											: "Message…"
 							}
 							placeholderTextColor={colors.subtle}
 							selectionColor={colors.accent}
-							className="flex-1 py-2.5 font-sans text-base text-foreground"
+							textAlignVertical={isMultiline ? "top" : "center"}
+							className="flex-1 font-sans text-base text-foreground"
 							style={{
-								minHeight: 44,
-								maxHeight: 132,
+								minHeight: 42,
+								maxHeight: 164,
+								lineHeight: 22,
+								paddingTop: 10,
+								paddingBottom: 10,
+								paddingRight: 4,
 								includeFontPadding: false,
 							}}
 						/>
-						<IconButton
-							icon={emojiOpen ? "happy" : "happy-outline"}
-							label={
-								emojiOpen
-									? "Close emoji and GIF picker"
-									: "Open emoji and GIF picker"
-							}
-							tone={emojiOpen ? "accent" : "muted"}
-							disabled={blocked}
-							onPress={() => {
-								const request = ++emojiRequest.current;
-								if (emojiOpen) {
-									setEmojiOpen(false);
-									return;
+						<View className="pb-0.5">
+							<IconButton
+								icon={emojiOpen ? "happy" : "happy-outline"}
+								label={
+									emojiOpen
+										? "Close emoji and GIF picker"
+										: "Open emoji and GIF picker"
 								}
-								if (Platform.OS !== "web" && KeyboardController.isVisible()) {
-									void KeyboardController.dismiss().then(() => {
-										if (request === emojiRequest.current) setEmojiOpen(true);
-									});
-								} else {
-									inputRef.current?.blur();
-									setEmojiOpen(true);
-								}
-							}}
-						/>
+								tone={emojiOpen ? "accent" : "muted"}
+								disabled={blocked}
+								onPress={() => {
+									const request = ++emojiRequest.current;
+									if (emojiOpen) {
+										setEmojiOpen(false);
+										return;
+									}
+									if (Platform.OS !== "web" && KeyboardController.isVisible()) {
+										void KeyboardController.dismiss().then(() => {
+											if (request === emojiRequest.current) setEmojiOpen(true);
+										});
+									} else {
+										inputRef.current?.blur();
+										setEmojiOpen(true);
+									}
+								}}
+							/>
+						</View>
 					</Animated.View>
-					<ComposerAction
-						showSend={showSend || !quickEmoji}
-						disabled={
-							blocked || picking || ((!!edit || !quickEmoji) && !hasDraft)
-						}
-						quickEmoji={quickEmoji}
-						onPress={() => handleSubmit(showSend ? "draft" : "emoji")}
-					/>
-				</View>
+					<View className="pb-0.5">
+						<ComposerAction
+							showSend={showSend || !quickEmoji}
+							disabled={
+								blocked || picking || ((!!edit || !quickEmoji) && !hasDraft)
+							}
+							quickEmoji={quickEmoji}
+							onPress={() => handleSubmit(showSend ? "draft" : "emoji")}
+						/>
+					</View>
+				</Animated.View>
 			)}
 		</View>
 	);

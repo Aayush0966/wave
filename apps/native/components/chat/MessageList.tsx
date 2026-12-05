@@ -76,6 +76,7 @@ type MessageListProps = {
 	participantNames: Readonly<Record<string, string>>;
 	participantPhotos: Readonly<Record<string, string | null>>;
 	otherName: string;
+	otherImage?: string | null;
 	selectedMessageId?: string;
 	onOpenActions: (message: MessageFull, rect: BubbleRect) => void;
 };
@@ -89,6 +90,7 @@ const MessageList = ({
 	participantNames,
 	participantPhotos,
 	otherName,
+	otherImage,
 	selectedMessageId,
 	onOpenActions,
 }: MessageListProps) => {
@@ -269,7 +271,7 @@ const MessageList = ({
 											>
 												<Avatar
 													name={name}
-													image={participantPhotos[readerId]}
+													image={participantPhotos[readerId] ?? otherImage}
 													size="receipt"
 												/>
 											</Animated.View>

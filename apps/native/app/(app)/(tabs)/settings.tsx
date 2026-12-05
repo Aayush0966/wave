@@ -13,6 +13,7 @@ import HapticsSetting from "@/components/settings/HapticsSetting";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import { checkForNativeUpdate } from "@/lib/native-update";
+import { pushOnce } from "@/lib/navigation";
 
 function Section({
 	title,
@@ -75,14 +76,14 @@ export default function SettingsScreen() {
 			)}
 			<Section title="Diagnostics">
 				<Text variant="caption" tone="muted">
-					Wave records what it does from startup, so you can see why
-					something failed.
+					Wave records what it does from startup, so you can see why something
+					failed.
 				</Text>
 				<View className="mt-3">
 					<Button
 						label="View app logs"
 						variant="secondary"
-						onPress={() => router.push("/logs")}
+						onPress={() => pushOnce("logs", () => router.push("/logs"))}
 					/>
 				</View>
 			</Section>

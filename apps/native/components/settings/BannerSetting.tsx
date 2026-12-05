@@ -1,9 +1,12 @@
+import { useState } from "react";
 import { Linking, Platform, Switch, View } from "react-native";
+import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import { usePushStatus } from "@/hooks/useMobileServices";
 import { usePreferencesStore } from "@/lib/appearance";
 import { useTheme } from "@/lib/theme";
 import { toast } from "@/lib/toast";
+import { trpc } from "@/lib/trpc-client";
 
 const pushStatusText = {
 	checking: "Checking push notifications…",
@@ -26,6 +29,18 @@ export default function BannerSetting() {
 	const enabled = usePreferencesStore((state) => state.bannersEnabled);
 	const setEnabled = usePreferencesStore((state) => state.setBannersEnabled);
 	const pushStatus = usePushStatus((state) => state.status);
+	const [testFeedback, setTestFeedback] = useState<{
+		ok: boolean;
+		message: string;
+	} | null>(null);
+	const sendTest = trpc.push.sendTest.useMutation({
+		onSuccess: (result) => setTestFeedback(result),
+		onError: (error) =>
+			setTestFeedback({
+				ok: false,
+				message: error.message || "Could not send a test notification.",
+			}),
+	});
 	return (
 		<>
 			<View className="flex-row items-center justify-between gap-4">
@@ -46,22 +61,46 @@ export default function BannerSetting() {
 				/>
 			</View>
 			{Platform.OS !== "web" && (
-				<View className="mt-3 gap-1">
+				<View className="mt-3 gap-2">
 					<Text variant="caption" tone="muted">
 						{pushStatusText[pushStatus]}
 					</Text>
-					<Text
-						variant="label"
-						tone="accent"
-						accessibilityRole="button"
-						onPress={() =>
-							void Linking.openSettings().catch(() =>
-								toast.error("Could not open device settings."),
-							)
-						}
-					>
-						Device notification settings
-					</Text>
+					<View className="flex-row flex-wrap items-center gap-3">
+						<Text
+							variant="label"
+							tone="accent"
+							accessibilityRole="button"
+							onPress={() =>
+								void Linking.openSettings().catch(() =>
+									toast.error("Could not open device settings."),
+								)
+							}
+						>
+							Device notification settings
+						</Text>
+						{pushStatus === "registered" && (
+							<Button
+								label="Send test push"
+								pendingLabel="Sending…"
+								variant="secondary"
+								compact
+								pending={sendTest.isPending}
+								onPress={() => {
+									setTestFeedback(null);
+									sendTest.mutate();
+								}}
+							/>
+						)}
+					</View>
+					{testFeedback && (
+						<Text
+							variant="caption"
+							tone={testFeedback.ok ? "accent" : "danger"}
+							accessibilityRole="alert"
+						>
+							{testFeedback.message}
+						</Text>
+					)}
 				</View>
 			)}
 		</>

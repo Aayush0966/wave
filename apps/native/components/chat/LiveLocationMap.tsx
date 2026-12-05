@@ -1,9 +1,19 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Image } from "expo-image";
-import { useState } from "react";
-import { Linking, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Linking, Pressable, View } from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import { runOnJS } from "react-native-reanimated";
+import { Avatar } from "@/components/ui/Avatar";
 import { Text } from "@/components/ui/Text";
-import { type Coordinates, mapHeight, mapViewport } from "@/lib/location-map";
+import {
+	type Coordinates,
+	mapHeight,
+	mapViewport,
+	maxMapZoom,
+	minMapZoom,
+} from "@/lib/location-map";
+import { useTheme } from "@/lib/theme";
 
 const tileHeaders = {
 	"User-Agent": "Wave (+https://github.com/Aayush0966/wave)",
@@ -11,107 +21,263 @@ const tileHeaders = {
 
 export const locationColors = { own: "#0F766E", peer: "#1D4ED8" };
 
-export function LiveLocationMap({
-	points,
+export type MapPinPoint = Coordinates & {
+	person: keyof typeof locationColors;
+	name: string;
+	image?: string | null;
+};
+
+function MapControl({
+	icon,
+	label,
+	disabled = false,
+	onPress,
 }: {
-	points: (Coordinates & { person: keyof typeof locationColors })[];
+	icon: React.ComponentProps<typeof Ionicons>["name"];
+	label: string;
+	disabled?: boolean;
+	onPress: () => void;
 }) {
+	const { colors } = useTheme();
+	return (
+		<Pressable
+			accessibilityRole="button"
+			accessibilityLabel={label}
+			accessibilityState={{ disabled }}
+			disabled={disabled}
+			onPress={onPress}
+			className="h-9 w-9 items-center justify-center active:bg-raised"
+			style={{ opacity: disabled ? 0.38 : 1 }}
+		>
+			<Ionicons name={icon} size={18} color={colors.foreground} />
+		</Pressable>
+	);
+}
+
+export function LiveLocationMap({ points }: { points: MapPinPoint[] }) {
+	const { colors } = useTheme();
 	const [width, setWidth] = useState(0);
 	const [failedTile, setFailedTile] = useState<string>();
-	const viewport = mapViewport(points, width);
+	const [zoomDelta, setZoomDelta] = useState(0);
+	const [pan, setPan] = useState({ x: 0, y: 0 });
+	const panStart = useRef({ x: 0, y: 0 });
+	const pointCount = points.length;
+
+	// Reset manual pan/zoom only when the number of visible pins changes.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: intentional reset on pin count change
+	useEffect(() => {
+		setPan({ x: 0, y: 0 });
+		setZoomDelta(0);
+	}, [pointCount]);
+
+	const viewport = mapViewport(points, width, {
+		zoomDelta,
+		panX: pan.x,
+		panY: pan.y,
+	});
 	const [start, end] = viewport?.pins ?? [];
 	const dx = start && end ? end.x - start.x : 0;
 	const dy = start && end ? end.y - start.y : 0;
 	const length = Math.hypot(dx, dy);
+	const adjusted = pan.x !== 0 || pan.y !== 0 || zoomDelta !== 0;
+
+	const updatePan = (tx: number, ty: number) => {
+		setPan({ x: panStart.current.x + tx, y: panStart.current.y + ty });
+	};
+	const startPan = () => {
+		panStart.current = pan;
+	};
+	const zoomBy = (step: number) => {
+		if (!viewport) return;
+		const nextZoom = Math.max(
+			minMapZoom,
+			Math.min(maxMapZoom, viewport.zoom + step),
+		);
+		const actualStep = nextZoom - viewport.zoom;
+		if (!actualStep) return;
+		const factor = 2 ** actualStep;
+		setPan((current) => ({ x: current.x * factor, y: current.y * factor }));
+		setZoomDelta(nextZoom - viewport.baseZoom);
+	};
+
+	const drag = Gesture.Pan()
+		.minDistance(4)
+		.onStart(() => {
+			runOnJS(startPan)();
+		})
+		.onUpdate((event) => {
+			runOnJS(updatePan)(event.translationX, event.translationY);
+		});
+	const doubleTap = Gesture.Tap()
+		.numberOfTaps(2)
+		.onEnd(() => {
+			runOnJS(zoomBy)(1);
+		});
+	const gestures = Gesture.Simultaneous(drag, doubleTap);
+
 	return (
-		<View
-			className="overflow-hidden rounded-2xl border border-border bg-raised"
-			style={{ height: mapHeight }}
-			onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
-		>
-			{viewport?.tiles.map((tile) => (
-				<Image
-					key={tile.key}
-					source={{ uri: tile.uri, headers: tileHeaders }}
-					cachePolicy="memory-disk"
-					transition={150}
-					accessible={false}
-					onError={() => setFailedTile(tile.uri)}
-					onLoad={() =>
-						setFailedTile((failed) =>
-							failed === tile.uri ? undefined : failed,
-						)
-					}
-					style={{
-						position: "absolute",
-						width: viewport.tilePixels,
-						height: viewport.tilePixels,
-						left: tile.left,
-						top: tile.top,
-					}}
-				/>
-			))}
-			{start && end && length > 0 && (
-				<View
-					pointerEvents="none"
-					style={{
-						position: "absolute",
-						width: length,
-						height: 2,
-						left: (start.x + end.x - length) / 2,
-						top: (start.y + end.y) / 2 - 1,
-						backgroundColor: "#334155",
-						transform: [{ rotate: `${Math.atan2(dy, dx)}rad` }],
-					}}
-				/>
-			)}
-			{viewport?.pins.map(({ x, y }, index) => {
-				const point = points[index];
-				if (!point) return null;
-				const size = end && length < 18 && index === 1 ? 16 : 28;
-				return (
-					<View
-						key={point.person}
-						pointerEvents="none"
-						className="absolute items-center justify-center rounded-full border-2 border-white"
+		<GestureDetector gesture={gestures}>
+			<View
+				className="overflow-hidden rounded-2xl border border-border bg-raised"
+				style={{ height: mapHeight }}
+				onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+			>
+				{viewport?.tiles.map((tile) => (
+					<Image
+						key={tile.key}
+						source={{ uri: tile.uri, headers: tileHeaders }}
+						cachePolicy="memory-disk"
+						transition={120}
+						accessible={false}
+						onError={() => setFailedTile(tile.uri)}
+						onLoad={() =>
+							setFailedTile((failed) =>
+								failed === tile.uri ? undefined : failed,
+							)
+						}
 						style={{
-							left: x - size / 2,
-							top: y - size / 2,
-							width: size,
-							height: size,
-							backgroundColor: locationColors[point.person],
+							position: "absolute",
+							width: viewport.tilePixels,
+							height: viewport.tilePixels,
+							left: tile.left,
+							top: tile.top,
 						}}
+					/>
+				))}
+				{start && end && length > 0 && (
+					<View
+						pointerEvents="none"
+						style={{
+							position: "absolute",
+							width: length,
+							height: 2.5,
+							left: (start.x + end.x - length) / 2,
+							top: (start.y + end.y) / 2 - 1.25,
+							backgroundColor: colors.accent,
+							opacity: 0.75,
+							transform: [{ rotate: `${Math.atan2(dy, dx)}rad` }],
+						}}
+					/>
+				)}
+				{viewport?.pins.map(({ x, y }, index) => {
+					const point = points[index];
+					if (!point) return null;
+					const close = !!end && length < 34;
+					const offset = close ? (index === 0 ? -10 : 10) : 0;
+					const color = locationColors[point.person];
+					const shortName =
+						point.person === "own"
+							? "You"
+							: point.name.trim().split(/\s+/)[0] || "Friend";
+					return (
+						<View
+							key={point.person}
+							pointerEvents="none"
+							style={{
+								position: "absolute",
+								left: x + offset - 28,
+								top: y - 20,
+								width: 56,
+								alignItems: "center",
+								zIndex: point.person === "own" ? 2 : 1,
+							}}
+						>
+							<View
+								style={{
+									padding: 2.5,
+									borderRadius: 999,
+									backgroundColor: color,
+									borderWidth: 2,
+									borderColor: "#FFFFFF",
+									shadowColor: "#000",
+									shadowOpacity: 0.28,
+									shadowRadius: 5,
+									shadowOffset: { width: 0, height: 2 },
+									elevation: 5,
+								}}
+							>
+								<Avatar name={point.name} image={point.image} size="sm" />
+							</View>
+							<View
+								style={{
+									marginTop: 3,
+									paddingHorizontal: 6,
+									paddingVertical: 1.5,
+									borderRadius: 999,
+									backgroundColor: color,
+								}}
+							>
+								<Text
+									variant="meta"
+									numberOfLines={1}
+									style={{ color: "#FFFFFF", fontSize: 10, lineHeight: 13 }}
+								>
+									{shortName}
+								</Text>
+							</View>
+						</View>
+					);
+				})}
+				<View
+					className="absolute top-2.5 right-2.5 overflow-hidden rounded-xl border border-border bg-surface"
+					style={{
+						shadowColor: "#000",
+						shadowOpacity: 0.14,
+						shadowRadius: 8,
+						shadowOffset: { width: 0, height: 2 },
+						elevation: 4,
+					}}
+				>
+					<MapControl
+						icon="add"
+						label="Zoom in"
+						disabled={!viewport?.canZoomIn}
+						onPress={() => zoomBy(1)}
+					/>
+					<View className="h-px bg-border" />
+					<MapControl
+						icon="remove"
+						label="Zoom out"
+						disabled={!viewport?.canZoomOut}
+						onPress={() => zoomBy(-1)}
+					/>
+					{adjusted && (
+						<>
+							<View className="h-px bg-border" />
+							<MapControl
+								icon="locate-outline"
+								label="Recenter map"
+								onPress={() => {
+									setPan({ x: 0, y: 0 });
+									setZoomDelta(0);
+								}}
+							/>
+						</>
+					)}
+				</View>
+				{viewport?.tiles.some((tile) => tile.uri === failedTile) && (
+					<Text
+						variant="meta"
+						className="absolute top-2.5 left-2.5 rounded-md bg-surface px-2 py-1"
 					>
-						<Ionicons
-							name={point.person === "own" ? "navigate" : "person"}
-							color="white"
-							size={size === 16 ? 8 : 13}
-						/>
-					</View>
-				);
-			})}
-			{viewport?.tiles.some((tile) => tile.uri === failedTile) && (
-				<Text
-					variant="meta"
-					className="absolute top-2 left-2 rounded-md bg-surface px-2 py-1"
-				>
-					Map tiles unavailable
-				</Text>
-			)}
-			{!!viewport?.tiles.length && (
-				<Text
-					variant="meta"
-					accessibilityRole="link"
-					className="absolute right-0 bottom-0 rounded-tl-md bg-surface px-2 py-0.5"
-					onPress={() =>
-						void Linking.openURL(
-							"https://www.openstreetmap.org/copyright",
-						).catch(() => {})
-					}
-				>
-					© OpenStreetMap contributors
-				</Text>
-			)}
-		</View>
+						Map tiles unavailable
+					</Text>
+				)}
+				{!!viewport?.tiles.length && (
+					<Text
+						variant="meta"
+						accessibilityRole="link"
+						className="absolute right-0 bottom-0 rounded-tl-md bg-surface/90 px-2 py-0.5"
+						onPress={() =>
+							void Linking.openURL(
+								"https://www.openstreetmap.org/copyright",
+							).catch(() => {})
+						}
+					>
+						© OpenStreetMap contributors
+					</Text>
+				)}
+			</View>
+		</GestureDetector>
 	);
 }

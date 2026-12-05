@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SearchField } from "@/components/ui/SearchField";
 import { Text } from "@/components/ui/Text";
+import { openChat, pushOnce } from "@/lib/navigation";
 import { useTheme } from "@/lib/theme";
 
 export default function PeopleList({ chats }: { chats: Chat[] }) {
@@ -53,12 +54,7 @@ export default function PeopleList({ chats }: { chats: Chat[] }) {
 							<Pressable
 								accessibilityRole="button"
 								accessibilityLabel={`${chat.name || "Unknown"}, ${chat.blockedByMe ? "blocked" : isOnline(chat) ? "online" : "open conversation"}`}
-								onPress={() =>
-									router.push({
-										pathname: "/chat/[chatId]",
-										params: { chatId: chat.id },
-									})
-								}
+								onPress={() => openChat(chat.id)}
 								className="-mx-5 flex-row items-center gap-3.5 px-5 py-3 active:bg-raised"
 							>
 								<Avatar
@@ -106,7 +102,9 @@ export default function PeopleList({ chats }: { chats: Chat[] }) {
 						<Button
 							label="New message"
 							compact
-							onPress={() => router.push("/new-message")}
+							onPress={() =>
+								pushOnce("new-message", () => router.push("/new-message"))
+							}
 						/>
 					)}
 				</EmptyState>

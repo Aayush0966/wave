@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useChatRoom } from "../../../hooks/useChatRoom";
 import { useLoadOlderMessages } from "../../../hooks/useLoadOlderMessages";
+import PersonAvatar from "../PersonAvatar";
 import Message from "./Message";
 
 type MessageListType = {
@@ -14,9 +15,33 @@ type MessageListType = {
 	chatId: string;
 	initialHasMore: boolean;
 	cursor: string | null | undefined;
+	participantNames?: Readonly<Record<string, string>>;
+	participantPhotos?: Readonly<Record<string, string | null>>;
 };
 const GhostAnimation = dynamic(() => import("../GhostAnimation"));
 const EMPTY_IDS: string[] = [];
+
+function latestReadReceipts(messages: MessageFull[], senderId: string) {
+	const assigned = new Set([senderId]);
+	const markers = new Map<string, string[]>();
+	for (let i = messages.length - 1; i >= 0; i--) {
+		const message = messages[i];
+		if (
+			!message ||
+			message.senderId !== senderId ||
+			message.deletedBy.some((d) => d.deleteType === "EVERYONE")
+		)
+			continue;
+		const readers: string[] = [];
+		for (const { chatParticipantId } of message.seenBy) {
+			if (assigned.has(chatParticipantId)) continue;
+			assigned.add(chatParticipantId);
+			readers.push(chatParticipantId);
+		}
+		if (readers.length) markers.set(message.id, readers);
+	}
+	return markers;
+}
 
 const MessageList = ({
 	initialMessages,
@@ -24,6 +49,8 @@ const MessageList = ({
 	chatId,
 	initialHasMore,
 	cursor,
+	participantNames = {},
+	participantPhotos = {},
 }: MessageListType) => {
 	const contentRef = useRef<HTMLDivElement>(null);
 	const followBottom = useRef(true);
@@ -56,6 +83,10 @@ const MessageList = ({
 	const [finding, setFinding] = useState(false);
 	const previousMessageIds = useRef(new Set<string>());
 	const newestMessageId = messages.at(-1)?.id;
+	const readReceipts = useMemo(
+		() => latestReadReceipts(messages, senderId),
+		[messages, senderId],
+	);
 
 	useChatRoom(chatId, senderId, messages);
 
@@ -185,15 +216,38 @@ const MessageList = ({
 					</div>
 				)}
 				{messages.length ? (
-					messages.map((message) => (
-						<div
-							key={message.id}
-							id={`message-${message.id}`}
-							className={`rounded-2xl transition-colors ${highlightedId === message.id ? "bg-emerald-50 ring-2 ring-emerald-500/50 dark:bg-emerald-950/30" : ""}`}
-						>
-							<Message message={message} currentUserId={senderId} />
-						</div>
-					))
+					messages.map((message) => {
+						const readers = readReceipts.get(message.id);
+						return (
+							<div
+								key={message.id}
+								id={`message-${message.id}`}
+								className={`rounded-2xl transition-colors ${highlightedId === message.id ? "bg-emerald-50 ring-2 ring-emerald-500/50 dark:bg-emerald-950/30" : ""}`}
+							>
+								<Message message={message} currentUserId={senderId} />
+								{readers && (
+									<div className="mt-1 flex justify-end gap-1 px-1">
+										{readers.map((readerId) => {
+											const readerName = participantNames[readerId] ?? "Seen";
+											return (
+												<span
+													key={readerId}
+													title={`Seen by ${readerName}`}
+													className="inline-flex"
+												>
+													<PersonAvatar
+														name={readerName}
+														image={participantPhotos[readerId]}
+														className="size-4 text-[9px]"
+													/>
+												</span>
+											);
+										})}
+									</div>
+								)}
+							</div>
+						);
+					})
 				) : (
 					<div className="m-auto max-w-sm text-center text-gray-500 text-sm dark:text-gray-400">
 						No messages yet. Start the conversation below.

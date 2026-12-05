@@ -1,12 +1,13 @@
 import { mediaLabel } from "@wave/db/schemas/media.schemas";
 import { useSharedChatList } from "@wave/state";
-import { router } from "expo-router";
 import { useEffect, useRef } from "react";
 import { AppState } from "react-native";
 import { activeChat } from "@/lib/active-chat";
+import { apiClient } from "@/lib/api-client";
 import { usePreferencesStore } from "@/lib/appearance";
 import { authClient } from "@/lib/auth-client";
 import { prefetchChat } from "@/lib/chat-prefetch";
+import { openChat } from "@/lib/navigation";
 import { pusherClient } from "@/lib/pusher-client";
 import { toast } from "@/lib/toast";
 import { trpc } from "@/lib/trpc-client";
@@ -55,6 +56,14 @@ export function useChatList() {
 			cancelled = true;
 		};
 	}, [prefetchIds, userId, utils]);
+	const deliveredQueue = useRef(new Set<string>());
+	const deliveredTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	useEffect(
+		() => () => {
+			if (deliveredTimer.current) clearTimeout(deliveredTimer.current);
+		},
+		[],
+	);
 	useSharedChatList({
 		userId,
 		chats: query.data ?? EMPTY,
@@ -62,6 +71,19 @@ export function useChatList() {
 		isReading: activeChat.isReading,
 		onListChanged: () => {
 			void utils.chat.getUserChats.invalidate();
+		},
+		onDelivered: (chatIds) => {
+			for (const id of chatIds) deliveredQueue.current.add(id);
+			if (deliveredTimer.current) return;
+			deliveredTimer.current = setTimeout(() => {
+				deliveredTimer.current = null;
+				const batch = [...deliveredQueue.current].slice(0, 100);
+				deliveredQueue.current.clear();
+				if (!batch.length) return;
+				void apiClient.message.markDelivered
+					.mutate({ chatIds: batch })
+					.catch(() => {});
+			}, 150);
 		},
 		onIncoming: (chat, message) => {
 			if (
@@ -75,11 +97,7 @@ export function useChatList() {
 					message.content || mediaLabel(message.messageType) || "New message",
 				action: {
 					label: "Open",
-					onPress: () =>
-						router.push({
-							pathname: "/chat/[chatId]",
-							params: { chatId: chat.id },
-						}),
+					onPress: () => openChat(chat.id),
 				},
 			});
 		},

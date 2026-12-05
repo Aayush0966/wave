@@ -32,6 +32,7 @@ import { callsSupported, startCall } from "@/lib/call-client";
 import { ChatThemeContext } from "@/lib/chat-appearance";
 import { chatRoomCache } from "@/lib/chat-prefetch";
 import { deserializeMessage } from "@/lib/deserialize-message";
+import { pushOnce } from "@/lib/navigation";
 import { useTheme } from "@/lib/theme";
 import { trpc } from "@/lib/trpc-client";
 
@@ -125,9 +126,7 @@ export default function ChatScreen() {
 		otherParticipant?.user.name ??
 		listChat?.name ??
 		(chat.data ? (session?.user.name ?? "") : "");
-	const image = listChat
-		? listChat.image
-		: (otherParticipant?.user.image ?? null);
+	const image = otherParticipant?.user.image ?? listChat?.image ?? null;
 	const participantNames = useMemo(
 		() =>
 			Object.fromEntries(
@@ -143,12 +142,15 @@ export default function ChatScreen() {
 			Object.fromEntries(
 				(chat.data?.chatParticipants ?? []).map((participant) => [
 					participant.id,
-					participant.user.id === listChat?.otherUserId
+					participant.user.id === otherParticipant?.user.id
 						? image
-						: participant.user.image,
+						: (participant.user.image ??
+							(participant.user.id === userId
+								? (session?.user.image ?? null)
+								: null)),
 				]),
 			),
-		[chat.data, image, listChat?.otherUserId],
+		[chat.data, image, otherParticipant?.user.id, session?.user.image, userId],
 	);
 	const menuChat = useMemo(
 		() =>
@@ -238,6 +240,7 @@ export default function ChatScreen() {
 							participantNames={participantNames}
 							participantPhotos={participantPhotos}
 							otherName={name || "yourself"}
+							otherImage={image}
 							selectedMessageId={
 								actionTarget && actionTarget.message.id !== revealedMessageId
 									? actionTarget.message.id
@@ -297,10 +300,12 @@ export default function ChatScreen() {
 					onSearch={
 						ready
 							? () =>
-									router.push({
-										pathname: "/chat/[chatId]/search",
-										params: { chatId },
-									})
+									pushOnce(`search:${chatId}`, () =>
+										router.push({
+											pathname: "/chat/[chatId]/search",
+											params: { chatId },
+										}),
+									)
 							: undefined
 					}
 					onLocation={
@@ -318,7 +323,14 @@ export default function ChatScreen() {
 					<LiveLocationSheet
 						userId={userId}
 						chatId={chatId}
-						name={name}
+						ownUser={{
+							name: session?.user.name ?? "You",
+							image: session?.user.image ?? null,
+						}}
+						peerUser={{
+							name: name || "Friend",
+							image,
+						}}
 						mode={locationMode}
 						onClose={() => setLocationMode(null)}
 					/>

@@ -291,6 +291,33 @@ export const createMessageRepository = (db: PrismaClient) => ({
 			update: { emoji },
 		});
 	},
+	async markDelivered(chatIds: string[], participantUserId: string) {
+		if (!chatIds.length) return [];
+		return db.$transaction(async (tx) => {
+			const pending = await tx.message.findMany({
+				where: {
+					chatId: { in: chatIds },
+					messageStatus: "SENT",
+					sender: { userId: { not: participantUserId } },
+					chat: { chatParticipants: { some: { userId: participantUserId } } },
+				},
+				select: { id: true, chatId: true },
+			});
+			if (!pending.length) return [];
+			await tx.message.updateMany({
+				where: { id: { in: pending.map((m) => m.id) }, messageStatus: "SENT" },
+				data: { messageStatus: "DELIVERED" },
+			});
+			return pending;
+		});
+	},
+	async markMessageDelivered(messageId: string) {
+		const updated = await db.message.updateMany({
+			where: { id: messageId, messageStatus: "SENT" },
+			data: { messageStatus: "DELIVERED" },
+		});
+		return updated.count > 0;
+	},
 	async markChatAsSeen(chatId: string, participantId: string) {
 		return db.$transaction(async (tx) => {
 			const unread = await tx.message.findMany({

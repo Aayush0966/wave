@@ -97,6 +97,7 @@ type ChatStore = {
 	applyMessageReaction: (update: MessageReactionUpdate) => void;
 	markMessageAsSeen: (seenRecord: MessageSeen) => void;
 	markAllMessagesAsSeen: (seenRecord: MessageSeen[]) => void;
+	markMessagesDelivered: (chatId: string, messageIds: string[]) => void;
 	prependMessages: (chatId: string, olderMessages: MessageFull[]) => void;
 	setInitialMessages: (chatId: string, messages: MessageFull[]) => void;
 	incrementUnreadCount: (
@@ -419,6 +420,29 @@ export const useChatStore = create<ChatStore>()(
 				return {
 					messagesById: updatedMessagesById,
 				};
+			});
+		},
+		markMessagesDelivered: (chatId: string, messageIds: string[]) => {
+			if (!messageIds.length) return;
+			set((state) => {
+				const ids = new Set(messageIds);
+				const updatedMessagesById = { ...state.messagesById };
+				let changed = false;
+				for (const id of ids) {
+					const message = updatedMessagesById[id];
+					if (
+						!message ||
+						message.chatId !== chatId ||
+						message.messageStatus !== "SENT"
+					)
+						continue;
+					changed = true;
+					updatedMessagesById[id] = {
+						...message,
+						messageStatus: "DELIVERED",
+					};
+				}
+				return changed ? { messagesById: updatedMessagesById } : state;
 			});
 		},
 		prependMessages: (chatId: string, olderMessages: MessageFull[]) => {

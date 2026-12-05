@@ -102,6 +102,18 @@ const page = async ({ params }: { params: Promise<{ chatId: string }> }) => {
 				chatId={chatId}
 				initialHasMore={result.hasMore}
 				cursor={result.nextCursor}
+				participantNames={Object.fromEntries(
+					chat.chatParticipants.map((participant) => [
+						participant.id,
+						participant.user.name,
+					]),
+				)}
+				participantPhotos={Object.fromEntries(
+					chat.chatParticipants.map((participant) => [
+						participant.id,
+						participant.user.image,
+					]),
+				)}
 			/>
 
 			{/* message composer */}
