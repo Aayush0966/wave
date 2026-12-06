@@ -1,5 +1,6 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { isRunningInExpoGo } from "expo";
+import * as Crypto from "expo-crypto";
 import * as Location from "expo-location";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -15,6 +16,7 @@ import { IconButton } from "@/components/ui/IconButton";
 import { Sheet } from "@/components/ui/Sheet";
 import { Text } from "@/components/ui/Text";
 import { useNow } from "@/hooks/useNow";
+import { haptics } from "@/lib/haptics";
 import {
 	getAccurateCurrentPosition,
 	hasPreciseLocationPermission,
@@ -24,18 +26,27 @@ import {
 	stopSharingLocation,
 } from "@/lib/live-location";
 import {
+	etaLabel,
+	midpoint,
+	motionLabel,
+	STALE_AFTER_MS,
+} from "@/lib/location-format";
+import {
 	type Coordinates,
 	distanceMiles,
 	formatDistance,
 	formatRelativeTime,
 } from "@/lib/location-map";
 import { useTheme } from "@/lib/theme";
+import { toast } from "@/lib/toast";
 import { trpc } from "@/lib/trpc-client";
 import {
 	LiveLocationMap,
 	locationColors,
 	type MapPinPoint,
 } from "./LiveLocationMap";
+import { accuracyLabel, directionsTo, openInMaps } from "./LocationBubble";
+import PlacesPanel from "./PlacesPanel";
 
 export type LocationMode = "share" | "map";
 
@@ -94,6 +105,25 @@ export default function LiveLocationSheet({
 		null,
 	);
 	const [places, setPlaces] = useState<Record<string, string>>({});
+	const savedPlaces = trpc.location.places.useQuery(
+		{ chatId },
+		{ staleTime: 60_000, meta: { showErrorToast: false }, retry: false },
+	);
+	const placeList = savedPlaces.data ?? [];
+	const placeName = (id: string | null | undefined) => {
+		const place = id ? placeList.find((item) => item.id === id) : undefined;
+		return place ? `${place.emoji} At ${place.name}` : null;
+	};
+	const sendPin = trpc.location.send.useMutation({
+		onSuccess: () => {
+			haptics.send();
+			toast.success("Location sent");
+			onClose();
+		},
+		onError: (cause) => setError(cause.message),
+	});
+	const previousGap = useRef<number | null>(null);
+	const [trend, setTrend] = useState<"closer" | "apart" | null>(null);
 	const geocodeCache = useRef(new Map<string, string>());
 	const { height } = useWindowDimensions();
 	const now = useNow(1000);
@@ -135,6 +165,24 @@ export default function LiveLocationSheet({
 			: []),
 	];
 	const distance = myPoint && peer ? distanceMiles(myPoint, peer) : null;
+	const meters = distance !== null ? distance * 1609.344 : null;
+	// Only a change bigger than both fixes' blur counts as getting closer or further.
+	useEffect(() => {
+		if (meters === null) return;
+		const noise = Math.max(
+			40,
+			(myPoint?.accuracy ?? 30) + (peer?.accuracy ?? 30),
+		);
+		const before = previousGap.current;
+		if (before === null) previousGap.current = meters;
+		else if (Math.abs(before - meters) > noise) {
+			setTrend(meters < before ? "closer" : "apart");
+			previousGap.current = meters;
+		}
+	}, [meters, myPoint?.accuracy, peer?.accuracy]);
+	const peerStale =
+		!!peer?.sampledAt && now - Date.parse(peer.sampledAt) > STALE_AFTER_MS;
+	const peerMotion = peerStale ? null : motionLabel(peer?.speed);
 	const formattedDistance = distance !== null ? formatDistance(distance) : null;
 
 	const refreshMyFix = useCallback(
@@ -155,7 +203,9 @@ export default function LiveLocationSheet({
 				}
 				const precise = hasPreciseLocationPermission(permission);
 				setCoarseWarning(!precise);
-				const fix = await getAccurateCurrentPosition();
+				const fix = await getAccurateCurrentPosition({
+					onProgress: setLocalPosition,
+				});
 				setLocalPosition(fix);
 				if (fix.accuracy && fix.accuracy > 150) setCoarseWarning(true);
 				if (own?.sampledAt && canShare) {
@@ -309,8 +359,16 @@ export default function LiveLocationSheet({
 										{formattedDistance.primary}
 									</Text>
 									<Text variant="caption" tone="muted">
-										{formattedDistance.secondary} · Straight-line distance
+										{formattedDistance.secondary}
+										{meters !== null && meters > 150
+											? ` · ${etaLabel(meters, peer?.speed)}`
+											: " · Straight-line distance"}
 									</Text>
+									{trend && (
+										<Text variant="meta" tone="accent">
+											{trend === "closer" ? "Getting closer" : "Moving apart"}
+										</Text>
+									)}
 								</View>
 								<Ionicons name="navigate" size={20} color={colors.accent} />
 							</View>
@@ -332,7 +390,7 @@ export default function LiveLocationSheet({
 						)}
 
 						{points.length > 0 ? (
-							<LiveLocationMap points={points} />
+							<LiveLocationMap points={points} places={placeList} />
 						) : (
 							<View className="items-center gap-2 rounded-2xl border border-border bg-raised px-5 py-8">
 								<Ionicons
@@ -354,12 +412,12 @@ export default function LiveLocationSheet({
 								const info = person === "own" ? ownUser : peerUser;
 								const displayName = person === "own" ? "You" : peerUser.name;
 								const place = places[person];
-								const accuracyText =
-									person === "own" &&
-									localPosition?.accuracy &&
-									localPosition.accuracy > 0
-										? ` · ±${Math.round(localPosition.accuracy)}m`
-										: "";
+								const precision = accuracyLabel(point?.accuracy);
+								const accuracyText = precision ? ` · ${precision}` : "";
+								const atPlace = placeName(
+									person === "own" ? own?.placeId : peer?.placeId,
+								);
+								const motion = person === "peer" ? peerMotion : null;
 								return (
 									<View
 										key={person}
@@ -399,9 +457,34 @@ export default function LiveLocationSheet({
 											</View>
 											{point ? (
 												<>
-													{!!place && (
+													{!!(atPlace || place) && (
 														<Text variant="caption" numberOfLines={1}>
-															{place}
+															{atPlace ?? place}
+														</Text>
+													)}
+													{motion && (
+														<View className="flex-row items-center gap-1">
+															<Ionicons
+																name={motion.icon}
+																size={12}
+																color={colors.accentInk}
+															/>
+															<Text
+																variant="meta"
+																style={{ color: colors.accentInk }}
+															>
+																{motion.label}
+															</Text>
+														</View>
+													)}
+													{person === "peer" && peerStale && (
+														<Text
+															variant="meta"
+															tone="danger"
+															numberOfLines={2}
+														>
+															Not updating. Their phone may be offline or saving
+															battery.
 														</Text>
 													)}
 													<Text variant="meta" tone="muted" numberOfLines={1}>
@@ -420,6 +503,16 @@ export default function LiveLocationSheet({
 												</Text>
 											)}
 										</View>
+										{point && person === "peer" && (
+											<IconButton
+												icon="navigate-outline"
+												label={`Directions to ${displayName}`}
+												size={18}
+												onPress={() =>
+													directionsTo(point.latitude, point.longitude)
+												}
+											/>
+										)}
 										{point && (
 											<IconButton
 												icon="open-outline"
@@ -453,10 +546,54 @@ export default function LiveLocationSheet({
 								</View>
 							)}
 						</View>
+						<View className="flex-row gap-2">
+							<View className="flex-1">
+								<Button
+									label="Send my location"
+									compact
+									variant="secondary"
+									disabled={!localPosition && !myPoint}
+									pending={sendPin.isPending}
+									onPress={() => {
+										const fix = localPosition ?? myPoint;
+										if (!fix) return;
+										sendPin.mutate({
+											chatId,
+											clientMessageId: Crypto.randomUUID(),
+											latitude: fix.latitude,
+											longitude: fix.longitude,
+											accuracy: fix.accuracy ?? null,
+											label: places.own || undefined,
+										});
+									}}
+								/>
+							</View>
+							{myPoint && peer && (
+								<View className="flex-1">
+									<Button
+										label="Meet halfway"
+										compact
+										variant="secondary"
+										onPress={() => {
+											const middle = midpoint(myPoint, peer);
+											openInMaps(middle.latitude, middle.longitude, "Halfway");
+										}}
+									/>
+								</View>
+							)}
+						</View>
+						<PlacesPanel
+							chatId={chatId}
+							places={placeList}
+							here={localPosition ?? myPoint}
+							peerName={peerUser.name}
+						/>
 					</>
 				) : own ? (
 					<View className="gap-3">
-						{points.length > 0 && <LiveLocationMap points={points} />}
+						{points.length > 0 && (
+							<LiveLocationMap points={points} places={placeList} />
+						)}
 						<View className="flex-row items-center gap-3 rounded-xl bg-accent-soft px-4 py-3">
 							<Avatar
 								name={peerUser.name}
@@ -478,7 +615,9 @@ export default function LiveLocationSheet({
 					</View>
 				) : (
 					<>
-						{points.length > 0 && <LiveLocationMap points={points} />}
+						{points.length > 0 && (
+							<LiveLocationMap points={points} places={placeList} />
+						)}
 						<Text>
 							Share your live GPS location with {peerUser.name}, including while
 							Wave is in the background. You can stop at any time.
