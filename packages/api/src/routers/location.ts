@@ -1,7 +1,19 @@
 import { createHash } from "node:crypto";
 import { TRPCError } from "@trpc/server";
-import { prisma } from "@wave/db";
+import {
+	locationUri,
+	MAX_PLACES_PER_CHAT,
+	placeForFix,
+	prisma,
+	removePlaceSchema,
+	savePlaceSchema,
+	sendLocationSchema,
+} from "@wave/db";
+import { after } from "next/server";
 import { z } from "zod";
+import { requireChatCanSend, requireChatParticipant } from "../chat-access";
+import { broadcast, chatChannel } from "../chat-events";
+import { announceMessage, sendLocationAlert } from "../message-notifications";
 import { protectedProcedure, publicProcedure, router } from "../trpc";
 
 const chat = z.object({ chatId: z.string().min(1) });
@@ -21,7 +33,15 @@ const point = z.object({
 			(date) => date.getTime() <= Date.now() + 60_000,
 			"Invalid sample time",
 		),
+	// Older app versions send no accuracy; it stays unknown rather than guessed.
+	accuracy: z.number().min(0).max(100_000).nullable().optional(),
+	speed: z.number().min(0).max(150).nullable().optional(),
+	heading: z.number().min(0).max(360).nullable().optional(),
 });
+/** A precise fix is kept over a much blurrier one for this long. */
+const KEEP_PRECISE_MS = 90_000;
+const blurrier = (next?: number | null, current?: number | null) =>
+	next != null && current != null && next > Math.max(current * 3, current + 50);
 const active = () => ({
 	OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
 });
@@ -91,6 +111,10 @@ export const location = router({
 					latitude: true,
 					longitude: true,
 					sampledAt: true,
+					accuracy: true,
+					speed: true,
+					heading: true,
+					placeId: true,
 				},
 			});
 			return {
@@ -156,17 +180,182 @@ export const location = router({
 		.input(device.extend(point.shape))
 		.mutation(async ({ input }) => {
 			const { uploadKey, ...sample } = input;
-			const where = { deviceKeyHash: uploadKey, ...active() };
-			const result = await prisma.liveLocation.updateMany({
-				where: { ...where, sampledAt: { lt: sample.sampledAt } },
-				data: sample,
+			const shares = await prisma.liveLocation.findMany({
+				where: { deviceKeyHash: uploadKey, ...active() },
+				select: {
+					chatId: true,
+					ownerId: true,
+					recipientId: true,
+					accuracy: true,
+					sampledAt: true,
+					placeId: true,
+				},
 			});
-			return (
-				!!result.count ||
-				!!(await prisma.liveLocation.findFirst({
-					where,
-					select: { chatId: true },
-				}))
+			if (!shares.length) return false;
+			const changes: (() => Promise<unknown>)[] = [];
+			for (const share of shares) {
+				if (share.sampledAt >= sample.sampledAt) continue;
+				// GPS can briefly fall back to a coarse network fix; don't let it replace a precise one.
+				if (
+					blurrier(sample.accuracy, share.accuracy) &&
+					sample.sampledAt.getTime() - share.sampledAt.getTime() <
+						KEEP_PRECISE_MS
+				)
+					continue;
+				const places = await prisma.chatPlace.findMany({
+					where: { chatId: share.chatId },
+				});
+				const placeId = placeForFix(
+					places,
+					{ ...sample, accuracy: sample.accuracy ?? null },
+					share.placeId,
+				);
+				const updated = await prisma.liveLocation.updateMany({
+					where: {
+						chatId: share.chatId,
+						ownerId: share.ownerId,
+						sampledAt: { lt: sample.sampledAt },
+					},
+					data: { ...sample, placeId },
+				});
+				if (!updated.count) continue;
+				const arrived = placeId && placeId !== share.placeId ? placeId : null;
+				const left =
+					share.placeId && share.placeId !== placeId ? share.placeId : null;
+				changes.push(() =>
+					broadcast(chatChannel(share.chatId), "location-updated", {
+						ownerId: share.ownerId,
+						placeId,
+						arrived,
+						left,
+					}),
+				);
+				for (const [id, kind] of [
+					[left, "left"],
+					[arrived, "arrived"],
+				] as const) {
+					const place = id ? places.find((item) => item.id === id) : undefined;
+					if (place?.alerts)
+						changes.push(() =>
+							sendLocationAlert({
+								chatId: share.chatId,
+								ownerId: share.ownerId,
+								recipientId: share.recipientId,
+								body:
+									kind === "arrived"
+										? `${place.emoji} Arrived at ${place.name}`
+										: `Left ${place.name}`,
+							}),
+						);
+				}
+			}
+			after(() => Promise.allSettled(changes.map((change) => change())));
+			return true;
+		}),
+	places: protectedProcedure.input(chat).query(async ({ input, ctx }) => {
+		await requireChatParticipant(ctx, input.chatId);
+		return prisma.chatPlace.findMany({
+			where: { chatId: input.chatId },
+			orderBy: { createdAt: "asc" },
+		});
+	}),
+	savePlace: protectedProcedure
+		.input(savePlaceSchema)
+		.mutation(async ({ input, ctx }) => {
+			await requireChatParticipant(ctx, input.chatId);
+			const { id, chatId, ...data } = input;
+			let saved: { id: string } | null;
+			if (id) {
+				const result = await prisma.chatPlace.updateMany({
+					where: { id, chatId },
+					data,
+				});
+				saved = result.count ? { id } : null;
+			} else {
+				if (
+					(await prisma.chatPlace.count({ where: { chatId } })) >=
+					MAX_PLACES_PER_CHAT
+				)
+					throw new TRPCError({
+						code: "BAD_REQUEST",
+						message: `A conversation can keep up to ${MAX_PLACES_PER_CHAT} places.`,
+					});
+				saved = await prisma.chatPlace.create({
+					data: { ...data, chatId, createdById: ctx.session.user.id },
+					select: { id: true },
+				});
+			}
+			if (!saved) throw new TRPCError({ code: "NOT_FOUND" });
+			after(() => broadcast(chatChannel(chatId), "places-updated", { chatId }));
+			return saved;
+		}),
+	removePlace: protectedProcedure
+		.input(removePlaceSchema)
+		.mutation(async ({ input, ctx }) => {
+			const place = await prisma.chatPlace.findUnique({
+				where: { id: input.id },
+				select: { chatId: true },
+			});
+			if (!place) throw new TRPCError({ code: "NOT_FOUND" });
+			await requireChatParticipant(ctx, place.chatId);
+			await prisma.$transaction([
+				prisma.liveLocation.updateMany({
+					where: { placeId: input.id },
+					data: { placeId: null },
+				}),
+				prisma.chatPlace.delete({ where: { id: input.id } }),
+			]);
+			after(() =>
+				broadcast(chatChannel(place.chatId), "places-updated", {
+					chatId: place.chatId,
+				}),
 			);
+			return { id: input.id };
+		}),
+	/** A one-off pin dropped into the conversation as a message. */
+	send: protectedProcedure
+		.input(sendLocationSchema)
+		.mutation(async ({ input, ctx }) => {
+			const participant = await requireChatCanSend(ctx, input.chatId);
+			const existing = await ctx.repos.message.findByClientId(
+				participant.id,
+				input.clientMessageId,
+			);
+			if (existing) {
+				if (existing.chatId !== input.chatId)
+					throw new TRPCError({
+						code: "CONFLICT",
+						message: "Send identifier already used in another chat",
+					});
+				return existing;
+			}
+			if (
+				input.replyToId &&
+				!(await ctx.repos.message.validReply(
+					input.replyToId,
+					input.chatId,
+					participant.id,
+				))
+			)
+				throw new TRPCError({
+					code: "BAD_REQUEST",
+					message: "Reply target is unavailable",
+				});
+			const { message, created } = await ctx.repos.message.createIdempotent({
+				chatId: input.chatId,
+				senderId: participant.id,
+				content: input.label || null,
+				messageType: "LOCATION",
+				clientMessageId: input.clientMessageId,
+				replyToId: input.replyToId,
+				attachmentUrl: locationUri({
+					latitude: input.latitude,
+					longitude: input.longitude,
+					accuracy: input.accuracy ?? null,
+				}),
+			});
+			if (created)
+				after(() => announceMessage(ctx, message, ctx.session.user.id));
+			return message;
 		}),
 });

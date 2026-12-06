@@ -262,3 +262,42 @@ export async function announceMessage(
 		),
 	]);
 }
+
+/** "Maya · 🏠 Arrived at Home", sent to the person they share their location with. */
+export async function sendLocationAlert({
+	chatId,
+	ownerId,
+	recipientId,
+	body,
+}: {
+	chatId: string;
+	ownerId: string;
+	recipientId: string;
+	body: string;
+}) {
+	const [devices, owner, nickname] = await Promise.all([
+		prisma.pushDevice.findMany({
+			where: {
+				NOT: { mutedChatIds: { has: chatId } },
+				session: { expiresAt: { gt: new Date() }, userId: recipientId },
+			},
+			select: { token: true, session: { select: { userId: true } } },
+		}),
+		prisma.user.findUnique({ where: { id: ownerId }, select: { name: true } }),
+		prisma.nickname.findUnique({
+			where: { ownerId_targetId: { ownerId: recipientId, targetId: ownerId } },
+			select: { nickname: true },
+		}),
+	]);
+	if (!devices.length) return;
+	await sendExpoPush(
+		devices.map(({ token, session }) => ({
+			token,
+			userId: session.userId,
+			title: nickname?.nickname || owner?.name || "Wave",
+			body,
+			data: { chatId, userId: session.userId, type: "location" },
+		})),
+		`location:${chatId}:${ownerId}`,
+	);
+}

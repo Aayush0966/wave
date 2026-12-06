@@ -61,6 +61,8 @@ export type MapViewportOptions = {
 	zoomDelta?: number;
 	panX?: number;
 	panY?: number;
+	/** Map height in pixels; defaults to the live-location map. */
+	height?: number;
 };
 
 export function mapViewport(
@@ -68,6 +70,7 @@ export function mapViewport(
 	width: number,
 	options: MapViewportOptions = {},
 ) {
+	const viewHeight = options.height ?? mapHeight;
 	const [first, second] = points.map(project);
 	if (!first || width <= 0) return null;
 	// Fit the shorter span across the antimeridian and wrap the tile requests.
@@ -75,7 +78,7 @@ export function mapViewport(
 	const y = second?.y ?? first.y;
 	const horizontal =
 		Math.max(1, width - 56) / (Math.abs(x - first.x) * tileSize);
-	const vertical = (mapHeight - 84) / (Math.abs(y - first.y) * tileSize);
+	const vertical = (viewHeight - 84) / (Math.abs(y - first.y) * tileSize);
 	const fit = Math.min(horizontal, vertical);
 	const baseZoom = Math.max(
 		0,
@@ -91,7 +94,7 @@ export function mapViewport(
 	const world = tilePixels * tilesAcross;
 	const left = ((first.x + x) / 2) * world - width / 2 - (options.panX ?? 0);
 	const top =
-		((first.y + y) / 2) * world - (mapHeight - 20) / 2 - (options.panY ?? 0);
+		((first.y + y) / 2) * world - (viewHeight - 20) / 2 - (options.panY ?? 0);
 	const pins = (second ? [first, { x, y }] : [first]).map((p) => ({
 		x: p.x * world - left,
 		y: p.y * world - top,
@@ -104,7 +107,7 @@ export function mapViewport(
 	) {
 		for (
 			let row = Math.max(0, Math.floor(top / tilePixels));
-			row < tilesAcross && row * tilePixels < top + mapHeight;
+			row < tilesAcross && row * tilePixels < top + viewHeight;
 			row++
 		) {
 			const wrappedCol = ((col % tilesAcross) + tilesAcross) % tilesAcross;
@@ -116,7 +119,20 @@ export function mapViewport(
 			});
 		}
 	}
+	const centerX = (left + width / 2) / world;
+	/** Where any coordinate lands on this map, taking the copy of the world nearest the center. */
+	const toPixel = (point: Coordinates) => {
+		const p = project(point);
+		const px = p.x - Math.round(p.x - centerX);
+		return { x: px * world - left, y: p.y * world - top };
+	};
+	/** How many pixels a distance in meters spans at this latitude and zoom. */
+	const metersToPixels = (meters: number, latitude: number) =>
+		(meters * world) /
+		(2 * Math.PI * 6_378_137 * Math.max(0.01, Math.cos(latitude * radians)));
 	return {
+		toPixel,
+		metersToPixels,
 		pins,
 		tiles,
 		tilePixels,

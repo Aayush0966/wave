@@ -59,7 +59,11 @@ export function useChatRoom(
 		subscribeToForeground,
 		onRoomChanged: (change) => {
 			if (change === "pins") void utils.message.getPins.invalidate({ chatId });
-			else void utils.moment.list.invalidate({ chatId });
+			else if (change === "moments")
+				void utils.moment.list.invalidate({ chatId });
+			else if (change === "location")
+				void utils.location.status.invalidate({ chatId });
+			else void utils.location.places.invalidate({ chatId });
 		},
 		onMarkAsSeen: async (messageIds) => {
 			const seen = await markSeen.mutateAsync({ chatId, messageIds });
