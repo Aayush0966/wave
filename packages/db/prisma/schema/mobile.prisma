@@ -1,25 +1,52 @@
 model LiveLocation {
-  chatId      String
-  ownerId     String
-  recipientId String
+  chatId        String
+  ownerId       String
+  recipientId   String
   deviceKeyHash String
-  expiresAt   DateTime?
-  latitude    Float
-  longitude   Float
-  sampledAt   DateTime
-  chat        Chat @relation(fields: [chatId], references: [id], onDelete: Cascade)
-  owner       User @relation("LocationOwner", fields: [ownerId], references: [id], onDelete: Cascade)
-  recipient   User @relation("LocationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  expiresAt     DateTime?
+  latitude      Float
+  longitude     Float
+  sampledAt     DateTime
+  /// Radius of uncertainty in meters, as the phone reported it.
+  accuracy      Float?
+  /// Meters per second, when the phone knows it.
+  speed         Float?
+  /// Degrees from true north, when moving.
+  heading       Float?
+  /// The shared place this person is currently at, if any.
+  placeId       String?
+  chat          Chat      @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  owner         User      @relation("LocationOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  recipient     User      @relation("LocationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
 
   @@id([chatId, ownerId])
   @@index([deviceKeyHash])
 }
 
 model PushDevice {
-  token        String @id
+  token        String   @id
   sessionId    String
   mutedChatIds String[] @default([])
-  session      Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  session      Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([sessionId])
+}
+
+/// A place both people in a chat know by name, like Home or Work. Arriving and leaving can alert the other person.
+model ChatPlace {
+  id          String   @id @default(uuid())
+  chatId      String
+  chat        Chat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  name        String
+  emoji       String
+  latitude    Float
+  longitude   Float
+  /// Meters around the point that count as being there.
+  radius      Int      @default(120)
+  alerts      Boolean  @default(true)
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([chatId])
 }

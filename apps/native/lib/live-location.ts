@@ -16,7 +16,9 @@ export type LocationSample = {
 	latitude: number;
 	longitude: number;
 	sampledAt: string;
-	accuracy?: number | null;
+	accuracy: number | null;
+	speed: number | null;
+	heading: number | null;
 };
 
 async function loadCredential(): Promise<{
@@ -27,7 +29,11 @@ async function loadCredential(): Promise<{
 	return value ? JSON.parse(value) : null;
 }
 
-const accuracy = Location.Accuracy.High;
+/** Background tracking: GPS-grade without the extra sensor fusion of navigation mode. */
+const accuracy = Location.Accuracy.Highest;
+/** Bumped whenever tracking options change, so running shares restart with the new ones. */
+const trackingVersion = "2";
+const trackingKey = "wave.location.tracking";
 let operations = Promise.resolve();
 
 // A reconnect, OS callback, and a tap on Stop can arrive together.
@@ -40,14 +46,34 @@ function serialize<T>(work: () => Promise<T>) {
 	return operation;
 }
 
-function sample(location: Location.LocationObject) {
+const finite = (value: number | null | undefined, min: number, max: number) =>
+	value != null && Number.isFinite(value) && value >= min && value <= max
+		? value
+		: null;
+
+export function sample(location: Location.LocationObject): LocationSample {
+	const speed = finite(location.coords.speed, 0, 150);
 	return {
 		latitude: location.coords.latitude,
 		longitude: location.coords.longitude,
 		sampledAt: new Date(location.timestamp).toISOString(),
+		accuracy: finite(location.coords.accuracy, 0, 100_000),
+		speed,
+		// A heading only means something while moving.
+		heading:
+			speed != null && speed > 0.5
+				? finite(location.coords.heading, 0, 360)
+				: null,
 	};
 }
 
+const accuracyOf = (item: Location.LocationObject) =>
+	item.coords.accuracy ?? Number.POSITIVE_INFINITY;
+
+/**
+ * The most precise of the newest fixes. A batch can mix GPS and network fixes from the
+ * same moment; the sharpest one within a few seconds of the newest wins.
+ */
 export function pickBestLocation(
 	locations: Location.LocationObject[] | undefined,
 ): Location.LocationObject | undefined {
@@ -59,21 +85,25 @@ export function pickBestLocation(
 				Number.isFinite(item.coords.longitude),
 		)
 		.sort((a, b) => b.timestamp - a.timestamp);
-	if (!valid.length) return undefined;
-	const precise = valid.find(
-		(item) => item.coords.accuracy != null && item.coords.accuracy <= 100,
+	const newest = valid[0];
+	if (!newest) return undefined;
+	const recent = valid.filter(
+		(item) => newest.timestamp - item.timestamp <= 20_000,
 	);
-	if (precise) return precise;
-	const usable = valid.find(
-		(item) => item.coords.accuracy != null && item.coords.accuracy <= 500,
+	return recent.reduce(
+		(best, item) => (accuracyOf(item) < accuracyOf(best) ? item : best),
+		newest,
 	);
-	return usable ?? valid[0];
 }
 
 export function hasPreciseLocationPermission(
 	permission: Location.LocationPermissionResponse,
 ) {
-	return permission.granted && permission.android?.accuracy !== "coarse";
+	return (
+		permission.granted &&
+		permission.android?.accuracy !== "coarse" &&
+		permission.ios?.accuracy !== "reduced"
+	);
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string) {
@@ -92,42 +122,100 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string) {
 	});
 }
 
-/** Fetches a fresh GPS-grade fix, falling back to Balanced or a recent high-accuracy cache only if needed. */
-export async function getAccurateCurrentPosition(): Promise<LocationSample> {
-	let fix: Location.LocationObject | null = null;
+/** Android can turn on Google's improved accuracy (Wi-Fi and cell assisted GPS) with one tap. */
+async function ensureLocationServices() {
+	if (Platform.OS !== "android") return;
+	const status = await Location.getProviderStatusAsync().catch(() => null);
+	if (status && (!status.gpsAvailable || !status.networkAvailable))
+		await Location.enableNetworkProviderAsync().catch(() => {});
+}
+
+export type FixOptions = {
+	/** Stop as soon as a fix is this precise, in meters. */
+	target?: number;
+	/** Give up waiting for better and take the best so far after this long. */
+	timeoutMs?: number;
+	/** Called each time the fix sharpens, so the UI can show "±12 m" as it improves. */
+	onProgress?: (fix: LocationSample) => void;
+};
+
+/**
+ * Listens to the GPS for a few seconds and keeps the sharpest fix, instead of trusting
+ * the first (often network based) answer. Falls back to a coarser fix only if GPS never
+ * answers.
+ */
+export async function getAccurateCurrentPosition({
+	target = 15,
+	timeoutMs = 12_000,
+	onProgress,
+}: FixOptions = {}): Promise<LocationSample> {
+	await ensureLocationServices();
+	const startedAt = Date.now();
+	const cached = await Location.getLastKnownPositionAsync({
+		maxAge: 10_000,
+		requiredAccuracy: target,
+	}).catch(() => null);
+	if (cached) return sample(cached);
+
+	let best: Location.LocationObject | null = null;
+	let subscription: Location.LocationSubscription | null = null;
 	try {
-		fix = await withTimeout(
-			Location.getCurrentPositionAsync({
-				accuracy: Location.Accuracy.High,
-			}),
-			9000,
-			"High-accuracy GPS timed out",
-		);
-	} catch {
-		try {
-			fix = await withTimeout(
-				Location.getCurrentPositionAsync({
-					accuracy: Location.Accuracy.Balanced,
-				}),
-				6000,
-				"Location lookup timed out",
+		best = await new Promise<Location.LocationObject | null>((resolve) => {
+			let settled = false;
+			const finish = () => {
+				if (settled) return;
+				settled = true;
+				clearTimeout(timer);
+				resolve(best);
+			};
+			const timer = setTimeout(finish, timeoutMs);
+			Location.watchPositionAsync(
+				{
+					accuracy: Location.Accuracy.BestForNavigation,
+					timeInterval: 1000,
+					distanceInterval: 0,
+					mayShowUserSettingsDialog: true,
+				},
+				(location) => {
+					// Ignore cached fixes from before this request.
+					if (location.timestamp < startedAt - 5_000) return;
+					if (!best || accuracyOf(location) <= accuracyOf(best)) {
+						best = location;
+						onProgress?.(sample(location));
+					}
+					if (accuracyOf(location) <= target) finish();
+				},
+				() => finish(),
+			).then(
+				(watch) => {
+					subscription = watch;
+					if (settled) watch.remove();
+				},
+				() => finish(),
 			);
-		} catch {
-			fix = await Location.getLastKnownPositionAsync({
-				maxAge: 30_000,
-				requiredAccuracy: 150,
-			});
-		}
+		});
+	} finally {
+		(subscription as Location.LocationSubscription | null)?.remove();
 	}
-	if (!fix) {
+	if (!best) {
+		best = await withTimeout(
+			Location.getCurrentPositionAsync({
+				accuracy: Location.Accuracy.Balanced,
+			}),
+			6000,
+			"Location lookup timed out",
+		).catch(() =>
+			Location.getLastKnownPositionAsync({
+				maxAge: 60_000,
+				requiredAccuracy: 200,
+			}),
+		);
+	}
+	if (!best)
 		throw new Error(
 			"Couldn’t get your current GPS position. Make sure Location is turned on.",
 		);
-	}
-	return {
-		...sample(fix),
-		accuracy: fix.coords.accuracy,
-	};
+	return sample(best);
 }
 
 async function stopTracking() {
@@ -136,17 +224,27 @@ async function stopTracking() {
 }
 
 async function startTracking() {
-	if (!(await Location.hasStartedLocationUpdatesAsync(task))) {
+	const running = await Location.hasStartedLocationUpdatesAsync(task);
+	const version = await SecureStore.getItemAsync(trackingKey).catch(() => null);
+	if (running && version !== trackingVersion)
+		await Location.stopLocationUpdatesAsync(task);
+	if (!running || version !== trackingVersion) {
 		await Location.startLocationUpdatesAsync(task, {
 			accuracy,
-			distanceInterval: 15,
-			timeInterval: 10000,
+			distanceInterval: 10,
+			timeInterval: 5000,
+			// iOS would otherwise pause updates when it thinks you're stationary, and miss you leaving.
+			pausesUpdatesAutomatically: false,
+			activityType: Location.ActivityType.Other,
 			showsBackgroundLocationIndicator: true,
 			foregroundService: {
 				notificationTitle: "Wave is sharing your location",
 				notificationBody: "Open the conversation to stop sharing.",
 			},
 		});
+		await SecureStore.setItemAsync(trackingKey, trackingVersion).catch(
+			() => {},
+		);
 	}
 }
 
@@ -182,13 +280,8 @@ async function reconcile(userId: string, refresh: boolean) {
 		return stopTracking();
 	await startTracking();
 	if (refresh) {
-		const fix = await getAccurateCurrentPosition();
-		await locationUploader.location.publish.mutate({
-			uploadKey,
-			latitude: fix.latitude,
-			longitude: fix.longitude,
-			sampledAt: fix.sampledAt,
-		});
+		const fix = await getAccurateCurrentPosition({ timeoutMs: 8_000 });
+		await locationUploader.location.publish.mutate({ uploadKey, ...fix });
 	}
 }
 
@@ -210,6 +303,7 @@ export function shareLiveLocation(
 	userId: string,
 	chatId: string,
 	duration: "month" | "forever",
+	onProgress?: (fix: LocationSample) => void,
 ) {
 	return serialize(async () => {
 		if (isRunningInExpoGo() || !(await TaskManager.isAvailableAsync()))
@@ -221,13 +315,15 @@ export function shareLiveLocation(
 			);
 		if (!hasPreciseLocationPermission(foreground))
 			throw new Error(
-				"Please enable Precise location for Wave in device settings so your exact position can be shared.",
+				Platform.OS === "ios"
+					? "Turn on Precise Location for Wave in Settings › Privacy › Location Services so your exact position can be shared."
+					: "Choose “Precise” for Wave’s location permission in device settings so your exact position can be shared.",
 			);
 		if (!(await Location.requestBackgroundPermissionsAsync()).granted)
 			throw new Error(
 				"Allow background location in device settings to share your location.",
 			);
-		const fix = await getAccurateCurrentPosition();
+		const fix = await getAccurateCurrentPosition({ onProgress });
 		const credential = await loadCredential();
 		const uploadKey =
 			credential?.userId === userId
@@ -245,9 +341,7 @@ export function shareLiveLocation(
 				chatId,
 				duration,
 				uploadKey,
-				latitude: fix.latitude,
-				longitude: fix.longitude,
-				sampledAt: fix.sampledAt,
+				...fix,
 			});
 		} catch (error) {
 			await reconcile(userId, false).catch(() => {});

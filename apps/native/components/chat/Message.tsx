@@ -27,6 +27,7 @@ import {
 } from "@/lib/message-format";
 import { motion } from "@/lib/theme";
 import HeartBurst from "./HeartBurst";
+import LocationBubble from "./LocationBubble";
 import MessageMedia from "./MessageMedia";
 import MessageReactions, { useReact } from "./MessageReactions";
 import StickerImage from "./StickerImage";
@@ -89,6 +90,7 @@ export function MessageBubble({
 	const hasMedia = message.MessageAttachment.length > 0 && !unsent;
 	const isPhoto = hasMedia && message.messageType === "IMAGE";
 	const isSticker = hasMedia && message.messageType === "STICKER";
+	const isLocation = hasMedia && message.messageType === "LOCATION";
 	const effect = useMemo(
 		() => detectEffect(message.content),
 		[message.content],
@@ -193,8 +195,17 @@ export function MessageBubble({
 					pop={popSticker}
 				/>
 			)}
+			{isLocation && message.MessageAttachment[0] && (
+				<LocationBubble
+					uri={message.MessageAttachment[0].attachmentUrl}
+					label={message.content}
+					foreground={own ? colors.bubbleOwnForeground : colors.foreground}
+					muted={own ? colors.bubbleOwnForeground : colors.muted}
+				/>
+			)}
 			{hasMedia &&
 				message.messageType !== "STICKER" &&
+				message.messageType !== "LOCATION" &&
 				message.messageType !== "CALL" && (
 					<MessageMedia
 						attachments={message.MessageAttachment}
@@ -209,7 +220,7 @@ export function MessageBubble({
 			<View
 				style={{
 					paddingHorizontal: hasMedia ? 10 : 14,
-					paddingTop: message.content ? (hasMedia ? 6 : 9) : 4,
+					paddingTop: message.content && !isLocation ? (hasMedia ? 6 : 9) : 4,
 					paddingBottom: hasMedia ? 4 : 8,
 				}}
 			>
@@ -233,7 +244,8 @@ export function MessageBubble({
 						</Text>
 					</View>
 				) : (
-					!!message.content && (
+					!!message.content &&
+					!isLocation && (
 						<Text
 							variant="body"
 							style={[

@@ -25,6 +25,8 @@ export function mediaLabel(messageType?: string) {
 			return "Voice message";
 		case "STICKER":
 			return "Sticker";
+		case "LOCATION":
+			return "Location";
 		default:
 			return "";
 	}
