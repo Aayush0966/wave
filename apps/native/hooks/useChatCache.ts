@@ -10,6 +10,7 @@ import { useChatStore } from "@wave/state";
 import { useEffect, useRef, useState } from "react";
 import { AppState, Platform } from "react-native";
 import { env } from "@/lib/env";
+import { describeError, logError } from "@/lib/logger";
 import { queryClient } from "@/lib/query-client";
 import { storage } from "@/lib/storage";
 import { trpc } from "@/lib/trpc-client";
@@ -115,7 +116,10 @@ function persistChatCache(userId: string, onReady: () => void) {
 		});
 		onReady();
 	};
-	void restore();
+	void restore().catch((error: unknown) => {
+		logError("cache", "Could not restore chat history", describeError(error));
+		if (!cancelled) onReady();
+	});
 	const appState = AppState.addEventListener("change", (state) => {
 		if (state !== "active" && timer) save();
 	});

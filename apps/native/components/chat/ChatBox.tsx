@@ -5,6 +5,7 @@ import Animated, { Easing, ZoomIn } from "react-native-reanimated";
 import { Avatar } from "@/components/ui/Avatar";
 import { Text } from "@/components/ui/Text";
 import { useTypers } from "@/hooks/useTypers";
+import { useChatDrafts } from "@/lib/chat-drafts";
 import { useTheme } from "@/lib/theme";
 
 export const chatLabel = (chat: Chat, selfName: string) =>
@@ -28,6 +29,7 @@ export default function ChatBox({
 		(state) =>
 			!!state.presenceByChat[chat.id]?.some((id) => id !== chat.participantId),
 	);
+	const draft = useChatDrafts((state) => state.drafts[chat.id]?.trim());
 	const typers = useTypers(chat.id, chat.participantId);
 	const unread = chat.unseenMessageCount > 0;
 	const label = chatLabel(chat, name);
@@ -70,7 +72,16 @@ export default function ChatBox({
 					</Text>
 				</View>
 				<View className="flex-row items-center gap-3">
-					{typers.length ? (
+					{draft ? (
+						<Text
+							variant="caption"
+							tone="accent"
+							numberOfLines={1}
+							className="flex-1"
+						>
+							Draft · {draft}
+						</Text>
+					) : typers.length ? (
 						<Text
 							variant="caption"
 							tone="accent"

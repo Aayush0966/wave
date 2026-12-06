@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { Modal, View } from "react-native";
+import { Linking, Modal, View } from "react-native";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
+import { describeError, logError } from "@/lib/logger";
 import {
 	checkForNativeUpdate,
 	downloadAndInstallUpdate,
 	getInstallPermission,
 	openUnknownAppsSettings,
+	UpdateDownloadError,
 	useNativeUpdate,
 } from "@/lib/native-update";
 
@@ -55,15 +57,22 @@ export default function NativeUpdatePrompt() {
 
 			setProgress(null);
 			setStep("downloading");
-			await downloadAndInstallUpdate(offer, setProgress, () =>
+			const installed = await downloadAndInstallUpdate(offer, setProgress, () =>
 				setStep("installing"),
 			);
-			close();
+			if (installed) close();
+			else {
+				setError(
+					"Android didn’t finish installing the update. You can try again.",
+				);
+				setStep("offer");
+			}
 		} catch (cause) {
+			logError("updates", "Android update failed", describeError(cause));
 			setError(
-				cause instanceof Error
+				cause instanceof UpdateDownloadError
 					? cause.message
-					: "Android could not install the update.",
+					: "Couldn’t complete the Android update. Try again or download it in your browser.",
 			);
 			setStep("offer");
 		} finally {
@@ -82,7 +91,7 @@ export default function NativeUpdatePrompt() {
 	const description =
 		step === "permission"
 			? "Turn on Allow from this source for Wave to install the update."
-			: step === "unavailable"
+			: step === "unavailable" && !error
 				? "This build lacks Android’s install permission. Install the next Wave APK from GitHub to enable in-app updates."
 				: error;
 	const dismiss = () => {
@@ -128,6 +137,22 @@ export default function NativeUpdatePrompt() {
 							pending={!!pendingLabel}
 							pendingLabel={pendingLabel}
 							onPress={() => void install()}
+						/>
+					)}
+					{(step === "unavailable" || error) && (
+						<Button
+							label="Download in browser"
+							variant="secondary"
+							onPress={() => {
+								void Linking.openURL(offer.apkUrl).catch((cause: unknown) => {
+									logError(
+										"updates",
+										"Could not open APK link",
+										describeError(cause),
+									);
+									setError("Couldn’t open the download link. Try again.");
+								});
+							}}
 						/>
 					)}
 					<Button

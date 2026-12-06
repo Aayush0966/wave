@@ -172,19 +172,26 @@ function readPickerResult(
 	};
 }
 
-export async function uploadMedia({
-	media,
-	chatId,
-	content,
-	clientMessageId,
-	replyToId,
-}: {
-	media: PickedMedia;
-	chatId: string;
-	content: string;
-	clientMessageId: string;
-	replyToId?: string;
-}): Promise<MessageFull> {
+export async function uploadMedia(
+	{
+		media,
+		chatId,
+		content,
+		clientMessageId,
+		replyToId,
+	}: {
+		media: PickedMedia;
+		chatId: string;
+		content: string;
+		clientMessageId: string;
+		replyToId?: string;
+	},
+	canUpload = () => true,
+): Promise<MessageFull> {
+	const assertActive = () => {
+		if (!canUpload()) throw new Error("The active session changed");
+	};
+	assertActive();
 	const url = `${env.serverUrl}/api/chat/media`;
 	const parameters = {
 		chatId,
@@ -213,6 +220,7 @@ export async function uploadMedia({
 		const original = new LocalFile(media.uri);
 		const file = await preparePhoto(original, media.type);
 		try {
+			assertActive();
 			const response = await file.upload(url, {
 				uploadType: UploadType.MULTIPART,
 				fieldName: "file",
@@ -240,12 +248,22 @@ export async function uploadMedia({
 	);
 	for (const [key, value] of Object.entries(parameters))
 		form.append(key, value);
+	assertActive();
 	const response = await fetch(url, {
 		method: "POST",
 		body: form,
 		credentials: "include",
 	});
 	return readUploadResponse(response.status, await response.text());
+}
+
+export class MediaUploadError extends Error {
+	constructor(
+		readonly status: number,
+		message: string,
+	) {
+		super(message);
+	}
 }
 
 function readUploadResponse(status: number, body: string): MessageFull {
@@ -256,7 +274,8 @@ function readUploadResponse(status: number, body: string): MessageFull {
 		} catch {
 			// An upstream proxy can return an error page instead of JSON.
 		}
-		throw new Error(
+		throw new MediaUploadError(
+			status,
 			error ||
 				(status === 413
 					? "This file is too large to upload. Choose a smaller file."

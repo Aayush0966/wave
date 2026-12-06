@@ -1,5 +1,6 @@
 import { type MessageFull, prisma } from "@wave/db";
 import { mediaLabel } from "@wave/db/schemas/media.schemas";
+import { allowScheduledPush } from "@wave/db/schemas/quiet-hours";
 import { broadcast, chatChannel, notifyChatList } from "./chat-events";
 import type { Context } from "./context";
 import { pusherServer } from "./pusher-server";
@@ -83,7 +84,7 @@ export async function sendExpoPush(
 					...(badge !== undefined && { badge }),
 					sound: "default",
 					priority: "high",
-					ttl: 2419200,
+					ttl: data.type === "test" ? 60 : 2419200,
 					channelId: "messages",
 					data,
 				})),
@@ -107,7 +108,11 @@ export async function sendExpoPush(
 			}[];
 			errors?: { code?: string; message?: string }[];
 		} | null;
-		if (!response.ok || !Array.isArray(result?.data)) {
+		if (
+			!response.ok ||
+			!Array.isArray(result?.data) ||
+			result.data.length !== batch.length
+		) {
 			const codes = result?.errors?.map(({ code }) => code);
 			lastError =
 				result?.errors?.[0]?.message ||
@@ -147,7 +152,7 @@ export async function sendExpoPush(
 async function sendPush(message: MessageFull, senderId: string) {
 	// Theme and nickname notices show in the chat, not as a buzz on the phone.
 	if (message.messageType === "SYSTEM") return;
-	const [devices, sender] = await Promise.all([
+	const [registered, sender] = await Promise.all([
 		prisma.pushDevice.findMany({
 			where: {
 				NOT: { mutedChatIds: { has: message.chatId } },
@@ -161,13 +166,21 @@ async function sendPush(message: MessageFull, senderId: string) {
 					},
 				},
 			},
-			select: { token: true, session: { select: { userId: true } } },
+			select: {
+				token: true,
+				quietHours: true,
+				session: { select: { userId: true } },
+			},
 		}),
 		prisma.user.findUnique({
 			where: { id: senderId },
 			select: { name: true },
 		}),
 	]);
+	const now = new Date();
+	const devices = registered.filter(({ quietHours }) =>
+		allowScheduledPush(quietHours, now),
+	);
 	if (!devices.length) return;
 	const recipients = [...new Set(devices.map(({ session }) => session.userId))];
 	// Each person sees the sender under the nickname they chose, with their own unread count.
@@ -215,7 +228,7 @@ export async function sendCallPush(
 	callerName: string,
 	kind: "voice" | "video",
 ) {
-	const devices = await prisma.pushDevice.findMany({
+	const registered = await prisma.pushDevice.findMany({
 		where: {
 			NOT: { mutedChatIds: { has: chatId } },
 			session: {
@@ -223,8 +236,16 @@ export async function sendCallPush(
 				userId: peerUserId,
 			},
 		},
-		select: { token: true, session: { select: { userId: true } } },
+		select: {
+			token: true,
+			quietHours: true,
+			session: { select: { userId: true } },
+		},
 	});
+	const now = new Date();
+	const devices = registered.filter(({ quietHours }) =>
+		allowScheduledPush(quietHours, now),
+	);
 	if (!devices.length) return;
 	await sendExpoPush(
 		devices.map(({ token, session }) => ({
@@ -277,13 +298,17 @@ export async function sendLocationAlert({
 	recipientId: string;
 	body: string;
 }) {
-	const [devices, owner, nickname] = await Promise.all([
+	const [registered, owner, nickname] = await Promise.all([
 		prisma.pushDevice.findMany({
 			where: {
 				NOT: { mutedChatIds: { has: chatId } },
 				session: { expiresAt: { gt: new Date() }, userId: recipientId },
 			},
-			select: { token: true, session: { select: { userId: true } } },
+			select: {
+				token: true,
+				quietHours: true,
+				session: { select: { userId: true } },
+			},
 		}),
 		prisma.user.findUnique({ where: { id: ownerId }, select: { name: true } }),
 		prisma.nickname.findUnique({
@@ -291,6 +316,10 @@ export async function sendLocationAlert({
 			select: { nickname: true },
 		}),
 	]);
+	const now = new Date();
+	const devices = registered.filter(({ quietHours }) =>
+		allowScheduledPush(quietHours, now),
+	);
 	if (!devices.length) return;
 	await sendExpoPush(
 		devices.map(({ token, session }) => ({

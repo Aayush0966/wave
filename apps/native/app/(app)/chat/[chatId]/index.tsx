@@ -5,7 +5,12 @@ import {
 	resolveChatSummary,
 	useChatStore,
 } from "@wave/state";
-import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import {
+	type ErrorBoundaryProps,
+	router,
+	useFocusEffect,
+	useLocalSearchParams,
+} from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Keyboard, Platform, View } from "react-native";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
@@ -29,6 +34,7 @@ import { ScheduledList } from "@/components/chat/ScheduleSheet";
 import EffectOverlay from "@/components/effects/EffectOverlay";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { RecoveryScreen } from "@/components/ui/RecoveryScreen";
 import { Text } from "@/components/ui/Text";
 import { useChatPreferences } from "@/hooks/useChatPreferences";
 import { activeChat } from "@/lib/active-chat";
@@ -39,6 +45,7 @@ import { chatRoomCache } from "@/lib/chat-prefetch";
 import { deserializeMessage } from "@/lib/deserialize-message";
 import { pushOnce } from "@/lib/navigation";
 import { useTheme } from "@/lib/theme";
+import { toast } from "@/lib/toast";
 import { trpc } from "@/lib/trpc-client";
 
 /** Grows with the keyboard so the list and composer ride on top of it, frame for frame.
@@ -59,10 +66,14 @@ function KeyboardSpacer() {
 	return <Animated.View style={[{ backgroundColor: colors.surface }, style]} />;
 }
 
+export function ErrorBoundary(props: ErrorBoundaryProps) {
+	return <RecoveryScreen {...props} onBack={() => router.replace("/")} />;
+}
+
 export default function ChatScreen() {
 	const { chatId } = useLocalSearchParams<{ chatId: string }>();
 	const { colors } = useTheme();
-	const { data: session } = authClient.useSession();
+	const { data: session, refetch: refreshSession } = authClient.useSession();
 	const userId = session?.user.id ?? "";
 	const listChat = useChatStore((state) =>
 		state.chats.find((chat) => chat.id === chatId),
@@ -215,10 +226,32 @@ export default function ChatScreen() {
 		[listChat, chat.data, sender, otherParticipant, image, name],
 	);
 
+	const sessionExpired = [chat.error, firstPage.error].some(
+		(error) => error?.data?.code === "UNAUTHORIZED",
+	);
+	if (sessionExpired)
+		return (
+			<View className="flex-1 justify-center bg-background">
+				<EmptyState
+					icon="lock-closed-outline"
+					title="Your session expired."
+					description="Sign in again to open this conversation."
+				>
+					<Button
+						label="Sign in again"
+						onPress={() =>
+							void refreshSession()
+								.then(() => Promise.all([chat.refetch(), firstPage.refetch()]))
+								.catch(() =>
+									toast.error("Couldn’t check your session. Try again."),
+								)
+						}
+					/>
+				</EmptyState>
+			</View>
+		);
 	const chatUnavailable = [chat.error, firstPage.error].some((error) =>
-		["NOT_FOUND", "FORBIDDEN", "UNAUTHORIZED"].some(
-			(code) => code === error?.data?.code,
-		),
+		["NOT_FOUND", "FORBIDDEN"].some((code) => code === error?.data?.code),
 	);
 	if (chatUnavailable)
 		return (
@@ -229,7 +262,13 @@ export default function ChatScreen() {
 					title="Conversation not found"
 					description="It may have been removed, or you're no longer part of it."
 				>
-					<Button label="Back to chats" compact onPress={() => router.back()} />
+					<Button
+						label="Back to chats"
+						compact
+						onPress={() =>
+							router.canGoBack() ? router.back() : router.replace("/")
+						}
+					/>
 				</EmptyState>
 			</View>
 		);
@@ -335,6 +374,7 @@ export default function ChatScreen() {
 				{sender && chat.data && (
 					<MessageComposer
 						key={`composer:${chatId}`}
+						userId={userId}
 						chatId={chatId}
 						senderId={sender.id}
 						initialBlocked={chat.data.isBlocked}
@@ -360,6 +400,17 @@ export default function ChatScreen() {
 										router.push({
 											pathname: "/chat/[chatId]/search",
 											params: { chatId },
+										}),
+									)
+							: undefined
+					}
+					onShared={
+						ready
+							? () =>
+									pushOnce(`shared:${chatId}`, () =>
+										router.push({
+											pathname: "/message-library",
+											params: { view: "shared", chatId },
 										}),
 									)
 							: undefined

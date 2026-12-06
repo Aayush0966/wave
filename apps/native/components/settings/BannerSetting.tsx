@@ -38,7 +38,10 @@ export default function BannerSetting() {
 		onError: (error) =>
 			setTestFeedback({
 				ok: false,
-				message: error.message || "Could not send a test notification.",
+				message:
+					error.data?.code === "UNAUTHORIZED"
+						? "Sign in again to send a test notification."
+						: "Couldn’t send a test notification. Try again.",
 			}),
 	});
 	return (
@@ -81,12 +84,16 @@ export default function BannerSetting() {
 						{pushStatus === "registered" && (
 							<Button
 								label="Send test push"
-								pendingLabel="Sending…"
+								pendingLabel="Sending in 5 seconds…"
 								variant="secondary"
 								compact
 								pending={sendTest.isPending}
 								onPress={() => {
-									setTestFeedback(null);
+									setTestFeedback({
+										ok: true,
+										message:
+											"Wave will send a test notification in 5 seconds. You can lock your phone now.",
+									});
 									sendTest.mutate();
 								}}
 							/>

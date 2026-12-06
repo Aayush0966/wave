@@ -160,10 +160,22 @@ export default function MemoriesScreen() {
 
 	if (!slide)
 		return (
-			<View className="flex-1 items-center justify-center bg-black">
+			<View className="flex-1 items-center justify-center gap-4 bg-black">
 				<Text variant="caption" style={{ color: "#FFFFFF" }}>
-					{memories.isPending ? "Loading memories…" : "No memories today."}
+					{memories.isPending
+						? "Loading memories…"
+						: memories.isError
+							? "Couldn’t load memories."
+							: "No memories today."}
 				</Text>
+				{memories.isError && (
+					<Button
+						label="Try again"
+						pending={memories.isFetching}
+						onPress={() => void memories.refetch()}
+					/>
+				)}
+				<Button label="Close" variant="secondary" onPress={close} />
 			</View>
 		);
 	const { item } = slide;

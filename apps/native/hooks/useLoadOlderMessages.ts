@@ -14,6 +14,7 @@ export function useLoadOlderMessages({
 	initialHasMore: boolean;
 }) {
 	const [isLoading, setIsLoading] = useState(false);
+	const [loadFailed, setLoadFailed] = useState(false);
 	const [hasMore, setHasMore] = useState(initialHasMore);
 	const cursor = useRef(initialNextCursor);
 	const more = useRef(initialHasMore);
@@ -39,6 +40,7 @@ export function useLoadOlderMessages({
 		if (!active.current || !more.current || !cursor.current)
 			return Promise.resolve(false);
 		setIsLoading(true);
+		setLoadFailed(false);
 		const run = async () => {
 			try {
 				const page = await utils.message.getMessagesByChatId.fetch({
@@ -57,6 +59,7 @@ export function useLoadOlderMessages({
 				return page.messages.length > 0;
 			} catch (error) {
 				console.error("Error loading older messages:", error);
+				if (active.current) setLoadFailed(true);
 				return false;
 			} finally {
 				inFlight.current = null;
@@ -77,5 +80,5 @@ export function useLoadOlderMessages({
 		},
 		[chatId, loadMore],
 	);
-	return { loadMore, loadUntilMessage, isLoading, hasMore };
+	return { loadMore, loadUntilMessage, isLoading, hasMore, loadFailed };
 }

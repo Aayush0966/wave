@@ -1,9 +1,17 @@
+import NetInfo from "@react-native-community/netinfo";
+import { TRPCClientError } from "@trpc/client";
 import type { MessageFull } from "@wave/db";
 import { create, useChatStore } from "@wave/state";
+import { Directory, File, Paths } from "expo-file-system";
+import { Platform } from "react-native";
 import { apiClient } from "./api-client";
-import { type PickedMedia, uploadMedia } from "./chat-media";
+import { MediaUploadError, type PickedMedia, uploadMedia } from "./chat-media";
 import { deserializeMessage } from "./deserialize-message";
+import { env } from "./env";
 import { haptics } from "./haptics";
+import { describeError, logWarn } from "./logger";
+import { storage } from "./storage";
+import { toast } from "./toast";
 
 type Submission = {
 	id: string;
@@ -12,10 +20,11 @@ type Submission = {
 	text: string;
 	file: PickedMedia | null;
 	reply: MessageFull | null;
+	replyToId?: string;
 	editId?: string;
 };
 
-type Failure = { draft: Submission; reason: string };
+type Failure = { draft: Submission; reason: string; autoRetry?: boolean };
 const failures = create<Record<string, Failure[]>>()(() => ({}));
 const empty: Failure[] = [];
 const messageQueues = new Map<string, Promise<void>>();
@@ -23,14 +32,180 @@ const uploadQueues = new Map<string, Promise<void>>();
 const inFlight = new Set<string>();
 let generation = 0;
 
-// Participant IDs are unique to a user in a conversation.
+type StoredSubmission = Omit<Submission, "reply"> & { autoRetry?: boolean };
+type Outbox = {
+	key: string;
+	entries: Map<string, StoredSubmission>;
+	ready: Promise<void>;
+};
+let active: Outbox | undefined;
+let writes = Promise.resolve();
+let online = true;
+
+const validId = (id: unknown): id is string =>
+	typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id);
+const assetDirectory = () => new Directory(Paths.document, "wave-outbox");
+const assetFile = (id: string) => new File(assetDirectory(), id);
+
+function releaseFile(item: StoredSubmission) {
+	if (!item.file || item.file.gifId || Platform.OS === "web") return;
+	try {
+		const file = assetFile(item.id);
+		if (file.exists) file.delete();
+	} catch (error) {
+		logWarn(
+			"chat",
+			"Couldn’t remove a queued attachment",
+			describeError(error),
+		);
+	}
+}
+
+function updateOutbox(box: Outbox, id: string, item?: StoredSubmission) {
+	const write = writes.then(async () => {
+		const next = new Map(box.entries);
+		if (item) next.set(id, item);
+		else next.delete(id);
+		const saved = next.size
+			? await storage.set(box.key, JSON.stringify([...next.values()]))
+			: await storage.remove(box.key);
+		if (!saved) throw new Error("Outbox storage is unavailable");
+		box.entries = next;
+	});
+	writes = write.catch(() => {});
+	return write;
+}
+
+function setFailure(draft: Submission, reason: string, autoRetry = false) {
+	failures.setState((state) => ({
+		[draft.senderId]: [
+			...(state[draft.senderId] ?? []).filter(
+				(item) => item.draft.id !== draft.id,
+			),
+			{ draft, reason, autoRetry },
+		],
+	}));
+}
+
+function waitForConnection(draft: Submission) {
+	setFailure(draft, "Waiting for a connection.", true);
+	const box = active;
+	const saved = box?.entries.get(draft.id);
+	if (box && saved && !saved.autoRetry)
+		void updateOutbox(box, draft.id, { ...saved, autoRetry: true }).catch(
+			(error: unknown) =>
+				logWarn(
+					"chat",
+					"Couldn’t update the queued message",
+					describeError(error),
+				),
+		);
+}
+
+function flushWaiting() {
+	for (const items of Object.values(failures.getState()))
+		for (const { draft, autoRetry } of items)
+			if (autoRetry) retrySubmission(draft);
+}
+
+function forgetFailure(draft: Submission) {
+	failures.setState((state) => ({
+		[draft.senderId]: (state[draft.senderId] ?? []).filter(
+			(item) => item.draft.id !== draft.id,
+		),
+	}));
+}
+
+async function clearStored(draft: Submission) {
+	const box = active;
+	if (box?.entries.has(draft.id)) {
+		await updateOutbox(box, draft.id);
+		releaseFile(draft);
+	}
+}
+
+export function startOutbox(userId: string) {
+	stopOutbox();
+	if (!userId) return;
+	const box: Outbox = {
+		key: `wave:outbox:v1:${env.serverUrl}:${userId}`,
+		entries: new Map(),
+		ready: writes.then(async () => {
+			const stored = await storage.get(box.key);
+			if (!stored || active !== box) return;
+			try {
+				const items = JSON.parse(stored) as StoredSubmission[];
+				for (const item of items) {
+					if (
+						!validId(item?.id) ||
+						typeof item.senderId !== "string" ||
+						typeof item.chatId !== "string" ||
+						typeof item.text !== "string"
+					)
+						continue;
+					box.entries.set(item.id, item);
+					setFailure(
+						{ ...item, reply: null },
+						item.autoRetry
+							? "Waiting for a connection."
+							: "Saved on this device. Tap to retry.",
+						item.autoRetry,
+					);
+				}
+			} catch (error) {
+				logWarn("chat", "Couldn’t read the outbox", describeError(error));
+			}
+		}),
+	};
+	active = box;
+	let sawConnection = false;
+	const unsubscribe = NetInfo.addEventListener((state) => {
+		if (active !== box) return;
+		const reconnected = !sawConnection || !online;
+		sawConnection = true;
+		online = state.isConnected !== false && state.isInternetReachable !== false;
+		if (reconnected && online)
+			void box.ready.then(() => {
+				if (active === box && online) flushWaiting();
+			});
+	});
+	return () => {
+		unsubscribe();
+		if (active === box) stopOutbox();
+	};
+}
+
+function stopOutbox() {
+	generation++;
+	active = undefined;
+	online = true;
+	messageQueues.clear();
+	uploadQueues.clear();
+	inFlight.clear();
+	failures.setState({}, true);
+}
+
+export function resetOutbox() {
+	stopOutbox();
+}
+
 export const useFailedSends = (senderId: string) =>
 	failures((state) => state[senderId] ?? empty);
-export function discardFailure(draft: Submission) {
-	const list = failures.getState()[draft.senderId] ?? [];
-	failures.setState({
-		[draft.senderId]: list.filter((item) => item.draft.id !== draft.id),
-	});
+
+export async function discardFailure(draft: Submission) {
+	const failed = failures
+		.getState()
+		[draft.senderId]?.find((item) => item.draft.id === draft.id);
+	if (!failed) return;
+	const epoch = generation;
+	forgetFailure(draft);
+	try {
+		await clearStored(draft);
+	} catch {
+		if (epoch !== generation) return;
+		setFailure(draft, failed.reason, failed.autoRetry);
+		toast.error("Couldn’t discard this message. Try again.");
+	}
 }
 
 export function retrySubmission(draft: Submission) {
@@ -40,22 +215,58 @@ export function retrySubmission(draft: Submission) {
 			[draft.senderId]?.some((item) => item.draft.id === draft.id)
 	)
 		return;
-	discardFailure(draft);
-	sendSubmission(draft);
+	forgetFailure(draft);
+	deliver(draft);
 }
 
-export function resetOutbox() {
-	generation++;
-	messageQueues.clear();
-	uploadQueues.clear();
-	inFlight.clear();
-	failures.setState({}, true);
+export async function sendSubmission(item: Submission) {
+	const box = active;
+	if (!box) throw new Error("Wave is still preparing the outbox");
+	await box.ready;
+	if (active !== box) throw new Error("The active session changed");
+	let draft = item;
+	if (item.file && !item.file.gifId && Platform.OS !== "web") {
+		const copy = assetFile(item.id);
+		try {
+			assetDirectory().create({ idempotent: true, intermediates: true });
+			new File(item.file.uri).copy(copy);
+			draft = { ...item, file: { ...item.file, uri: copy.uri } };
+		} catch (error) {
+			releaseFile(item);
+			throw error;
+		}
+	}
+	try {
+		// Web attachments can contain an in-memory File that cannot be serialized.
+		if (!(Platform.OS === "web" && draft.file && !draft.file.gifId)) {
+			const { reply, ...stored } = draft;
+			await updateOutbox(box, draft.id, {
+				...stored,
+				replyToId: reply?.id ?? draft.replyToId,
+				autoRetry: !online,
+			});
+		}
+	} catch (error) {
+		releaseFile(draft);
+		throw error;
+	}
+	if (active === box) deliver(draft);
 }
 
-export function sendSubmission(item: Submission) {
+function deliver(item: Submission) {
+	if (!online) {
+		waitForConnection(item);
+		return;
+	}
 	const { chatId, senderId } = item;
 	const epoch = generation;
-	const { text, file, reply, editId, id: clientMessageId } = item;
+	const { text, reply, editId, id: clientMessageId } = item;
+	const replyToId = reply?.id ?? item.replyToId;
+	// The app sandbox path may change after an upgrade; rebuild persisted attachment paths.
+	const file =
+		item.file && !item.file.gifId && Platform.OS !== "web"
+			? { ...item.file, uri: assetFile(item.id).uri }
+			: item.file;
 	const submissionKey = `${senderId}:${clientMessageId}`;
 	if (inFlight.has(submissionKey)) return;
 	inFlight.add(submissionKey);
@@ -99,7 +310,7 @@ export function sendSubmission(item: Submission) {
 						]
 					: [],
 			editedAt: null,
-			replyToId: reply?.id ?? null,
+			replyToId: replyToId ?? null,
 			replyTo: reply,
 		});
 	}
@@ -116,23 +327,40 @@ export function sendSubmission(item: Submission) {
 				});
 				if (epoch !== generation) return;
 				useChatStore.getState().updateMessage(deserializeMessage(saved));
+				void clearStored(item).catch((error: unknown) =>
+					logWarn(
+						"chat",
+						"Couldn’t clear a delivered edit",
+						describeError(error),
+					),
+				);
 				return;
 			}
+			if (
+				file &&
+				!file.gifId &&
+				Platform.OS !== "web" &&
+				!assetFile(item.id).exists
+			)
+				throw new Error("Attachment is unavailable. Select it again.");
 			const message = file
-				? await uploadMedia({
-						media: file,
-						chatId,
-						content: text,
-						clientMessageId,
-						replyToId: reply?.id,
-					})
+				? await uploadMedia(
+						{
+							media: file,
+							chatId,
+							content: text,
+							clientMessageId,
+							replyToId,
+						},
+						() => epoch === generation,
+					)
 				: deserializeMessage(
 						await apiClient.message.createMessage.mutate({
 							chatId,
 							senderId,
 							content: text,
 							clientMessageId,
-							replyToId: reply?.id,
+							replyToId,
 							messageType: "TEXT",
 							messageStatus: "SENT",
 						}),
@@ -140,6 +368,13 @@ export function sendSubmission(item: Submission) {
 			if (epoch !== generation) return;
 			useChatStore.getState().replaceMessage(message, tempId);
 			useChatStore.getState().incrementUnreadCount(chatId, 0, message);
+			void clearStored(item).catch((error: unknown) =>
+				logWarn(
+					"chat",
+					"Couldn’t clear a delivered message",
+					describeError(error),
+				),
+			);
 		} catch (error) {
 			if (epoch !== generation) return;
 			const store = useChatStore.getState();
@@ -153,18 +388,55 @@ export function sendSubmission(item: Submission) {
 						message.clientMessageId === clientMessageId
 					);
 				});
-			if (confirmed) return;
+			if (confirmed) {
+				void clearStored(item).catch((error: unknown) =>
+					logWarn(
+						"chat",
+						"Couldn’t clear a delivered message",
+						describeError(error),
+					),
+				);
+				return;
+			}
 			store.removePendingMessage(tempId);
 			haptics.warn();
-			failures.setState((state) => ({
-				[senderId]: [
-					...(state[senderId] ?? []),
-					{
-						draft: item,
-						reason: error instanceof Error ? error.message : "Could not send.",
-					},
-				],
-			}));
+			const code =
+				error instanceof TRPCClientError ? error.data?.code : undefined;
+			let reason = "Couldn’t send. Tap to retry.";
+			if (!online) reason = "Waiting for a connection.";
+			else if (
+				code === "UNAUTHORIZED" ||
+				(error instanceof MediaUploadError && error.status === 401)
+			)
+				reason = "Sign in again to send this message.";
+			else if (
+				code === "FORBIDDEN" ||
+				(error instanceof MediaUploadError && error.status === 403)
+			)
+				reason = "Messaging is unavailable in this conversation.";
+			else if (error instanceof MediaUploadError && error.status === 413)
+				reason = "This file is too large. Choose a smaller file.";
+			else if (
+				error instanceof Error &&
+				error.message === "Attachment is unavailable. Select it again."
+			)
+				reason = error.message;
+			logWarn("chat", "A message send failed", describeError(error));
+			if (!online) waitForConnection(item);
+			else {
+				setFailure(item, reason);
+				const box = active;
+				const saved = box?.entries.get(item.id);
+				if (box && saved?.autoRetry)
+					void updateOutbox(box, item.id, { ...saved, autoRetry: false }).catch(
+						(error: unknown) =>
+							logWarn(
+								"chat",
+								"Couldn’t update the queued message",
+								describeError(error),
+							),
+					);
+			}
 		}
 	});
 	queues.set(senderId, next);

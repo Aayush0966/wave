@@ -1,6 +1,8 @@
+import { useEvent } from "expo";
 import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
 import { useVideoPlayer, VideoView } from "expo-video";
+import { useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
@@ -10,14 +12,30 @@ import Animated, {
 	withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { IconButton } from "@/components/ui/IconButton";
 import { mediaSource } from "@/lib/chat-media";
 import { motion } from "@/lib/theme";
 
-function Video({ url }: { url: string }) {
+function Video({ url, onRetry }: { url: string; onRetry: () => void }) {
 	const player = useVideoPlayer(mediaSource(url), (instance) =>
 		instance.play(),
 	);
+	const { status } = useEvent(player, "statusChange", {
+		status: player.status,
+	});
+	if (status === "error")
+		return (
+			<View className="flex-1 justify-center bg-background">
+				<EmptyState
+					icon="alert-circle-outline"
+					title="Couldn’t play this video"
+				>
+					<Button label="Retry" onPress={onRetry} />
+				</EmptyState>
+			</View>
+		);
 	return (
 		<VideoView
 			player={player}
@@ -40,7 +58,14 @@ export default function MediaScreen() {
 	const y = useSharedValue(0);
 	const dim = useSharedValue(1);
 
-	const close = () => router.back();
+	const [failed, setFailed] = useState(false);
+	const [attempt, setAttempt] = useState(0);
+	const retry = () => {
+		setFailed(false);
+		setAttempt((value) => value + 1);
+	};
+	const close = () =>
+		router.canGoBack() ? router.back() : router.replace("/");
 	const pinch = Gesture.Pinch()
 		.onUpdate((event) => {
 			scale.value = Math.max(1, Math.min(4, savedScale.value * event.scale));
@@ -105,7 +130,24 @@ export default function MediaScreen() {
 		],
 	}));
 
-	if (!url) return null;
+	if (typeof url !== "string" || !url || failed)
+		return (
+			<View className="flex-1 justify-center bg-background">
+				<EmptyState
+					icon="image-outline"
+					title={
+						failed
+							? "Couldn’t load this image."
+							: "This attachment is unavailable."
+					}
+				>
+					<View className="flex-row gap-2">
+						{failed && <Button label="Retry" onPress={retry} />}
+						<Button label="Close" variant="secondary" onPress={close} />
+					</View>
+				</EmptyState>
+			</View>
+		);
 	return (
 		<View className="flex-1">
 			<Animated.View
@@ -122,12 +164,14 @@ export default function MediaScreen() {
 						paddingBottom: insets.bottom,
 					}}
 				>
-					<Video url={url} />
+					<Video key={attempt} url={url} onRetry={retry} />
 				</View>
 			) : (
 				<GestureDetector gesture={gestures}>
 					<Animated.View style={[{ flex: 1 }, content]}>
 						<Image
+							key={attempt}
+							onError={() => setFailed(true)}
 							source={mediaSource(url)}
 							contentFit="contain"
 							accessibilityLabel="Shared image"
