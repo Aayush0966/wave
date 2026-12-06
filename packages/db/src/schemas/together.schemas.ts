@@ -9,7 +9,7 @@ export const setNicknameSchema = z.object({
 	nickname: z.string().trim().max(MAX_NICKNAME_LENGTH).nullable(),
 });
 
-export const MOMENT_KINDS = ["anniversary", "countdown"] as const;
+export const MOMENT_KINDS = ["anniversary", "countdown", "birthday"] as const;
 export type MomentKind = (typeof MOMENT_KINDS)[number];
 export const MAX_MOMENTS_PER_CHAT = 12;
 export const saveMomentSchema = z.object({

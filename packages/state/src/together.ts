@@ -206,6 +206,38 @@ export function calendarDaysBetween(from: Date | string, to: Date | string) {
 	);
 }
 
+/** Keep February 29 events on the last day of February in other years. */
+function annualDate(date: Date, year: number) {
+	const month = date.getMonth();
+	const lastDay = new Date(year, month + 1, 0).getDate();
+	return new Date(year, month, Math.min(date.getDate(), lastDay));
+}
+
+/** Returns the next occurrence when it is today or less than one calendar month away. */
+export function upcomingMomentDate(
+	moment: { kind: string; date: Date | string },
+	now = new Date(),
+) {
+	const date = new Date(moment.date);
+	const today = startOfDay(now);
+	let target = date;
+	if (moment.kind === "anniversary" || moment.kind === "birthday") {
+		const firstYear =
+			date.getFullYear() + (moment.kind === "anniversary" ? 1 : 0);
+		const year = Math.max(today.getFullYear(), firstYear);
+		target = annualDate(date, year);
+		if (target < today) target = annualDate(date, year + 1);
+	}
+	const nextMonth = new Date(today.getFullYear(), today.getMonth() + 1, 1);
+	const lastDay = new Date(
+		today.getFullYear(),
+		today.getMonth() + 2,
+		0,
+	).getDate();
+	nextMonth.setDate(Math.min(today.getDate(), lastDay));
+	return target >= today && target < nextMonth ? target : null;
+}
+
 /** How long two people have been together, and whether today is worth celebrating. */
 export function togetherInfo(since: Date | string, now = new Date()) {
 	const start = new Date(since);
@@ -214,8 +246,7 @@ export function togetherInfo(since: Date | string, now = new Date()) {
 	const anniversary =
 		days > 0 &&
 		years > 0 &&
-		now.getMonth() === start.getMonth() &&
-		now.getDate() === start.getDate();
+		calendarDaysBetween(annualDate(start, now.getFullYear()), now) === 0;
 	const milestone = anniversary
 		? `${years} year${years === 1 ? "" : "s"} together today`
 		: days > 0 && days % 100 === 0

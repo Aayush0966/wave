@@ -4,6 +4,7 @@ import {
 	memoryDayKey,
 	nextCountdown,
 	togetherInfo,
+	upcomingMomentDate,
 	useChatStore,
 } from "@wave/state";
 import { useEffect, useState } from "react";
@@ -109,16 +110,31 @@ export function MomentsStrip({
 	);
 	const list = moments.data ?? [];
 	const anniversary = list.find((item) => item.kind === "anniversary");
-	const next = nextCountdown(list);
-	const together = anniversary ? togetherInfo(anniversary.date) : null;
-	const nextToday =
-		next && countdownLabel(next.date).match(/^(Today|in \d+ hours?)$/);
+	const now = new Date();
+	const next = nextCountdown(list, now);
+	const together = anniversary ? togetherInfo(anniversary.date, now) : null;
+	const upcoming = list
+		.flatMap((item) => {
+			const target = upcomingMomentDate(item, now);
+			return target ? [{ item, target }] : [];
+		})
+		.sort((a, b) => a.target.getTime() - b.target.getTime());
+	const upcomingChips = upcoming.map(({ item, target }) => ({
+		key: item.id,
+		emoji: item.emoji,
+		title: `${item.kind === "anniversary" ? "Anniversary" : item.title} · ${countdownLabel(target, now)}`,
+		highlight: true,
+	}));
+	const today = upcoming.find(
+		({ item, target }) =>
+			item.kind !== "anniversary" && memoryDayKey(target) === memoryDayKey(now),
+	);
 
 	// Celebrate a milestone, or the day of a countdown, once per day.
 	const celebrate = together?.milestone
-		? `together:${anniversary?.id}:${memoryDayKey()}`
-		: nextToday
-			? `countdown:${next?.id}:${memoryDayKey()}`
+		? `together:${anniversary?.id}:${memoryDayKey(now)}`
+		: today
+			? `countdown:${today.item.id}:${memoryDayKey(now)}`
 			: null;
 	useEffect(() => {
 		if (celebrate)
@@ -128,8 +144,9 @@ export function MomentsStrip({
 			);
 	}, [celebrate]);
 
-	if (!anniversary && !next) return null;
+	if (!anniversary && !next && upcomingChips.length === 0) return null;
 	const chips = [
+		...upcomingChips,
 		together && anniversary
 			? {
 					key: "together",
@@ -140,12 +157,12 @@ export function MomentsStrip({
 					highlight: !!together.milestone,
 				}
 			: null,
-		next
+		next && !upcoming.some(({ item }) => item.id === next.id)
 			? {
 					key: next.id,
 					emoji: next.emoji || "✨",
-					title: `${next.title} · ${countdownLabel(next.date)}`,
-					highlight: !!nextToday,
+					title: `${next.title} · ${countdownLabel(next.date, now)}`,
+					highlight: false,
 				}
 			: null,
 	].filter((chip) => chip !== null);
