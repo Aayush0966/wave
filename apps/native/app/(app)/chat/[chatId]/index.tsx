@@ -3,14 +3,8 @@ import { resolveChatSummary, useChatStore } from "@wave/state";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { ActivityIndicator, Keyboard, Platform, View } from "react-native";
-import {
-	type NativeEvent,
-	useGenericKeyboardHandler,
-} from "react-native-keyboard-controller";
-import Animated, {
-	useAnimatedStyle,
-	useSharedValue,
-} from "react-native-reanimated";
+import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
+import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import ChatHeader from "@/components/chat/ChatHeader";
 import ConversationSettings from "@/components/chat/ConversationSettings";
@@ -42,28 +36,13 @@ import { pushOnce } from "@/lib/navigation";
 import { useTheme } from "@/lib/theme";
 import { trpc } from "@/lib/trpc-client";
 
-/** Grows with the keyboard so the list and composer ride on top of it, frame for frame. */
+/** Grows with the keyboard so the list and composer ride on top of it, frame for frame.
+ * The height/progress come straight from the KeyboardProvider, so every keyboard
+ * transition moves the spacer — no handler registration that can miss frames. */
 function KeyboardSpacer() {
 	const insets = useSafeAreaInsets();
 	const { colors } = useTheme();
-	const height = useSharedValue(0);
-	const progress = useSharedValue(0);
-	const followKeyboard = (event: NativeEvent) => {
-		"worklet";
-		if (!Number.isFinite(event.height) || !Number.isFinite(event.progress))
-			return;
-		height.value = event.height;
-		progress.value = Math.max(0, Math.min(1, event.progress));
-	};
-	// Track movement frames on both platforms, including the interactive dismissal.
-	useGenericKeyboardHandler(
-		{
-			onMove: followKeyboard,
-			onInteractive: followKeyboard,
-			onEnd: followKeyboard,
-		},
-		[height, progress],
-	);
+	const { height, progress } = useReanimatedKeyboardAnimation();
 	const bottomInset = insets.bottom;
 	const style = useAnimatedStyle(() => ({
 		height: height.value + bottomInset * (1 - progress.value),
