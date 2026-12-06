@@ -22,7 +22,8 @@ export async function GET(request: Request) {
 		return Response.json(
 			{
 				error:
-					error instanceof GiphyConfigError
+					error instanceof GiphyConfigError ||
+					(error instanceof Error && error.message.startsWith("GIPHY is busy"))
 						? error.message
 						: "GIF search is unavailable. Try again.",
 			},
