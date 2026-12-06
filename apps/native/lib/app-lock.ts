@@ -1,4 +1,5 @@
 import { create } from "@wave/state";
+import { requireOptionalNativeModule } from "expo-modules-core";
 import { AppState, Platform } from "react-native";
 import { describeError, logInfo, logWarn } from "./logger";
 import { storage } from "./storage";
@@ -26,15 +27,21 @@ export type LockMethod = { available: boolean; label: string };
  * expo-local-authentication is a native module, so an over-the-air update can
  * ship this file but cannot add the native part to an installed app. On a
  * build that predates the module the static import throws at load time and
- * blanks the whole app (versionCode 16, Dec 6 2026), so load it lazily and
- * treat a missing module as "lock unavailable" instead of crashing. The lock
- * simply stays off until the app is rebuilt with the native module.
+ * blanks the whole app (versionCode 16, Dec 6 2026), and a failed dynamic
+ * import is still reported as a fatal error even when the rejection is
+ * caught, so check for the native module first and never import the package
+ * at all when it is absent. The lock simply stays off until the app is
+ * rebuilt with the native module.
  */
 type LocalAuthenticationModule = typeof import("expo-local-authentication");
 let localAuthPromise: Promise<LocalAuthenticationModule | null> | null = null;
 function getLocalAuthentication(): Promise<LocalAuthenticationModule | null> {
 	if (!localAuthPromise) {
-		localAuthPromise = import("expo-local-authentication").catch(() => null);
+		if (!requireOptionalNativeModule("ExpoLocalAuthentication")) {
+			localAuthPromise = Promise.resolve(null);
+		} else {
+			localAuthPromise = import("expo-local-authentication").catch(() => null);
+		}
 	}
 	return localAuthPromise;
 }
