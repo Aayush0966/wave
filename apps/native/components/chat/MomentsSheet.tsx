@@ -1,6 +1,6 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import type { MomentKind } from "@wave/db/schemas/together.schemas";
-import { countdownLabel, togetherInfo } from "@wave/state";
+import { countdownLabel, togetherInfo, upcomingMomentDate } from "@wave/state";
 import { useState } from "react";
 import {
 	Pressable,
@@ -36,14 +36,14 @@ const COUNTDOWN_EMOJI = [
 	"🏔️",
 ];
 const ANNIVERSARY_EMOJI = ["💚", "❤️", "💞", "💍", "🌙", "✨"];
-const DAY_MS = 86_400_000;
+const BIRTHDAY_EMOJI = ["🎂", "🎈", "🎉", "🎁", "🥳", "✨"];
 
 type Draft = {
 	id?: string;
 	kind: MomentKind;
 	title: string;
 	emoji: string;
-	date: Date;
+	date: Date | null;
 };
 
 const formatDate = (date: Date | string) =>
@@ -91,6 +91,28 @@ export default function MomentsSheet({
 		.filter((item) => item.kind === "countdown")
 		.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 	const now = new Date();
+	const birthdays = list
+		.filter((item) => item.kind === "birthday")
+		.map((item) => ({ item, upcoming: upcomingMomentDate(item, now) }))
+		.sort(
+			(a, b) =>
+				(a.upcoming?.getTime() ?? Number.POSITIVE_INFINITY) -
+					(b.upcoming?.getTime() ?? Number.POSITIVE_INFINITY) ||
+				a.item.title.localeCompare(b.item.title),
+		);
+	const upcomingAnniversary =
+		anniversary && upcomingMomentDate(anniversary, now);
+	const saveDraft = () => {
+		if (!draft?.date) return;
+		save.mutate({
+			chatId,
+			id: draft.id,
+			kind: draft.kind,
+			title: draft.title.trim(),
+			emoji: draft.emoji,
+			date: draft.date.toISOString(),
+		});
+	};
 
 	const row = (
 		item: (typeof list)[number],
@@ -105,7 +127,9 @@ export default function MomentsSheet({
 		>
 			<Pressable
 				accessibilityRole="button"
-				accessibilityLabel={`${item.title}, ${subtitle}`}
+				accessibilityLabel={[item.title, subtitle, trailing]
+					.filter(Boolean)
+					.join(", ")}
 				accessibilityHint="Edit"
 				onPress={() => {
 					haptics.tap();
@@ -147,39 +171,23 @@ export default function MomentsSheet({
 			title={draft ? (draft.id ? "Edit date" : "New date") : "Our dates"}
 		>
 			<ScrollView
-				style={{ maxHeight: height * 0.74 }}
+				key={draft ? "editor" : "list"}
+				style={{ maxHeight: height * (draft ? 0.59 : 0.74) }}
 				contentContainerStyle={{ gap: 10, paddingBottom: 4 }}
 				keyboardShouldPersistTaps="handled"
 				showsVerticalScrollIndicator={false}
 			>
 				{draft ? (
-					<MomentEditor
-						draft={draft}
-						onChange={setDraft}
-						pending={save.isPending || remove.isPending}
-						onSave={() =>
-							save.mutate({
-								chatId,
-								id: draft.id,
-								kind: draft.kind,
-								title: draft.title.trim(),
-								emoji: draft.emoji,
-								date: draft.date.toISOString(),
-							})
-						}
-						onRemove={
-							draft.id
-								? () => remove.mutate({ id: draft.id as string })
-								: undefined
-						}
-					/>
+					<MomentEditor draft={draft} onChange={setDraft} />
 				) : (
 					<>
 						{anniversary ? (
 							row(
 								anniversary,
 								`Since ${formatDate(anniversary.date)}`,
-								`${togetherInfo(anniversary.date).days.toLocaleString()} days`,
+								upcomingAnniversary
+									? `Anniversary · ${countdownLabel(upcomingAnniversary, now)}`
+									: `${togetherInfo(anniversary.date, now).days.toLocaleString()} days`,
 							)
 						) : (
 							<Pressable
@@ -190,7 +198,7 @@ export default function MomentsSheet({
 										kind: "anniversary",
 										title: "Together",
 										emoji: "💚",
-										date: new Date(),
+										date: null,
 									});
 								}}
 								className="flex-row items-center gap-3 rounded-2xl border border-border px-3 py-3 active:opacity-70"
@@ -206,35 +214,87 @@ export default function MomentsSheet({
 								</View>
 							</Pressable>
 						)}
+						{birthdays.map(({ item, upcoming }) =>
+							row(
+								item,
+								new Date(item.date).toLocaleDateString([], {
+									month: "long",
+									day: "numeric",
+								}),
+								upcoming ? countdownLabel(upcoming, now) : undefined,
+							),
+						)}
 						{countdowns.map((item) =>
 							row(item, formatDate(item.date), countdownLabel(item.date, now)),
 						)}
-						<Pressable
-							accessibilityRole="button"
-							onPress={() => {
-								haptics.tap();
-								setDraft({
-									kind: "countdown",
-									title: "",
-									emoji: "✈️",
-									date: new Date(now.getTime() + 7 * DAY_MS),
-								});
-							}}
-							className="flex-row items-center gap-3 rounded-2xl border border-border px-3 py-3 active:opacity-70"
-						>
-							<View className="h-11 w-11 items-center justify-center rounded-full bg-raised">
-								<Ionicons name="add" size={22} color={colors.foreground} />
-							</View>
-							<View className="flex-1">
-								<Text variant="label">Count down to something</Text>
-								<Text variant="caption" tone="muted">
-									A date, a trip, seeing each other again
-								</Text>
-							</View>
-						</Pressable>
+						{(["birthday", "countdown"] as const).map((kind) => (
+							<Pressable
+								key={kind}
+								accessibilityRole="button"
+								onPress={() => {
+									haptics.tap();
+									setDraft({
+										kind,
+										title: "",
+										emoji: kind === "birthday" ? "🎂" : "✈️",
+										date: null,
+									});
+								}}
+								className="flex-row items-center gap-3 rounded-2xl border border-border px-3 py-3 active:opacity-70"
+							>
+								<View className="h-11 w-11 items-center justify-center rounded-full bg-raised">
+									<Ionicons
+										name={kind === "birthday" ? "gift-outline" : "add"}
+										size={22}
+										color={colors.foreground}
+									/>
+								</View>
+								<View className="flex-1">
+									<Text variant="label">
+										{kind === "birthday"
+											? "Add a birthday"
+											: "Count down to something"}
+									</Text>
+									<Text variant="caption" tone="muted">
+										{kind === "birthday"
+											? "Repeats every year"
+											: "A date, a trip, seeing each other again"}
+									</Text>
+								</View>
+							</Pressable>
+						))}
 					</>
 				)}
 			</ScrollView>
+			{draft && (
+				<View className="gap-2 pt-2">
+					<Button
+						label={
+							draft.id
+								? "Save"
+								: draft.kind === "anniversary"
+									? "Start counting"
+									: draft.kind === "birthday"
+										? "Add birthday"
+										: "Add countdown"
+						}
+						pending={save.isPending}
+						disabled={!draft.date || !draft.title.trim() || remove.isPending}
+						onPress={saveDraft}
+					/>
+					{draft.id && (
+						<Button
+							label="Remove"
+							variant="danger"
+							pending={remove.isPending}
+							disabled={save.isPending}
+							onPress={() => {
+								if (draft.id) remove.mutate({ id: draft.id });
+							}}
+						/>
+					)}
+				</View>
+			)}
 		</Sheet>
 	);
 }
@@ -242,32 +302,82 @@ export default function MomentsSheet({
 function MomentEditor({
 	draft,
 	onChange,
-	pending,
-	onSave,
-	onRemove,
 }: {
 	draft: Draft;
 	onChange: (draft: Draft) => void;
-	pending: boolean;
-	onSave: () => void;
-	onRemove?: () => void;
 }) {
 	const { colors } = useTheme();
 	const anniversary = draft.kind === "anniversary";
 	const today = new Date();
-	const emoji = anniversary ? ANNIVERSARY_EMOJI : COUNTDOWN_EMOJI;
+	const birthday = draft.kind === "birthday";
+	const emoji = anniversary
+		? ANNIVERSARY_EMOJI
+		: birthday
+			? BIRTHDAY_EMOJI
+			: COUNTDOWN_EMOJI;
+	const [calendarOpen, setCalendarOpen] = useState(false);
+	const max = new Date(
+		today.getFullYear() + (birthday ? 1 : 5),
+		today.getMonth(),
+		today.getDate(),
+	);
 	return (
 		<Animated.View entering={FadeIn.duration(180)} className="gap-3">
+			<View className="gap-1.5">
+				<Text variant="label" tone="muted">
+					{anniversary
+						? "When did it start?"
+						: birthday
+							? "When is the birthday?"
+							: "When is it?"}
+				</Text>
+				<Pressable
+					accessibilityRole="button"
+					accessibilityLabel={
+						draft.date ? `Date, ${formatDate(draft.date)}` : "Choose a date"
+					}
+					accessibilityState={{ expanded: calendarOpen }}
+					onPress={() => setCalendarOpen((open) => !open)}
+					className="flex-row items-center gap-3 rounded-md border border-border bg-surface px-4 py-3"
+				>
+					<Ionicons
+						name="calendar-outline"
+						size={20}
+						color={colors.accentInk}
+					/>
+					<Text variant="label" className="flex-1">
+						{draft.date ? formatDate(draft.date) : "Choose a date"}
+					</Text>
+					<Ionicons
+						name={calendarOpen ? "chevron-up" : "chevron-down"}
+						size={16}
+						color={colors.subtle}
+					/>
+				</Pressable>
+				{calendarOpen && (
+					<DatePicker
+						value={draft.date ?? today}
+						hasSelection={draft.date !== null}
+						jumpToMonth
+						onChange={(date) => {
+							onChange({ ...draft, date });
+							setCalendarOpen(false);
+						}}
+						min={draft.kind === "countdown" ? today : undefined}
+						max={anniversary ? today : max}
+					/>
+				)}
+			</View>
 			{!anniversary && (
 				<View className="gap-1.5">
 					<Text variant="label" tone="muted">
-						What are you counting down to?
+						{birthday ? "Whose birthday?" : "What are you counting down to?"}
 					</Text>
 					<TextInput
 						accessibilityLabel="Name"
 						value={draft.title}
 						onChangeText={(title) => onChange({ ...draft, title })}
-						placeholder="Trip to Lisbon"
+						placeholder={birthday ? "Alex’s birthday" : "Trip to Lisbon"}
 						placeholderTextColor={colors.subtle}
 						selectionColor={colors.accent}
 						maxLength={60}
@@ -300,39 +410,6 @@ function MomentEditor({
 					);
 				})}
 			</ScrollView>
-			<Text variant="label" tone="muted">
-				{anniversary ? "When did it start?" : "When is it?"}
-			</Text>
-			<DatePicker
-				value={draft.date}
-				onChange={(date) => onChange({ ...draft, date })}
-				min={anniversary ? undefined : today}
-				max={
-					anniversary
-						? today
-						: new Date(
-								today.getFullYear() + 5,
-								today.getMonth(),
-								today.getDate(),
-							)
-				}
-			/>
-			<Button
-				label={
-					draft.id ? "Save" : anniversary ? "Start counting" : "Add countdown"
-				}
-				pending={pending}
-				disabled={!draft.title.trim()}
-				onPress={onSave}
-			/>
-			{onRemove && (
-				<Button
-					label="Remove"
-					variant="danger"
-					disabled={pending}
-					onPress={onRemove}
-				/>
-			)}
 		</Animated.View>
 	);
 }
