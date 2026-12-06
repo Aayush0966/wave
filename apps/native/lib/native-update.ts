@@ -79,7 +79,9 @@ async function fetchNativeUpdate() {
 	}
 }
 
-export async function checkForNativeUpdate() {
+export async function checkForNativeUpdate(options?: {
+	manual?: boolean;
+}) {
 	if (Platform.OS !== "android" || checking || useNativeUpdate.getState().offer)
 		return;
 	checking = true;
@@ -110,7 +112,12 @@ export async function checkForNativeUpdate() {
 			return;
 		}
 		const remembered = Number(await storage.get(promptKey)) || 0;
-		if (update.versionCode <= Math.max(lastOffered, remembered)) {
+		// A manual check (Settings → Check for updates) re-offers a build
+		// dismissed earlier instead of staying silent about it.
+		if (
+			!options?.manual &&
+			update.versionCode <= Math.max(lastOffered, remembered)
+		) {
 			logInfo(
 				"updates",
 				`Native update v${update.version} already offered — not showing again`,

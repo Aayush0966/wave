@@ -2,6 +2,7 @@ import * as Updates from "expo-updates";
 import { useRef, useState } from "react";
 import { View } from "react-native";
 import { Button } from "@/components/ui/Button";
+import { checkForNativeUpdate, useNativeUpdate } from "@/lib/native-update";
 import { logError, logInfo } from "@/lib/logger";
 import { getUpdateLabel } from "@/lib/update-info";
 import { Text } from "@/components/ui/Text";
@@ -72,9 +73,18 @@ export default function AppUpdatesSetting() {
 		setPhase("checking");
 		let downloading = false;
 		try {
+			// A manual check covers both kinds of update: a newer APK build
+			// shows its own download prompt, and the OTA check below handles
+			// the JavaScript update. Manual checks re-offer a build that was
+			// dismissed before.
+			await checkForNativeUpdate({ manual: true });
 			const update = await Updates.checkForUpdateAsync();
 			if (!update.isAvailable && !update.isRollBackToEmbedded) {
-				setPhase("current");
+				// If the native check found a newer build, its download
+				// prompt is showing — don't claim everything is up to date.
+				setPhase(
+					useNativeUpdate.getState().offer ? "idle" : "current",
+				);
 				logInfo("updates", "OTA check: app is up to date");
 				return;
 			}
