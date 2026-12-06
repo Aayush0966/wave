@@ -29,6 +29,7 @@ import { Avatar } from "@/components/ui/Avatar";
 import { Text } from "@/components/ui/Text";
 import { useChatRoom } from "@/hooks/useChatRoom";
 import { useLoadOlderMessages } from "@/hooks/useLoadOlderMessages";
+import { useMessageEffects } from "@/hooks/useMessageEffects";
 import { useMessageJump } from "@/hooks/useMessageJump";
 import { haptics } from "@/lib/haptics";
 import {
@@ -117,6 +118,7 @@ const MessageList = ({
 	);
 
 	useChatRoom(chatId, senderId, messages);
+	useMessageEffects(senderId, data);
 	const { loadMore, loadUntilMessage, hasMore, isLoading } =
 		useLoadOlderMessages({
 			chatId,

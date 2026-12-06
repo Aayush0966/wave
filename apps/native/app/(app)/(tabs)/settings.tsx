@@ -10,6 +10,7 @@ import BannerSetting from "@/components/settings/BannerSetting";
 import BiometricSetting from "@/components/settings/BiometricSetting";
 import BlockedPeople from "@/components/settings/BlockedPeople";
 import HapticsSetting from "@/components/settings/HapticsSetting";
+import TogetherSettings from "@/components/settings/TogetherSettings";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import { checkForNativeUpdate } from "@/lib/native-update";
@@ -54,6 +55,9 @@ export default function SettingsScreen() {
 			</Section>
 			<Section>
 				<BannerSetting />
+			</Section>
+			<Section title="Together">
+				<TogetherSettings />
 			</Section>
 			{Platform.OS !== "web" && (
 				<Section>

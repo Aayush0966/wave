@@ -23,6 +23,10 @@ export function mediaLabel(messageType?: string) {
 			return "Video";
 		case "AUDIO":
 			return "Voice message";
+		case "STICKER":
+			return "Sticker";
+		case "LOCATION":
+			return "Location";
 		default:
 			return "";
 	}

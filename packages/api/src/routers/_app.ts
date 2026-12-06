@@ -2,8 +2,13 @@ import { router } from "../trpc";
 import { call } from "./call";
 import { chat } from "./chat";
 import { location } from "./location";
+import { memory } from "./memory";
 import { message } from "./message";
+import { moment } from "./moment";
+import { presence } from "./presence";
 import { push } from "./push";
+import { schedule } from "./schedule";
+import { sticker } from "./sticker";
 import { user } from "./user";
 
 export const appRouter = router({
@@ -13,6 +18,11 @@ export const appRouter = router({
 	push,
 	chat,
 	message,
+	schedule,
+	moment,
+	sticker,
+	presence,
+	memory,
 });
 
 export type AppRouter = typeof appRouter;

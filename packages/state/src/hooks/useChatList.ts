@@ -16,6 +16,8 @@ type SharedChatListOptions = {
 	onListChanged: () => void;
 	/** Acknowledge incoming messages as delivered while the client is online. */
 	onDelivered?: (chatIds: string[]) => void;
+	/** Your scheduled messages for a chat changed, possibly on another device. */
+	onScheduledChanged?: (chatId: string) => void;
 };
 
 /** Keeps the chat list, unread counts, and presence live for every conversation. */
@@ -50,11 +52,15 @@ export function useSharedChatList(options: SharedChatListOptions) {
 		};
 		channel.bind("chat-list-updated", refresh);
 		channel.bind("pusher:subscription_succeeded", refresh);
+		const scheduled = ({ chatId }: { chatId: string }) =>
+			latest.current.onScheduledChanged?.(chatId);
 		channel.bind("message-hidden", hidden);
+		channel.bind("scheduled-updated", scheduled);
 		return () => {
 			channel.unbind("chat-list-updated", refresh);
 			channel.unbind("pusher:subscription_succeeded", refresh);
 			channel.unbind("message-hidden", hidden);
+			channel.unbind("scheduled-updated", scheduled);
 			release();
 		};
 	}, [userId, pusherClient]);
@@ -103,6 +109,18 @@ export function useSharedChatList(options: SharedChatListOptions) {
 				};
 				const edited = (message: MessageFull) =>
 					useChatStore.getState().updateMessage(message);
+				const status = (data: {
+					userId: string;
+					state: "active" | "background";
+					client: string;
+					at: string;
+				}) =>
+					useChatStore.getState().setPeerStatus(data.userId, {
+						state: data.state,
+						client: data.client,
+						at: data.at,
+					});
+				channel.bind("peer-status", status);
 				channel.bind("pusher:subscription_succeeded", presence);
 				channel.bind("pusher:member_added", presence);
 				channel.bind("pusher:member_removed", presence);
@@ -118,6 +136,7 @@ export function useSharedChatList(options: SharedChatListOptions) {
 					channel.unbind("new-message", onNew);
 					channel.unbind("message-unsent", unsent);
 					channel.unbind("message-edited", edited);
+					channel.unbind("peer-status", status);
 				};
 			});
 		return () => {

@@ -57,6 +57,45 @@ const CreateChatRepository = (db: PrismaClient) => {
 			]);
 			return { sent, received };
 		},
+		/** The other person in each conversation. */
+		getPeers: async (chatIds: string[], userId: string) =>
+			(
+				await db.chatParticipant.findMany({
+					where: { chatId: { in: chatIds }, userId: { not: userId } },
+					select: {
+						chatId: true,
+						userId: true,
+						user: { select: { name: true, image: true } },
+					},
+				})
+			).map((peer) => ({
+				chatId: peer.chatId,
+				userId: peer.userId,
+				name: peer.user.name,
+				image: peer.user.image,
+			})),
+		/** A conversation both people are in, if any. */
+		getSharedChat: (userId: string, otherUserId: string) =>
+			db.chat.findFirst({
+				where: {
+					AND: [
+						{ chatParticipants: { some: { userId } } },
+						{ chatParticipants: { some: { userId: otherUserId } } },
+					],
+				},
+				select: {
+					id: true,
+					chatParticipants: { select: { id: true, userId: true } },
+				},
+				orderBy: { updatedAt: "desc" },
+			}),
+		getChatIdsForUser: async (userId: string) =>
+			(
+				await db.chatParticipant.findMany({
+					where: { userId },
+					select: { chatId: true },
+				})
+			).map((participant) => participant.chatId),
 		getParticipantUserIds: async (chatId: string) =>
 			(
 				await db.chatParticipant.findMany({
@@ -169,7 +208,7 @@ const CreateChatRepository = (db: PrismaClient) => {
 			});
 		},
 		getUserChats: async (userId: string) => {
-			const [chats, blocks, unreadCounts] = await Promise.all([
+			const [chats, blocks, unreadCounts, nicknames] = await Promise.all([
 				db.chat.findMany({
 					where: {
 						chatParticipants: {
@@ -218,7 +257,14 @@ const CreateChatRepository = (db: PrismaClient) => {
 						},
 					},
 				}),
+				db.nickname.findMany({
+					where: { ownerId: userId },
+					select: { targetId: true, nickname: true },
+				}),
 			]);
+			const nicknameOf = new Map(
+				nicknames.map((row) => [row.targetId, row.nickname]),
+			);
 			const unreadByChat = new Map(
 				unreadCounts.map((row) => [row.chatId, row._count._all]),
 			);
@@ -278,7 +324,11 @@ const CreateChatRepository = (db: PrismaClient) => {
 					participantId: ownParticipant?.id ?? "",
 					title: chat.title,
 					image: otherParticipant?.user.image || null,
-					name: otherParticipant?.user.name || null,
+					name:
+						(otherParticipant && nicknameOf.get(otherParticipant.userId)) ||
+						otherParticipant?.user.name ||
+						null,
+					realName: otherParticipant?.user.name || null,
 					unseenMessageCount: unreadByChat.get(chat.id) ?? 0,
 					time: lastMessage?.createdAt?.toISOString() || null,
 					lastMessageSentBy: lastMessage?.senderId || "",
@@ -336,14 +386,27 @@ const CreateChatRepository = (db: PrismaClient) => {
 					},
 				},
 			});
+			const nicknames = await db.nickname.findMany({
+				where: {
+					ownerId: userId,
+					targetId: { in: chat.chatParticipants.map((p) => p.userId) },
+				},
+				select: { targetId: true, nickname: true },
+			});
+			const nicknameOf = new Map(
+				nicknames.map((row) => [row.targetId, row.nickname]),
+			);
+			const participants = chat.chatParticipants.map((participant) => ({
+				...participant,
+				nickname: nicknameOf.get(participant.userId) ?? null,
+			}));
+			const other = participants.find((p) => p.userId !== userId);
 			return {
 				...(await getBlockStatus(chatId, userId)),
 				id: chat.id,
 				title: chat.title,
-				chatName:
-					chat.chatParticipants.find((p) => p.userId !== userId)?.user.name ||
-					null,
-				chatParticipants: chat.chatParticipants,
+				chatName: other?.nickname || other?.user.name || null,
+				chatParticipants: participants,
 				messages: chat.messages,
 				lastMessage: chat.messages[0] || null,
 				lastMessageTime: chat.messages[0]?.createdAt || null,

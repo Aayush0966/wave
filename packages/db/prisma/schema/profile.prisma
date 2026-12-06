@@ -1,0 +1,23 @@
+/// A private name one person gives another. Only the owner ever sees it.
+model Nickname {
+  ownerId   String
+  owner     User     @relation("NicknameOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  targetId  String
+  target    User     @relation("NicknameTarget", fields: [targetId], references: [id], onDelete: Cascade)
+  nickname  String
+  updatedAt DateTime @updatedAt
+
+  @@id([ownerId, targetId])
+}
+
+/// A sticker in someone's personal library. Sending it copies imageUrl into a STICKER message attachment.
+model Sticker {
+  id        String   @id @default(uuid())
+  ownerId   String
+  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  imageUrl  String
+  createdAt DateTime @default(now())
+
+  @@unique([ownerId, imageUrl])
+  @@index([ownerId, createdAt])
+}

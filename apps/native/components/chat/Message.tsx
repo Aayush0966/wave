@@ -1,8 +1,8 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import type { MessageFull } from "@wave/db";
 import { isEmojiMessage } from "@wave/db/schemas/message.schemas";
-import { useChatStore } from "@wave/state";
-import { memo, useEffect, useRef } from "react";
+import { detectEffect, useChatStore } from "@wave/state";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, type PressableInstance, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
@@ -17,6 +17,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { Text } from "@/components/ui/Text";
 import { useConversationColors } from "@/lib/chat-appearance";
+import { useEffectsStore } from "@/lib/effects";
 import { haptics } from "@/lib/haptics";
 import {
 	formatTime,
@@ -25,8 +26,11 @@ import {
 	mediaLabel,
 } from "@/lib/message-format";
 import { motion } from "@/lib/theme";
+import HeartBurst from "./HeartBurst";
+import LocationBubble from "./LocationBubble";
 import MessageMedia from "./MessageMedia";
-import MessageReactions from "./MessageReactions";
+import MessageReactions, { useReact } from "./MessageReactions";
+import StickerImage from "./StickerImage";
 
 const REPLY_THRESHOLD = 56;
 
@@ -52,7 +56,9 @@ export function MessageBubble({
 	groupedWithNewer = false,
 	participantNames,
 	currentUserId,
+	popSticker = false,
 }: {
+	popSticker?: boolean;
 	onImageLongPress?: () => void;
 	message: MessageFull;
 	own: boolean;
@@ -83,9 +89,15 @@ export function MessageBubble({
 			};
 	const hasMedia = message.MessageAttachment.length > 0 && !unsent;
 	const isPhoto = hasMedia && message.messageType === "IMAGE";
+	const isSticker = hasMedia && message.messageType === "STICKER";
+	const isLocation = hasMedia && message.messageType === "LOCATION";
+	const effect = useMemo(
+		() => detectEffect(message.content),
+		[message.content],
+	);
 	const isSending = message.id.startsWith("temp-");
 	const emojiOnly = !hasMedia && !unsent && isEmojiMessage(message.content);
-	const unframed = isPhoto || emojiOnly;
+	const unframed = isPhoto || emojiOnly || isSticker;
 	const ownBubble = own && !unframed;
 	const metaColor = ownBubble ? colors.bubbleOwnForeground : colors.muted;
 
@@ -120,7 +132,7 @@ export function MessageBubble({
 						: own
 							? colors.bubbleOwn
 							: colors.raised,
-					padding: hasMedia && !isPhoto ? 4 : 0,
+					padding: hasMedia && !isPhoto && !isSticker ? 4 : 0,
 					overflow: "hidden",
 				},
 				corners,
@@ -177,21 +189,38 @@ export function MessageBubble({
 					</Text>
 				</Pressable>
 			)}
-			{hasMedia && message.messageType !== "CALL" && (
-				<MessageMedia
-					attachments={message.MessageAttachment}
-					kind={message.messageType}
-					pending={isSending}
-					clientMessageId={message.clientMessageId}
-					onImageLongPress={onImageLongPress}
-					alt={message.content || "Shared image"}
-					foreground={own ? colors.bubbleOwnForeground : colors.foreground}
+			{isSticker && message.MessageAttachment[0] && (
+				<StickerImage
+					url={message.MessageAttachment[0].attachmentUrl}
+					pop={popSticker}
 				/>
 			)}
+			{isLocation && message.MessageAttachment[0] && (
+				<LocationBubble
+					uri={message.MessageAttachment[0].attachmentUrl}
+					label={message.content}
+					foreground={own ? colors.bubbleOwnForeground : colors.foreground}
+					muted={own ? colors.bubbleOwnForeground : colors.muted}
+				/>
+			)}
+			{hasMedia &&
+				message.messageType !== "STICKER" &&
+				message.messageType !== "LOCATION" &&
+				message.messageType !== "CALL" && (
+					<MessageMedia
+						attachments={message.MessageAttachment}
+						kind={message.messageType}
+						pending={isSending}
+						clientMessageId={message.clientMessageId}
+						onImageLongPress={onImageLongPress}
+						alt={message.content || "Shared image"}
+						foreground={own ? colors.bubbleOwnForeground : colors.foreground}
+					/>
+				)}
 			<View
 				style={{
 					paddingHorizontal: hasMedia ? 10 : 14,
-					paddingTop: message.content ? (hasMedia ? 6 : 9) : 4,
+					paddingTop: message.content && !isLocation ? (hasMedia ? 6 : 9) : 4,
 					paddingBottom: hasMedia ? 4 : 8,
 				}}
 			>
@@ -215,7 +244,8 @@ export function MessageBubble({
 						</Text>
 					</View>
 				) : (
-					!!message.content && (
+					!!message.content &&
+					!isLocation && (
 						<Text
 							variant="body"
 							style={[
@@ -228,6 +258,15 @@ export function MessageBubble({
 					)
 				)}
 				<View className="mt-0.5 flex-row items-center justify-end gap-1 self-end">
+					{effect && (
+						<Ionicons
+							name="sparkles"
+							size={11}
+							color={metaColor}
+							style={{ opacity: 0.7 }}
+							accessibilityLabel="Has a screen effect. Tap to replay."
+						/>
+					)}
 					{message.editedAt && (
 						<Text variant="meta" style={{ color: metaColor, opacity: 0.7 }}>
 							edited ·
@@ -295,6 +334,37 @@ const Message = ({
 
 	const reply = () =>
 		useChatStore.getState().setReplyDraft(message.chatId, message);
+	const effect = useMemo(
+		() => detectEffect(message.content),
+		[message.content],
+	);
+	const { react, ownReaction } = useReact(message, currentUserId);
+	const [burst, setBurst] = useState<{
+		x: number;
+		y: number;
+		key: number;
+	} | null>(null);
+	const heartAt = (x: number, y: number) => {
+		haptics.lift();
+		setBurst({ x, y, key: Date.now() });
+		if (ownReaction?.emoji !== "❤️") react("❤️");
+	};
+	const replayEffect = () => {
+		if (effect) useEffectsStore.getState().play(effect);
+	};
+	const clearBurst = useCallback(() => setBurst(null), []);
+	const doubleTap = Gesture.Tap()
+		.numberOfTaps(2)
+		.maxDelay(260)
+		.enabled(!unsent && !pending)
+		.onEnd((event, success) => {
+			if (success) runOnJS(heartAt)(event.x, event.y);
+		});
+	const singleTap = Gesture.Tap()
+		.enabled(!!effect && !unsent)
+		.onEnd((_event, success) => {
+			if (success) runOnJS(replayEffect)();
+		});
 	const direction = own ? -1 : 1;
 	const swipe = Gesture.Pan()
 		.enabled(!unsent && !pending)
@@ -397,7 +467,12 @@ const Message = ({
 					/>
 				</View>
 			</Animated.View>
-			<GestureDetector gesture={swipe}>
+			<GestureDetector
+				gesture={Gesture.Simultaneous(
+					swipe,
+					Gesture.Exclusive(doubleTap, singleTap),
+				)}
+			>
 				<Animated.View
 					style={[
 						{
@@ -419,12 +494,21 @@ const Message = ({
 						accessibilityActions={[
 							{ name: "longpress", label: "Message options" },
 							...(!unsent && !pending
-								? [{ name: "reply", label: "Reply" }]
+								? [
+										{ name: "reply", label: "Reply" },
+										{ name: "heart", label: "Love this message" },
+									]
 								: []),
+							...(effect ? [{ name: "effect", label: "Replay effect" }] : []),
 						]}
-						onAccessibilityAction={(event) =>
-							event.nativeEvent.actionName === "reply" ? reply() : openActions()
-						}
+						onAccessibilityAction={(event) => {
+							const action = event.nativeEvent.actionName;
+							if (action === "reply") reply();
+							else if (action === "heart") {
+								if (ownReaction?.emoji !== "❤️") react("❤️");
+							} else if (action === "effect") replayEffect();
+							else openActions();
+						}}
 						delayLongPress={MESSAGE_LONG_PRESS_MS}
 						onPressIn={() => {
 							if (!pending) press.value = withTiming(0.97, { duration: 260 });
@@ -450,8 +534,17 @@ const Message = ({
 							groupedWithNewer={groupedWithNewer}
 							participantNames={participantNames}
 							currentUserId={currentUserId}
+							popSticker={animateIn}
 						/>
 					</Pressable>
+					{burst && (
+						<HeartBurst
+							key={burst.key}
+							x={burst.x}
+							y={burst.y}
+							onDone={clearBurst}
+						/>
+					)}
 				</Animated.View>
 			</GestureDetector>
 			{!unsent && (
