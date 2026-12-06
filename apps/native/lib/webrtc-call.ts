@@ -7,6 +7,7 @@ import type {
 	RTCIceCandidate,
 } from "react-native-webrtc";
 import type { CameraFacing } from "./call-store";
+import { logError, logInfo, logWarn } from "./logger";
 
 type PeerSignal = Exclude<CallSignal, { type: "connected" | "heartbeat" }>;
 type Candidate = Extract<PeerSignal, { type: "candidate" }>;
@@ -42,7 +43,11 @@ export async function openCallPeer({
 	onRemoteVideo,
 }: {
 	kind: CallKind;
-	iceServers: { urls: string }[];
+	iceServers: {
+		urls: string | string[];
+		username?: string;
+		credential?: string;
+	}[];
 	abort: AbortSignal;
 	send: (signal: PeerSignal) => Promise<void>;
 	onConnected: () => void;
@@ -93,6 +98,11 @@ export async function openCallPeer({
 			throw new Error("Call ended.");
 		}
 		local = stream;
+		logInfo(
+			"call",
+			"Microphone/camera started",
+			`audio ${stream.getAudioTracks().length}, video ${stream.getVideoTracks().length}`,
+		);
 		if (!stream.getAudioTracks().length)
 			throw new Error("Couldn’t start the microphone.");
 		if (video && !stream.getVideoTracks().length)
@@ -100,9 +110,29 @@ export async function openCallPeer({
 		for (const track of stream.getTracks()) peer.addTrack(track, stream);
 		if (video) onLocalVideo(stream.toURL());
 	} catch (error) {
+		logError(
+			"call",
+			"Couldn't start microphone/camera",
+			error instanceof Error ? error.message : String(error),
+		);
 		close();
 		throw error;
 	}
+	// Which kind of route ICE finds tells us whether a TURN relay was needed or missing.
+	const candidateTypes = new Set<string>();
+	(
+		peer as unknown as { oniceconnectionstatechange: (() => void) | null }
+	).oniceconnectionstatechange = () => {
+		if (closed) return;
+		const ice = peer.iceConnectionState;
+		const log =
+			ice === "failed" ? logError : ice === "disconnected" ? logWarn : logInfo;
+		log(
+			"call",
+			`ICE ${ice}`,
+			`local candidates: ${[...candidateTypes].join(", ") || "none"}`,
+		);
+	};
 
 	peer.onicecandidate = ({
 		candidate,
@@ -110,6 +140,8 @@ export async function openCallPeer({
 		candidate?: RTCIceCandidate | null;
 	}) => {
 		if (closed || !candidate?.candidate) return;
+		const type = / typ (\w+)/.exec(candidate.candidate)?.[1];
+		if (type) candidateTypes.add(type);
 		void send({
 			type: "candidate",
 			candidate: candidate.candidate,
@@ -133,11 +165,15 @@ export async function openCallPeer({
 		track.enabled = true;
 		remoteTracks.add(track);
 		const stream = streams[0];
+		logInfo("call", `Receiving their ${track.kind}`);
 		if (track.kind === "video" && stream) onRemoteVideo(stream.toURL());
+		else if (track.kind === "video")
+			logWarn("call", "Remote video arrived without a stream");
 	};
 	peer.onconnectionstatechange = () => {
 		clearTimeout(disconnectTimer);
 		if (closed) return;
+		logInfo("call", `Connection ${peer.connectionState}`);
 		if (peer.connectionState === "connected") onConnected();
 		if (peer.connectionState === "failed" || peer.connectionState === "closed")
 			onDisconnected();
@@ -176,7 +212,12 @@ export async function openCallPeer({
 					await peer.setLocalDescription(description);
 					if (!closed) await send({ type: "answer", sdp: description.sdp });
 				})
-				.catch(() => {
+				.catch((error: unknown) => {
+					logError(
+						"call",
+						`Couldn't apply ${signal.type} from the other phone`,
+						error instanceof Error ? error.message : String(error),
+					);
 					if (!closed) onDisconnected();
 				});
 		},

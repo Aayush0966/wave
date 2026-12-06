@@ -30,6 +30,9 @@ import { setAndroidNavigationBar } from "@/lib/android-navigation-bar";
 import { restorePreferences } from "@/lib/appearance";
 import { authClient } from "@/lib/auth-client";
 import { callsSupported, listenForCalls } from "@/lib/call-client";
+import AppLockGate from "@/components/AppLockGate";
+import { startActivityLogging, useScreenLogging } from "@/lib/activity-log";
+import { startAppLock } from "@/lib/app-lock";
 import { initLogger, logError, logInfo } from "@/lib/logger";
 import { palette, useTheme } from "@/lib/theme";
 import { TRPCProvider } from "@/lib/trpc-client";
@@ -38,6 +41,8 @@ import { getUpdateLabel } from "@/lib/update-info";
 void SplashScreen.preventAutoHideAsync();
 
 void initLogger();
+startActivityLogging();
+startAppLock();
 
 /** How long to wait for startup before showing the "taking too long" state. */
 const STARTUP_TIMEOUT_MS = 10_000;
@@ -60,6 +65,7 @@ const navigationTheme = (dark: boolean): Theme => {
 };
 
 export default function RootLayout() {
+	useScreenLogging();
 	const [fontsLoaded, fontError] = useFonts({
 		Inter_400Regular,
 		Inter_500Medium,
@@ -181,6 +187,8 @@ export default function RootLayout() {
 							<Toaster />
 							{Platform.OS === "android" && <NativeUpdatePrompt />}
 							{callsSupported && <CallOverlay />}
+							{/* Above everything, including an incoming call, until you unlock. */}
+							<AppLockGate active={!!session} />
 						</ThemeProvider>
 					</TRPCProvider>
 				</KeyboardProvider>

@@ -1,4 +1,4 @@
-import { useChatStore } from "@wave/state";
+import { formatLastSeen, useChatStore } from "@wave/state";
 import { useEffect, useRef } from "react";
 import { AppState, Platform } from "react-native";
 import { apiClient } from "@/lib/api-client";
@@ -6,6 +6,8 @@ import { trpc } from "@/lib/trpc-client";
 
 const HEARTBEAT_MS = 60_000;
 const VIEWING_MS = 30_000;
+/** Matches the server's freshness window for heartbeats. */
+const STALE_MS = 150_000;
 const client =
 	Platform.OS === "ios" || Platform.OS === "android" ? Platform.OS : "web";
 const timeZone = (() => {
@@ -30,10 +32,13 @@ export function usePresenceHeartbeat(userId: string) {
 			if (timer) clearInterval(timer);
 			timer = setInterval(() => beat("active"), HEARTBEAT_MS);
 		};
+		// Keep reporting "background" while the process is alive (other apps in front), so
+		// the other person sees "Wave in background" rather than "last seen". Once the OS
+		// suspends or kills Wave the beats stop and the server ages them to offline.
 		const stop = () => {
 			if (timer) clearInterval(timer);
-			timer = null;
 			beat("background");
+			timer = setInterval(() => beat("background"), HEARTBEAT_MS);
 		};
 		if (AppState.currentState === "active") start();
 		const subscription = AppState.addEventListener("change", (state) => {
@@ -96,6 +101,8 @@ export type PeerPresence = {
 	hiddenBy?: "yours" | "theirs";
 	state: "active" | "background" | "offline" | null;
 	lastSeenAt: Date | null;
+	/** When they last had Wave open in front of them, not merely running. */
+	lastActiveAt: Date | null;
 	client: string | null;
 	timeZone: string | null;
 	typicalReplySeconds: number | null;
@@ -125,6 +132,7 @@ export function usePeerPresence(
 			hiddenBy: data.reason,
 			state: null,
 			lastSeenAt: null,
+			lastActiveAt: null,
 			client: null,
 			timeZone: data.timeZone,
 			typicalReplySeconds: data.typicalReplySeconds,
@@ -132,12 +140,94 @@ export function usePeerPresence(
 	const serverAt = data.lastSeenAt ? new Date(data.lastSeenAt) : null;
 	const liveAt = live ? new Date(live.at) : null;
 	const useLive = !!liveAt && (!serverAt || liveAt > serverAt);
+	const state =
+		useLive && live ? live.state : (data.state as PeerPresence["state"]);
+	const serverActiveAt = data.lastActiveAt ? new Date(data.lastActiveAt) : null;
+	const liveActiveAt = useLive && live?.state === "active" ? liveAt : null;
 	return {
 		hidden: false,
-		state: useLive && live ? live.state : (data.state as PeerPresence["state"]),
+		state,
 		lastSeenAt: useLive ? liveAt : serverAt,
+		lastActiveAt:
+			liveActiveAt && (!serverActiveAt || liveActiveAt > serverActiveAt)
+				? liveActiveAt
+				: serverActiveAt,
 		client: useLive && live ? live.client : data.client,
 		timeZone: data.timeZone,
 		typicalReplySeconds: data.typicalReplySeconds,
+	};
+}
+
+const clientNames: Record<string, string> = {
+	ios: "iPhone",
+	android: "phone",
+	web: "the web",
+};
+
+export type PresenceStatus = {
+	kind: "hidden" | "online" | "background" | "offline";
+	/** Short line for the chat header. */
+	label: string;
+	/** Longer line for the conversation settings sheet. */
+	detail: string;
+	live: boolean;
+};
+
+/**
+ * The one place that turns presence into words, so the chat header and the settings
+ * sheet can never disagree.
+ *
+ * - online: Wave is open on their screen right now.
+ * - background: Wave is still running but they switched to another app (or locked the
+ *   phone) in the last few minutes. We can't see what they do elsewhere, only that Wave
+ *   is alive and not in front.
+ * - offline: Wave stopped reporting: swiped away, killed by the OS, or no internet.
+ *   "Last seen" is the last time Wave was actually open in front of them.
+ */
+export function describePresence(
+	peer: PeerPresence | null,
+	now: Date,
+	first = "They",
+): PresenceStatus | null {
+	if (!peer) return null;
+	if (peer.hidden)
+		return {
+			kind: "hidden",
+			label: "",
+			detail:
+				peer.hiddenBy === "yours"
+					? "Hidden because you turned off last seen"
+					: `${first} keeps last seen private`,
+			live: false,
+		};
+	const on = peer.client && clientNames[peer.client];
+	// A realtime "online" can outlive the app if it was killed before saying goodbye;
+	// heartbeats arrive every minute, so silence this long means it's gone.
+	const stale =
+		!!peer.lastSeenAt && now.getTime() - peer.lastSeenAt.getTime() > STALE_MS;
+	const state = stale ? "offline" : peer.state;
+	if (state === "active")
+		return {
+			kind: "online",
+			label: on ? `Online on ${on}` : "Online",
+			detail: on ? `Online on ${on}` : "Online",
+			live: true,
+		};
+	const seenAt = peer.lastActiveAt ?? peer.lastSeenAt;
+	const seen = seenAt ? formatLastSeen(seenAt, now) : null;
+	if (state === "background")
+		return {
+			kind: "background",
+			label: "Away · Wave in background",
+			detail: seen
+				? `Away · Wave in background, last opened ${seen}`
+				: "Away · Wave in background",
+			live: false,
+		};
+	return {
+		kind: "offline",
+		label: seen ? `Last seen ${seen}` : "Offline",
+		detail: seen ? `Last seen ${seen}${on ? ` on ${on}` : ""}` : "A while ago",
+		live: false,
 	};
 }

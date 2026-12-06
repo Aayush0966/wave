@@ -7,6 +7,8 @@ enum MessageType {
   CALL
   STICKER
   LOCATION
+  /// A notice about the conversation itself: theme or nickname changes.
+  SYSTEM
 }
 
 enum ChatParticipantRole {

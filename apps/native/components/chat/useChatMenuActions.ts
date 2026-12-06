@@ -25,8 +25,7 @@ export function useChatMenuActions({
 	onUpdate: (change: Partial<ChatPreference>) => void;
 	leaveOnRemove?: boolean;
 }) {
-	const [confirmation, setConfirmation] =
-		useState<ChatMenuConfirmation>(null);
+	const [confirmation, setConfirmation] = useState<ChatMenuConfirmation>(null);
 	const utils = trpc.useUtils();
 	const markRead = trpc.chat.markAsRead.useMutation({
 		onSuccess: ({ count }) => {

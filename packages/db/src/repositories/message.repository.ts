@@ -199,7 +199,14 @@ export const createMessageRepository = (db: PrismaClient) => ({
 		chatId: string;
 		senderId: string;
 		content: string | null;
-		messageType: "TEXT" | "IMAGE" | "VIDEO" | "AUDIO" | "STICKER" | "LOCATION";
+		messageType:
+			| "TEXT"
+			| "IMAGE"
+			| "VIDEO"
+			| "AUDIO"
+			| "STICKER"
+			| "LOCATION"
+			| "SYSTEM";
 		clientMessageId: string;
 		replyToId?: string;
 		attachmentUrl?: string;

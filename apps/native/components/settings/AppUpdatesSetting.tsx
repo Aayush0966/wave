@@ -82,9 +82,7 @@ export default function AppUpdatesSetting() {
 			if (!update.isAvailable && !update.isRollBackToEmbedded) {
 				// If the native check found a newer build, its download
 				// prompt is showing — don't claim everything is up to date.
-				setPhase(
-					useNativeUpdate.getState().offer ? "idle" : "current",
-				);
+				setPhase(useNativeUpdate.getState().offer ? "idle" : "current");
 				logInfo("updates", "OTA check: app is up to date");
 				return;
 			}

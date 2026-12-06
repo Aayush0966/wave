@@ -1,7 +1,12 @@
 import type { MessageFull } from "@wave/db";
-import { resolveChatSummary, useChatStore } from "@wave/state";
+import {
+	type ChatPreference,
+	chatThemes,
+	resolveChatSummary,
+	useChatStore,
+} from "@wave/state";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Keyboard, Platform, View } from "react-native";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
@@ -104,6 +109,30 @@ export default function ChatScreen() {
 		[firstPage.data],
 	);
 
+	// Theme and nickname changes arrive as system notices; refetch the chat so this phone
+	// picks up the new theme and names the moment the other person changes them.
+	const latestNotice = useChatStore((state) => {
+		const ids = state.chatMessages[chatId];
+		if (!ids) return null;
+		for (let i = ids.length - 1; i >= Math.max(0, ids.length - 30); i--) {
+			const message = state.messagesById[ids[i] ?? ""];
+			if (message?.messageType === "SYSTEM") return message.id;
+		}
+		return null;
+	});
+	const refetchChat = useRef(chat.refetch);
+	refetchChat.current = chat.refetch;
+	const seenNotice = useRef(latestNotice);
+	useEffect(() => {
+		if (latestNotice === seenNotice.current) return;
+		seenNotice.current = latestNotice;
+		void refetchChat.current();
+	}, [latestNotice]);
+	const setSharedTheme = trpc.chat.setTheme.useMutation({
+		onSettled: () => void refetchChat.current(),
+	});
+	const [pendingTheme, setPendingTheme] = useState<ChatPreference["theme"]>();
+
 	useFocusEffect(
 		useCallback(() => {
 			activeChat.set(chatId);
@@ -119,6 +148,22 @@ export default function ChatScreen() {
 	);
 	const senderId = sender?.id ?? listChat?.participantId;
 	const realName = otherParticipant?.user.name ?? null;
+	// The shared theme both people see wins; a theme picked before themes were shared
+	// stays as a personal fallback until someone picks one for the chat.
+	const serverTheme = chatThemes.find((theme) => theme === chat.data?.theme);
+	const theme = pendingTheme ?? serverTheme ?? preference?.theme ?? "wave";
+	const updateChat = (change: Partial<ChatPreference>) => {
+		const { theme: nextTheme, ...rest } = change;
+		if (nextTheme) {
+			setPendingTheme(nextTheme);
+			updatePreference(chatId, { theme: nextTheme });
+			setSharedTheme.mutate(
+				{ chatId, theme: nextTheme },
+				{ onSettled: () => setPendingTheme(undefined) },
+			);
+		}
+		if (Object.keys(rest).length) updatePreference(chatId, rest);
+	};
 	const name =
 		otherParticipant?.nickname ??
 		otherParticipant?.user.name ??
@@ -192,7 +237,7 @@ export default function ChatScreen() {
 	const failed = chat.isError || firstPage.isError;
 	const ready = firstPage.data && senderId;
 	return (
-		<ChatThemeContext.Provider value={preference?.theme ?? "wave"}>
+		<ChatThemeContext.Provider value={theme}>
 			<View className="flex-1 bg-background">
 				<ChatHeader
 					chatId={chatId}
@@ -306,7 +351,7 @@ export default function ChatScreen() {
 					visible={settingsOpen}
 					name={name || "Conversation"}
 					image={image}
-					preference={preference}
+					preference={{ pinned: false, muted: false, ...preference, theme }}
 					chat={menuChat}
 					onSearch={
 						ready
@@ -327,10 +372,11 @@ export default function ChatScreen() {
 							? setLocationMode
 							: undefined
 					}
-					onUpdate={(change) => updatePreference(chatId, change)}
+					onUpdate={updateChat}
 					onClose={() => setSettingsOpen(false)}
 					peerUserId={otherParticipant?.user.id}
 					nickname={otherParticipant?.nickname ?? null}
+					theirNickname={sender?.nicknameByOthers ?? null}
 					onNickname={otherParticipant ? () => setSheet("nickname") : undefined}
 					onMoments={otherParticipant ? () => setSheet("moments") : undefined}
 					onScheduled={ready ? () => setSheet("scheduled") : undefined}

@@ -6,6 +6,7 @@ import PageContent from "@/components/dashboard/PageContent";
 import LogoutButton from "@/components/LogoutButton";
 import AppearanceSetting from "@/components/settings/AppearanceSetting";
 import AppUpdatesSetting from "@/components/settings/AppUpdatesSetting";
+import AppLockSetting from "@/components/settings/AppLockSetting";
 import BannerSetting from "@/components/settings/BannerSetting";
 import BiometricSetting from "@/components/settings/BiometricSetting";
 import BlockedPeople from "@/components/settings/BlockedPeople";
@@ -67,6 +68,11 @@ export default function SettingsScreen() {
 			<Section title="Blocked people">
 				<BlockedPeople />
 			</Section>
+			{Platform.OS !== "web" && (
+				<Section title="Privacy">
+					<AppLockSetting />
+				</Section>
+			)}
 			<Section title="Account">
 				<BiometricSetting />
 				<View className="mt-3">

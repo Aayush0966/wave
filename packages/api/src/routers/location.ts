@@ -3,6 +3,7 @@ import { TRPCError } from "@trpc/server";
 import {
 	locationUri,
 	MAX_PLACES_PER_CHAT,
+	metersBetween,
 	placeForFix,
 	prisma,
 	removePlaceSchema,
@@ -38,8 +39,12 @@ const point = z.object({
 	speed: z.number().min(0).max(150).nullable().optional(),
 	heading: z.number().min(0).max(360).nullable().optional(),
 });
-/** A precise fix is kept over a much blurrier one for this long. */
-const KEEP_PRECISE_MS = 90_000;
+/**
+ * A precise fix is kept over a much blurrier one for this long, unless the blurry one
+ * proves they moved. Background phones often fall back to cell-tower fixes (±2 km)
+ * indoors; those mustn't smear a good GPS pin.
+ */
+const KEEP_PRECISE_MS = 10 * 60_000;
 const blurrier = (next?: number | null, current?: number | null) =>
 	next != null && current != null && next > Math.max(current * 3, current + 50);
 const active = () => ({
@@ -189,6 +194,8 @@ export const location = router({
 					accuracy: true,
 					sampledAt: true,
 					placeId: true,
+					latitude: true,
+					longitude: true,
 				},
 			});
 			if (!shares.length) return false;
@@ -196,10 +203,18 @@ export const location = router({
 			for (const share of shares) {
 				if (share.sampledAt >= sample.sampledAt) continue;
 				// GPS can briefly fall back to a coarse network fix; don't let it replace a precise one.
+				// The blurry fix only wins once it shows they've left the precise spot.
 				if (
 					blurrier(sample.accuracy, share.accuracy) &&
 					sample.sampledAt.getTime() - share.sampledAt.getTime() <
-						KEEP_PRECISE_MS
+						KEEP_PRECISE_MS &&
+					(share.latitude == null ||
+						share.longitude == null ||
+						metersBetween(
+							{ latitude: share.latitude, longitude: share.longitude },
+							sample,
+						) <=
+							(sample.accuracy ?? 0) + (share.accuracy ?? 0))
 				)
 					continue;
 				const places = await prisma.chatPlace.findMany({
