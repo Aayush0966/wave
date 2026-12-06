@@ -224,7 +224,13 @@ const MessageList = ({
 								id={`message-${message.id}`}
 								className={`rounded-2xl transition-colors ${highlightedId === message.id ? "bg-emerald-50 ring-2 ring-emerald-500/50 dark:bg-emerald-950/30" : ""}`}
 							>
-								<Message message={message} currentUserId={senderId} />
+								{message.messageType === "SYSTEM" ? (
+									<p className="px-8 py-2 text-center text-muted-foreground text-xs">
+										{message.content}
+									</p>
+								) : (
+									<Message message={message} currentUserId={senderId} />
+								)}
 								{readers && (
 									<div className="mt-1 flex justify-end gap-1 px-1">
 										{readers.map((readerId) => {

@@ -79,9 +79,7 @@ async function fetchNativeUpdate() {
 	}
 }
 
-export async function checkForNativeUpdate(options?: {
-	manual?: boolean;
-}) {
+export async function checkForNativeUpdate(options?: { manual?: boolean }) {
 	if (Platform.OS !== "android" || checking || useNativeUpdate.getState().offer)
 		return;
 	checking = true;

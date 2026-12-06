@@ -48,6 +48,7 @@
 		"expo-image-picker": "catalog:",
 		"expo-intent-launcher": "~58.0.3",
 		"expo-linking": "catalog:",
+		"expo-local-authentication": "~58.0.3",
 		"expo-location": "~58.0.24",
 		"expo-navigation-bar": "catalog:",
 		"expo-network": "catalog:",

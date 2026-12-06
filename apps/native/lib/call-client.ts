@@ -26,13 +26,37 @@ import { pausePlayingVoice } from "@/components/chat/VoicePlayer";
 import { apiClient } from "./api-client";
 import { type CallPeer, useCallStore } from "./call-store";
 import { pusherClient } from "./pusher-client";
+import { logError, logInfo, logWarn } from "./logger";
 import { toast } from "./toast";
 import { callsSupported, openCallPeer } from "./webrtc-call";
 
 export { callsSupported };
 
-// STUN-only calls may fail on strict mobile NATs. TURN relay is the follow-up.
-const iceServers = [{ urls: "stun:stun.l.google.com:19302" }];
+/** Used only if the server can't be reached for relay credentials. */
+const fallbackIceServers = [{ urls: "stun:stun.l.google.com:19302" }];
+
+/** STUN alone fails between phones on mobile data; the server hands out TURN relays. */
+async function loadIceServers() {
+	try {
+		const { iceServers, relay } = await rpc.iceServers.query();
+		logInfo(
+			"call",
+			relay ? "Using TURN relay" : "No TURN relay configured on the server",
+			`${iceServers.length} ICE server entries`,
+		);
+		return iceServers;
+	} catch (error) {
+		logWarn(
+			"call",
+			"Couldn't load ICE servers; using STUN only",
+			describe(error),
+		);
+		return fallbackIceServers;
+	}
+}
+
+const describe = (error: unknown) =>
+	error instanceof Error ? error.message : String(error);
 const rpc = apiClient.voiceCall;
 const state = useCallStore.getState;
 type EndMethod = "decline" | "end";
@@ -100,6 +124,11 @@ function clear(session: Session, result: CallStatus, method?: EndMethod) {
 function fail(session: Session, error?: unknown) {
 	if (live !== session) return;
 	const status = state().current?.status;
+	logError(
+		"call",
+		`${session.kind} call failed while ${status ?? "idle"}`,
+		error === undefined ? "connection lost" : describe(error),
+	);
 	clear(session, status === "ringing" ? "missed" : "answered", "end");
 	toast.error(
 		error instanceof Error ? error.message : "The call connection was lost.",
@@ -113,6 +142,28 @@ function ringUntil(session: Session, expiresAt: number) {
 		() => clear(session, "missed", "end"),
 		Math.max(0, Math.min(callRingMs, expiresAt - Date.now())),
 	);
+}
+
+/**
+ * Android reports the app as "background" while a permission dialog is up, and the
+ * permission result lands before it flips back to "active". Wait for that, so a
+ * first-time camera prompt doesn't silently cancel the call.
+ */
+function settledAppState(timeoutMs = 1500) {
+	if (AppState.currentState === "active")
+		return Promise.resolve(AppState.currentState);
+	return new Promise<string | null | undefined>((resolve) => {
+		const timer = setTimeout(() => {
+			subscription.remove();
+			resolve(AppState.currentState);
+		}, timeoutMs);
+		const subscription = AppState.addEventListener("change", (next) => {
+			if (next !== "active") return;
+			clearTimeout(timer);
+			subscription.remove();
+			resolve(next);
+		});
+	});
 }
 
 async function requestCallPermissions(kind: CallKind) {
@@ -147,30 +198,34 @@ function connect(session: Session) {
 		20_000,
 	);
 	pausePlayingVoice();
-	const connection = openCallPeer({
-		kind: session.kind,
-		iceServers,
-		abort: session.abort.signal,
-		send: (signal) => sendSignal(session, signal),
-		onConnected: () => {
-			if (live !== session || state().current?.status !== "connecting") return;
-			clearTimeout(session.timeout);
-			state().activate(session.key.callId);
-			void sendSignal(session, { type: "connected" }).catch((error) =>
-				fail(session, error),
-			);
-			session.heartbeat = setInterval(() => {
-				void sendSignal(session, { type: "heartbeat" }).catch((error) =>
+	logInfo("call", `Connecting ${session.kind} call`, session.key.callId);
+	const connection = loadIceServers().then((iceServers) =>
+		openCallPeer({
+			kind: session.kind,
+			iceServers,
+			abort: session.abort.signal,
+			send: (signal) => sendSignal(session, signal),
+			onConnected: () => {
+				if (live !== session || state().current?.status !== "connecting")
+					return;
+				clearTimeout(session.timeout);
+				state().activate(session.key.callId);
+				void sendSignal(session, { type: "connected" }).catch((error) =>
 					fail(session, error),
 				);
-			}, 25_000);
-		},
-		onDisconnected: () => fail(session),
-		onLocalVideo: (localUrl) =>
-			state().setVideo(session.key.callId, { localUrl }),
-		onRemoteVideo: (remoteUrl) =>
-			state().setVideo(session.key.callId, { remoteUrl }),
-	});
+				session.heartbeat = setInterval(() => {
+					void sendSignal(session, { type: "heartbeat" }).catch((error) =>
+						fail(session, error),
+					);
+				}, 25_000);
+			},
+			onDisconnected: () => fail(session),
+			onLocalVideo: (localUrl) =>
+				state().setVideo(session.key.callId, { localUrl }),
+			onRemoteVideo: (remoteUrl) =>
+				state().setVideo(session.key.callId, { remoteUrl }),
+		}),
+	);
 	session.connection = connection;
 	return connection;
 }
@@ -325,16 +380,29 @@ export function listenForCalls(userId: string) {
 	};
 }
 
-export async function startCall(chatId: string, peer: CallPeer, kind: CallKind) {
+export async function startCall(
+	chatId: string,
+	peer: CallPeer,
+	kind: CallKind,
+) {
 	if (!callsSupported || !user || starting || live) return;
 	const userId = user;
 	let session: Session | null = null;
 	starting = true;
 	try {
+		logInfo("call", `Starting ${kind} call`, chatId);
 		await requestCallPermissions(kind);
-		if (user !== userId || live || AppState.currentState === "background")
+		if (user !== userId || live || (await settledAppState()) === "background") {
+			logWarn("call", "Call start abandoned", "app left the foreground");
 			return;
-		session = attach({ chatId, callId: randomUUID() }, peer, userId, "out", kind);
+		}
+		session = attach(
+			{ chatId, callId: randomUUID() },
+			peer,
+			userId,
+			"out",
+			kind,
+		);
 		if (!session) return;
 		if (!(await session.ready))
 			throw new Error("Couldn’t reach Wave. Check your connection.");
@@ -346,10 +414,12 @@ export async function startCall(chatId: string, peer: CallPeer, kind: CallKind) 
 		ringUntil(session, expiresAt);
 	} catch (error) {
 		if (session) fail(session, error);
-		else
+		else {
+			logError("call", "Couldn't start the call", describe(error));
 			toast.error(
 				error instanceof Error ? error.message : "Couldn’t start the call.",
 			);
+		}
 		const incoming = crossedInvite;
 		if (incoming && user === userId) presentInvite(incoming, userId);
 	} finally {
@@ -368,10 +438,12 @@ export async function acceptCall() {
 		return;
 	session.permissionPrompt = true;
 	try {
+		logInfo("call", `Answering ${session.kind} call`, session.key.callId);
 		await requestCallPermissions(session.kind);
 		session.permissionPrompt = false;
 		if (live !== session) return;
-		if (AppState.currentState === "background") {
+		if ((await settledAppState()) === "background") {
+			logWarn("call", "Answer abandoned", "app left the foreground");
 			clear(session, "missed", "end");
 			return;
 		}
@@ -381,6 +453,7 @@ export async function acceptCall() {
 		await connect(session);
 		if (live === session) await rpc.accept.mutate(session.key);
 	} catch (error) {
+		logError("call", "Couldn't answer the call", describe(error));
 		if (live !== session) return;
 		clear(session, "missed", "end");
 		toast.error(

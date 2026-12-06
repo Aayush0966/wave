@@ -45,7 +45,12 @@ function LogRow({ entry }: { entry: LogEntry }) {
 				{entry.message}
 			</Text>
 			{entry.details ? (
-				<Text variant="caption" tone="muted" numberOfLines={4} className="mt-0.5">
+				<Text
+					variant="caption"
+					tone="muted"
+					numberOfLines={4}
+					className="mt-0.5"
+				>
 					{entry.details}
 				</Text>
 			) : null}
@@ -159,10 +164,7 @@ export default function LogsScreen() {
 								}}
 								className="rounded-full px-3 py-1.5"
 							>
-								<Text
-									variant="meta"
-									tone={active ? "onAccent" : "default"}
-								>
+								<Text variant="meta" tone={active ? "onAccent" : "default"}>
 									{label}
 								</Text>
 							</Pressable>

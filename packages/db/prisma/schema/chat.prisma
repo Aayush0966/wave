@@ -5,6 +5,8 @@ model Chat {
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
   deletedAt        DateTime?
+  /// Shared colour theme both people see; null means nobody has picked one yet.
+  theme            String?
 
   liveLocations     LiveLocation[]
   messages          Message[]

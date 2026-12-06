@@ -206,7 +206,8 @@ export function MessageBubble({
 			{hasMedia &&
 				message.messageType !== "STICKER" &&
 				message.messageType !== "LOCATION" &&
-				message.messageType !== "CALL" && (
+				message.messageType !== "CALL" &&
+				message.messageType !== "SYSTEM" && (
 					<MessageMedia
 						attachments={message.MessageAttachment}
 						kind={message.messageType}

@@ -1,5 +1,11 @@
 import { TRPCError } from "@trpc/server";
-import { createChatSchema, getChatByIdSchema } from "@wave/db";
+import {
+	createChatSchema,
+	getChatByIdSchema,
+	prisma,
+	setChatThemeSchema,
+	themeDisplayName,
+} from "@wave/db";
 import { after } from "next/server";
 import { z } from "zod";
 import { requireChatParticipant } from "../chat-access";
@@ -10,6 +16,7 @@ import {
 	userChannel,
 } from "../chat-events";
 import { releaseDueMessages, runAnnouncements } from "../scheduled-messages";
+import { postSystemNotice } from "../system-notices";
 import { protectedProcedure, router } from "../trpc";
 
 export const chat = router({
@@ -130,6 +137,30 @@ export const chat = router({
 		return await ctx.repos.chat.getUserChats(ctx.session.user.id);
 	}),
 
+	/** One theme for the whole conversation: both people see it, with a notice in the chat. */
+	setTheme: protectedProcedure
+		.input(setChatThemeSchema)
+		.mutation(async ({ input, ctx }) => {
+			const participant = await requireChatParticipant(ctx, input.chatId);
+			const current = await prisma.chat.findUnique({
+				where: { id: input.chatId },
+				select: { theme: true },
+			});
+			const theme = input.theme;
+			if (current?.theme === theme) return { theme };
+			await prisma.chat.update({
+				where: { id: input.chatId },
+				data: { theme },
+			});
+			const name = ctx.session.user.name?.trim() || "Someone";
+			await postSystemNotice(ctx, {
+				chatId: input.chatId,
+				participantId: participant.id,
+				userId: ctx.session.user.id,
+				content: `${name} changed the theme to ${themeDisplayName(input.theme)}`,
+			});
+			return { theme: input.theme };
+		}),
 	getChatById: protectedProcedure
 		.input(getChatByIdSchema)
 		.query(async ({ input, ctx }) => {

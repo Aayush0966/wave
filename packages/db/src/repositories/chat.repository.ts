@@ -386,25 +386,33 @@ const CreateChatRepository = (db: PrismaClient) => {
 					},
 				},
 			});
+			const userIds = chat.chatParticipants.map((p) => p.userId);
+			// Every nickname people in this chat gave each other, so both sides can see them.
 			const nicknames = await db.nickname.findMany({
-				where: {
-					ownerId: userId,
-					targetId: { in: chat.chatParticipants.map((p) => p.userId) },
-				},
-				select: { targetId: true, nickname: true },
+				where: { ownerId: { in: userIds }, targetId: { in: userIds } },
+				select: { ownerId: true, targetId: true, nickname: true },
 			});
-			const nicknameOf = new Map(
-				nicknames.map((row) => [row.targetId, row.nickname]),
-			);
 			const participants = chat.chatParticipants.map((participant) => ({
 				...participant,
-				nickname: nicknameOf.get(participant.userId) ?? null,
+				/** What you call them. */
+				nickname:
+					nicknames.find(
+						(row) =>
+							row.ownerId === userId && row.targetId === participant.userId,
+					)?.nickname ?? null,
+				/** What the others in this chat call them (for you: what they call you). */
+				nicknameByOthers:
+					nicknames.find(
+						(row) =>
+							row.ownerId !== userId && row.targetId === participant.userId,
+					)?.nickname ?? null,
 			}));
 			const other = participants.find((p) => p.userId !== userId);
 			return {
 				...(await getBlockStatus(chatId, userId)),
 				id: chat.id,
 				title: chat.title,
+				theme: chat.theme,
 				chatName: other?.nickname || other?.user.name || null,
 				chatParticipants: participants,
 				messages: chat.messages,

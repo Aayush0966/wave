@@ -37,12 +37,10 @@ export async function cleanupOrphanedMedia(
 		return { examined: resources.length, removed, bytes, dryRun };
 	}
 	const dir = directory ?? mediaDirectory();
-	const filenames = await readdir(dir).catch(
-		(error: NodeJS.ErrnoException) => {
-			if (error.code === "ENOENT") return [];
-			throw error;
-		},
-	);
+	const filenames = await readdir(dir).catch((error: NodeJS.ErrnoException) => {
+		if (error.code === "ENOENT") return [];
+		throw error;
+	});
 	let removed = 0;
 	let bytes = 0;
 	for (const filename of filenames) {

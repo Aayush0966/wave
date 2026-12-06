@@ -7,6 +7,7 @@ import {
 import type { AppRouter } from "@wave/api/routers/_app";
 import { authHeaders } from "./auth-client";
 import { env } from "./env";
+import { logLink } from "./trpc-log-link";
 
 const transport = {
 	url: `${env.serverUrl}/api/trpc`,
@@ -16,6 +17,7 @@ const transport = {
 const authenticated = { ...transport, headers: authHeaders };
 export const apiClient = createTRPCClient<AppRouter>({
 	links: [
+		logLink<AppRouter>(),
 		splitLink({
 			// A slow typing broadcast in the same batch would hold the send acknowledgement.
 			condition: (operation) => operation.path === "message.createMessage",
@@ -27,5 +29,5 @@ export const apiClient = createTRPCClient<AppRouter>({
 
 // The OS can deliver a location fix while the session cookie is locked.
 export const locationUploader = createTRPCClient<AppRouter>({
-	links: [httpLink(transport)],
+	links: [logLink<AppRouter>(), httpLink(transport)],
 });
