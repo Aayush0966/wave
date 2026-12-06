@@ -26,6 +26,7 @@ import Animated, {
 	ZoomOut,
 } from "react-native-reanimated";
 import { Avatar } from "@/components/ui/Avatar";
+import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import { useChatRoom } from "@/hooks/useChatRoom";
 import { useLoadOlderMessages } from "@/hooks/useLoadOlderMessages";
@@ -130,7 +131,7 @@ const MessageList = ({
 
 	useChatRoom(chatId, senderId, messages);
 	useMessageEffects(senderId, data);
-	const { loadMore, loadUntilMessage, hasMore, isLoading } =
+	const { loadMore, loadUntilMessage, hasMore, isLoading, loadFailed } =
 		useLoadOlderMessages({
 			chatId,
 			initialNextCursor: cursor,
@@ -207,7 +208,7 @@ const MessageList = ({
 					paddingBottom: 12,
 				}}
 				onEndReached={() => {
-					if (hasMore && !isLoading && !jumping) void loadMore();
+					if (hasMore && !isLoading && !jumping && !loadFailed) void loadMore();
 				}}
 				onEndReachedThreshold={0.4}
 				maintainVisibleContentPosition={{
@@ -226,6 +227,13 @@ const MessageList = ({
 							<Text variant="caption" tone="muted">
 								{finding ? "Finding message…" : "Loading older messages…"}
 							</Text>
+						</View>
+					) : loadFailed ? (
+						<View className="items-center gap-2 py-4">
+							<Text variant="caption" tone="muted">
+								Couldn’t load older messages.
+							</Text>
+							<Button label="Retry" compact onPress={() => void loadMore()} />
 						</View>
 					) : !hasMore && messages.length ? (
 						<View className="items-center px-8 pt-10 pb-2">

@@ -13,7 +13,7 @@ export function EmptyState({
 }: {
 	icon: IconName;
 	title: string;
-	description: string;
+	description?: string;
 	children?: React.ReactNode;
 }) {
 	const { colors } = useTheme();
@@ -33,9 +33,11 @@ export function EmptyState({
 			<Text variant="heading" className="text-center">
 				{title}
 			</Text>
-			<Text variant="caption" tone="muted" className="mt-1 text-center">
-				{description}
-			</Text>
+			{description && (
+				<Text variant="caption" tone="muted" className="mt-1 text-center">
+					{description}
+				</Text>
+			)}
 			{children ? <View className="mt-5">{children}</View> : null}
 		</Animated.View>
 	);

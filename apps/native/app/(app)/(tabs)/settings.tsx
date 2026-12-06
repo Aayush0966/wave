@@ -1,20 +1,19 @@
 import Constants from "expo-constants";
-import { router, useFocusEffect } from "expo-router";
-import { useCallback } from "react";
+import { router } from "expo-router";
 import { Platform, View } from "react-native";
 import PageContent from "@/components/dashboard/PageContent";
 import LogoutButton from "@/components/LogoutButton";
 import AppearanceSetting from "@/components/settings/AppearanceSetting";
-import AppUpdatesSetting from "@/components/settings/AppUpdatesSetting";
 import AppLockSetting from "@/components/settings/AppLockSetting";
+import AppUpdatesSetting from "@/components/settings/AppUpdatesSetting";
 import BannerSetting from "@/components/settings/BannerSetting";
 import BiometricSetting from "@/components/settings/BiometricSetting";
 import BlockedPeople from "@/components/settings/BlockedPeople";
 import HapticsSetting from "@/components/settings/HapticsSetting";
+import QuietHoursSetting from "@/components/settings/QuietHoursSetting";
 import TogetherSettings from "@/components/settings/TogetherSettings";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
-import { checkForNativeUpdate } from "@/lib/native-update";
 import { pushOnce } from "@/lib/navigation";
 
 function Section({
@@ -39,12 +38,6 @@ function Section({
 }
 
 export default function SettingsScreen() {
-	useFocusEffect(
-		useCallback(() => {
-			void checkForNativeUpdate();
-		}, []),
-	);
-
 	return (
 		<PageContent
 			title="Settings"
@@ -56,6 +49,7 @@ export default function SettingsScreen() {
 			</Section>
 			<Section>
 				<BannerSetting />
+				{Platform.OS !== "web" && <QuietHoursSetting />}
 			</Section>
 			<Section title="Together">
 				<TogetherSettings />

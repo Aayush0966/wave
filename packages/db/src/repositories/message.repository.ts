@@ -1,4 +1,6 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
+import type { z } from "zod";
+import type { browseMessagesSchema } from "../schemas/message.schemas";
 import { MAX_PINS_PER_CHAT } from "../schemas/together.schemas";
 import type { VoiceShape } from "../schemas/voice";
 import createRepository from "./base.repository";
@@ -40,8 +42,93 @@ const format = (
 		: message.replyTo,
 });
 
+function readableMessages(userId: string): Prisma.MessageWhereInput {
+	return {
+		chat: {
+			deletedAt: null,
+			chatParticipants: { some: { userId, removedAt: null } },
+		},
+		deletedBy: {
+			none: {
+				OR: [
+					{ deleteType: "EVERYONE" },
+					{ deleteType: "SELF", chatParticipant: { userId } },
+				],
+			},
+		},
+	};
+}
+
 export const createMessageRepository = (db: PrismaClient) => ({
 	...createRepository(db.message),
+	async browse(userId: string, input: z.infer<typeof browseMessagesSchema>) {
+		const { view, chatId, query, personId, from, before, kind, cursor } = input;
+		const where: Prisma.MessageWhereInput = {
+			...readableMessages(userId),
+			chatId,
+			...(view === "saved" && { savedBy: { some: { userId } } }),
+			...(personId && { sender: { userId: personId } }),
+			...(query && { content: { contains: query, mode: "insensitive" } }),
+			...((from || before) && { createdAt: { gte: from, lt: before } }),
+			...(kind === "media" && {
+				messageType: { in: ["IMAGE", "VIDEO"] },
+				MessageAttachment: { some: {} },
+			}),
+			...(kind === "links" && {
+				OR: [
+					{ content: { contains: "http://", mode: "insensitive" } },
+					{ content: { contains: "https://", mode: "insensitive" } },
+				],
+			}),
+		};
+		const messages = await db.message.findMany({
+			where,
+			take: 31,
+			...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+			orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+			select: {
+				id: true,
+				chatId: true,
+				createdAt: true,
+				messageType: true,
+				content: true,
+				sender: { select: { user: { select: { name: true } } } },
+				MessageAttachment: { take: 1, select: { attachmentUrl: true } },
+			},
+		});
+		const page = messages.slice(0, 30);
+		return {
+			messages: page,
+			nextCursor: messages.length > 30 ? page.at(-1)?.id : null,
+		};
+	},
+	async getSavedStatus(userId: string, messageId: string) {
+		return Boolean(
+			await db.savedMessage.findFirst({
+				where: { userId, messageId, message: readableMessages(userId) },
+				select: { messageId: true },
+			}),
+		);
+	},
+	async setSaved(userId: string, messageId: string, saved: boolean) {
+		if (!saved) {
+			await db.savedMessage.deleteMany({ where: { userId, messageId } });
+			return true;
+		}
+		return db.$transaction(async (tx) => {
+			const found = await tx.message.findFirst({
+				where: { id: messageId, ...readableMessages(userId) },
+				select: { id: true },
+			});
+			if (!found) return false;
+			await tx.savedMessage.createMany({
+				data: { userId, messageId },
+				skipDuplicates: true,
+			});
+			return true;
+		});
+	},
+
 	getPins(chatId: string, participantId: string) {
 		return db.pinnedMessage.findMany({
 			where: {

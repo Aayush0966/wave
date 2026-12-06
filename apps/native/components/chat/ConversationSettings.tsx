@@ -125,6 +125,7 @@ export default function ConversationSettings({
 	preference,
 	chat,
 	onSearch,
+	onShared,
 	onLocation,
 	onUpdate,
 	onClose,
@@ -148,6 +149,7 @@ export default function ConversationSettings({
 	preference?: ChatPreference;
 	chat?: Chat | null;
 	onSearch?: () => void;
+	onShared?: () => void;
 	onLocation?: (mode: LocationMode) => void;
 	onUpdate: (change: Partial<ChatPreference>) => void;
 	onClose: () => void;
@@ -179,6 +181,15 @@ export default function ConversationSettings({
 						label: "Search messages",
 						icon: "search" as const,
 						onPress: () => runAfterClose(onSearch),
+					},
+				]
+			: []),
+		...(onShared
+			? [
+					{
+						label: "Shared media and links",
+						icon: "images-outline" as const,
+						onPress: () => runAfterClose(onShared),
 					},
 				]
 			: []),

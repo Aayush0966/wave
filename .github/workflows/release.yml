@@ -84,6 +84,16 @@ jobs:
         run: pnpm --filter @wave/db run db:generate
       - name: Generate expo-env.d.ts
         run: printf '/// <reference types="expo/types" />\n' > apps/native/expo-env.d.ts
+      - name: Generate native route types
+        run: |
+          mkdir -p apps/native/.expo/types
+          EXPO_ROUTER_APP_ROOT="$PWD/apps/native/app" node <<'NODE'
+          const { createRequire } = require("node:module");
+          const appRequire = createRequire(process.cwd() + "/apps/native/package.json");
+          const expoRequire = createRequire(appRequire.resolve("expo/package.json"));
+          const cliRequire = createRequire(expoRequire.resolve("@expo/cli/package.json"));
+          cliRequire("@expo/router-server/build/typed-routes").regenerateDeclarations("apps/native/.expo/types");
+          NODE
       - run: pnpm --filter native run check-types
       - run: pnpm --filter native test
 
@@ -147,9 +157,10 @@ jobs:
           VERSION=$(jq -er '.expo.version' app.json)
           curl --fail --location --retry 3 --output wave-production.apk "$URL"
           jq -n --arg version "$VERSION" --argjson versionCode "$VERSION_CODE" \
+            --argjson apkSize "$(wc -c < wave-production.apk)" \
             --arg apkUrl "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/latest/wave-production.apk" \
             --arg publishedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            '{version: $version, versionCode: $versionCode, apkUrl: $apkUrl, publishedAt: $publishedAt}' > latest.json
+            '{version: $version, versionCode: $versionCode, apkUrl: $apkUrl, apkSize: $apkSize, publishedAt: $publishedAt}' > latest.json
       - name: Publish APK and manifest to rolling GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}

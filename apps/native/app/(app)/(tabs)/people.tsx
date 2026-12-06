@@ -3,6 +3,8 @@ import { router } from "expo-router";
 import { View } from "react-native";
 import PageContent from "@/components/dashboard/PageContent";
 import PeopleList from "@/components/dashboard/PeopleList";
+import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { IconButton } from "@/components/ui/IconButton";
 import { ChatRowSkeleton } from "@/components/ui/Skeleton";
 import { pushOnce } from "@/lib/navigation";
@@ -32,6 +34,14 @@ export default function PeopleScreen() {
 				<View className="-mx-5">
 					<ChatRowSkeleton rows={5} />
 				</View>
+			) : query.isError && !chats.length && !query.data?.length ? (
+				<EmptyState icon="cloud-offline-outline" title="Couldn’t load people">
+					<Button
+						label="Try again"
+						pending={query.isFetching}
+						onPress={() => void query.refetch()}
+					/>
+				</EmptyState>
 			) : (
 				<PeopleList chats={chats.length ? chats : (query.data ?? [])} />
 			)}

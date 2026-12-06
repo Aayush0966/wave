@@ -1,5 +1,6 @@
 import NetInfo from "@react-native-community/netinfo";
 import { TRPCClientError } from "@trpc/client";
+import { allowScheduledPush } from "@wave/db/schemas/quiet-hours";
 import { create } from "@wave/state";
 import { isRunningInExpoGo } from "expo";
 import Constants from "expo-constants";
@@ -17,6 +18,7 @@ import { flushPendingLocation, refreshLiveLocation } from "@/lib/live-location";
 import { logError, logInfo, logWarn } from "@/lib/logger";
 import { openChat } from "@/lib/navigation";
 import { pusherClient } from "@/lib/pusher-client";
+import { loadQuietHours, useQuietHours } from "@/lib/quiet-hours";
 
 type PushStatus =
 	| "checking"
@@ -55,6 +57,10 @@ let registration = Promise.resolve();
 
 export function useMobileServices(userId: string, mutedChatIds: string | null) {
 	const expoToken = useRef<string | null>(null);
+	const quietHours = useQuietHours((state) => state.hours);
+	useEffect(() => {
+		if (userId) void loadQuietHours();
+	}, [userId]);
 	useEffect(() => {
 		if (!userId || Platform.OS === "web" || isRunningInExpoGo()) return;
 		let connected = false;
@@ -81,7 +87,13 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 	}, [userId]);
 
 	useEffect(() => {
-		if (!userId || mutedChatIds === null || Platform.OS === "web") return;
+		if (
+			!userId ||
+			mutedChatIds === null ||
+			quietHours === undefined ||
+			Platform.OS === "web"
+		)
+			return;
 		if (isRunningInExpoGo()) {
 			usePushStatus.setState({ status: "native-build-required" });
 			return;
@@ -97,16 +109,23 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 			if (cancelled) return;
 			notifications.setNotificationHandler({
 				handleNotification: async ({ request }) => {
-					const { chatId, userId: recipientId } = request.content.data ?? {};
+					const {
+						chatId,
+						userId: recipientId,
+						type,
+					} = request.content.data ?? {};
 					// The realtime subscription shows the in-app banner when it's connected.
 					const show =
 						recipientId === userId &&
-						typeof chatId === "string" &&
-						(AppState.currentState !== "active" ||
-							(!activeChat.isReading(chatId) &&
-								!muted.includes(chatId) &&
-								usePreferencesStore.getState().bannersEnabled &&
-								!pusherClient.channel(`presence-chat-${chatId}`)?.subscribed));
+						(type === "test" ||
+							(allowScheduledPush(useQuietHours.getState().hours) &&
+								typeof chatId === "string" &&
+								(AppState.currentState !== "active" ||
+									(!activeChat.isReading(chatId) &&
+										!muted.includes(chatId) &&
+										usePreferencesStore.getState().bannersEnabled &&
+										!pusherClient.channel(`presence-chat-${chatId}`)
+											?.subscribed))));
 					return {
 						shouldShowBanner: show,
 						shouldShowList: show,
@@ -207,6 +226,7 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 						await apiClient.push.register.mutate({
 							token,
 							mutedChatIds: muted,
+							quietHours,
 						});
 				});
 				registration = write.catch(() => {});
@@ -288,5 +308,5 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 			cancelled = true;
 			cleanup?.();
 		};
-	}, [userId, mutedChatIds]);
+	}, [userId, mutedChatIds, quietHours]);
 }

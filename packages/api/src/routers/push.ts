@@ -1,4 +1,6 @@
+import { setTimeout } from "node:timers/promises";
 import { prisma } from "@wave/db";
+import { quietHoursSchema } from "@wave/db/schemas/quiet-hours";
 import { z } from "zod";
 import { sendExpoPush } from "../message-notifications";
 import { protectedProcedure, router } from "../trpc";
@@ -12,10 +14,15 @@ export const push = router({
 					.max(256)
 					.regex(/^(Expo|Exponent)PushToken\[[^\]]+\]$/),
 				mutedChatIds: z.array(z.string().min(1)).max(10000),
+				quietHours: quietHoursSchema.nullable().optional(),
 			}),
 		)
-		.mutation(async ({ ctx, input: { token, mutedChatIds } }) => {
-			const data = { sessionId: ctx.session.session.id, mutedChatIds };
+		.mutation(async ({ ctx, input: { token, mutedChatIds, quietHours } }) => {
+			const data = {
+				sessionId: ctx.session.session.id,
+				mutedChatIds,
+				...(quietHours !== undefined && { quietHours: quietHours ?? false }),
+			};
 			await prisma.pushDevice.upsert({
 				where: { token },
 				create: { token, ...data },
@@ -23,8 +30,12 @@ export const push = router({
 			});
 		}),
 	sendTest: protectedProcedure.mutation(async ({ ctx }) => {
+		await setTimeout(5000);
 		const devices = await prisma.pushDevice.findMany({
-			where: { sessionId: ctx.session.session.id },
+			where: {
+				sessionId: ctx.session.session.id,
+				session: { expiresAt: { gt: new Date() } },
+			},
 			select: { token: true },
 		});
 		if (!devices.length) {
@@ -43,19 +54,26 @@ export const push = router({
 				data: { type: "test", userId: ctx.session.user.id },
 			})),
 			"test-push",
-		);
+		).catch((error: unknown) => {
+			console.error("Test push dispatch failed", error);
+			return {
+				ok: false,
+				error: "Wave couldn’t reach the notification service. Try again.",
+			};
+		});
 		if (!summary.ok) {
 			return {
 				ok: false,
-				sent: devices.length,
+				sent: 0,
 				message:
-					summary.error ?? "Expo push service rejected the notification.",
+					"The notification service couldn’t deliver the test. Check device notification settings and try again.",
 			};
 		}
 		return {
 			ok: true,
 			sent: devices.length,
-			message: "Test notification sent! Lock or background Wave to verify.",
+			message:
+				"Wave sent a test notification. Check your device notifications.",
 		};
 	}),
 });
