@@ -53,6 +53,67 @@ function toPickerEntries(data: GiphyGif[] | undefined): PickerEntry[] {
 	});
 }
 
+class GiphyError extends Error {
+	constructor(readonly status: number) {
+		super(
+			status === 429
+				? "GIPHY is busy right now. Try again in a minute."
+				: status === 401 || status === 403
+					? "The GIPHY key in this build isn't valid."
+					: "Could not load GIFs",
+		);
+	}
+}
+
+type Page = { items: PickerEntry[]; next: number | null };
+
+/**
+ * GIPHY's free keys allow about 100 searches an hour, and typing a query fires one per
+ * pause. Recent pages are reused instead of asked for again.
+ */
+const CACHE_MS = 10 * 60_000;
+const cache = new Map<string, { at: number; page: Page }>();
+function cached(key: string) {
+	const hit = cache.get(key);
+	if (!hit || Date.now() - hit.at > CACHE_MS) return undefined;
+	return hit.page;
+}
+function remember(key: string, page: Page) {
+	cache.delete(key);
+	cache.set(key, { at: Date.now(), page });
+	while (cache.size > 60) {
+		const oldest = cache.keys().next().value;
+		if (oldest === undefined) break;
+		cache.delete(oldest);
+	}
+}
+
+async function loadPage(
+	base: string,
+	giphyKey: string | undefined,
+	query: string,
+	offset: number,
+	signal: AbortSignal,
+): Promise<Page> {
+	const key = `${query.toLowerCase()}|${offset}`;
+	const hit = cached(key);
+	if (hit) return hit;
+	let page: Page;
+	if (giphyKey) {
+		try {
+			page = await fetchGiphyDirect(giphyKey, query, offset, signal);
+		} catch (error) {
+			if (signal.aborted) throw error;
+			// The app's own key is limited or wrong; the server may have its own.
+			page = await fetchFromServer(base, query, offset, signal).catch(() => {
+				throw error;
+			});
+		}
+	} else page = await fetchFromServer(base, query, offset, signal);
+	remember(key, page);
+	return page;
+}
+
 async function fetchGiphyDirect(
 	key: string,
 	query: string,
@@ -71,7 +132,7 @@ async function fetchGiphyDirect(
 		`https://api.giphy.com/v1/gifs/${endpoint}?${params}`,
 		{ signal },
 	);
-	if (!res.ok) throw new Error("Could not load GIFs");
+	if (!res.ok) throw new GiphyError(res.status);
 	const payload = (await res.json()) as {
 		data?: GiphyGif[];
 		pagination?: { total_count?: number; count?: number; offset?: number };
@@ -142,35 +203,43 @@ export function useGifSearch(
 			error: false,
 			errorMessage: null,
 		}));
-		const timer = setTimeout(async () => {
-			try {
-				const { items, next } = giphyKey
-					? await fetchGiphyDirect(giphyKey, query, offset, controller.signal)
-					: await fetchFromServer(base, query, offset, controller.signal);
-				if (!controller.signal.aborted)
-					setResult((prev) => ({
+		const immediate = !!cached(`${query.toLowerCase()}|${offset}`);
+		const timer = setTimeout(
+			async () => {
+				try {
+					const { items, next } = await loadPage(
+						base,
+						giphyKey,
 						query,
-						items: [
-							...new Map(
-								[...prev.items, ...items].map((item) => [item.gifId, item]),
-							).values(),
-						],
-						next,
-						loading: false,
-						error: false,
-						errorMessage: null,
-					}));
-			} catch (err) {
-				if (!controller.signal.aborted)
-					setResult((prev) => ({
-						...prev,
-						loading: false,
-						error: true,
-						errorMessage:
-							err instanceof Error && err.message ? err.message : null,
-					}));
-			}
-		}, 250);
+						offset,
+						controller.signal,
+					);
+					if (!controller.signal.aborted)
+						setResult((prev) => ({
+							query,
+							items: [
+								...new Map(
+									[...prev.items, ...items].map((item) => [item.gifId, item]),
+								).values(),
+							],
+							next,
+							loading: false,
+							error: false,
+							errorMessage: null,
+						}));
+				} catch (err) {
+					if (!controller.signal.aborted)
+						setResult((prev) => ({
+							...prev,
+							loading: false,
+							error: true,
+							errorMessage:
+								err instanceof Error && err.message ? err.message : null,
+						}));
+				}
+			},
+			immediate ? 0 : query ? 450 : 0,
+		);
 		return () => {
 			clearTimeout(timer);
 			controller.abort();

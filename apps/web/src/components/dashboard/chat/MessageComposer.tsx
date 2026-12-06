@@ -201,6 +201,7 @@ const MessageComposer = ({
 					messageType: "TEXT",
 					id: temporaryMessageId,
 					messageStatus: "PENDING",
+					deliveredAt: null,
 					callStatus: null,
 					callKind: null,
 					callDurationSeconds: null,

@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { TRPCError } from "@trpc/server";
-import { prisma } from "@wave/db";
+import { prisma, setNicknameSchema } from "@wave/db";
 import { after } from "next/server";
 import { z } from "zod";
+import { broadcast, userChannel } from "../chat-events";
 import {
 	deleteProfilePhoto,
 	maxProfilePhotoBytes,
@@ -70,13 +71,38 @@ export const user = router({
 	getProfile: protectedProcedure
 		.input(z.object({ id: z.string() }))
 		.query(async ({ input, ctx }) => {
-			const user = await ctx.repos.user.getById(input.id);
+			const user = await ctx.repos.user.getPublicProfile(input.id);
 			if (!user) {
 				throw new TRPCError({ code: "NOT_FOUND", message: "User not found" });
 			}
-			return user;
+			const nicknames = await ctx.repos.user.nicknamesFor(ctx.session.user.id, [
+				user.id,
+			]);
+			return { ...user, nickname: nicknames.get(user.id) ?? null };
 		}),
 
+	setNickname: protectedProcedure
+		.input(setNicknameSchema)
+		.mutation(async ({ ctx, input }) => {
+			if (input.userId === ctx.session.user.id)
+				throw new TRPCError({
+					code: "BAD_REQUEST",
+					message: "Nicknames are for other people.",
+				});
+			if (!(await ctx.repos.user.getPublicProfile(input.userId)))
+				throw new TRPCError({ code: "NOT_FOUND", message: "User not found" });
+			const nickname = await ctx.repos.user.setNickname(
+				ctx.session.user.id,
+				input.userId,
+				input.nickname || null,
+			);
+			await broadcast(
+				userChannel(ctx.session.user.id),
+				"chat-list-updated",
+				{},
+			);
+			return { userId: input.userId, nickname };
+		}),
 	getByUsername: protectedProcedure
 		.input(z.object({ username: z.string() }))
 		.query(async ({ input, ctx }) => {

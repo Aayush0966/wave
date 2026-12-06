@@ -1,5 +1,6 @@
 import { TRPCError } from "@trpc/server";
 import { createChatSchema, getChatByIdSchema } from "@wave/db";
+import { after } from "next/server";
 import { z } from "zod";
 import { requireChatParticipant } from "../chat-access";
 import {
@@ -8,6 +9,7 @@ import {
 	notifyChatList,
 	userChannel,
 } from "../chat-events";
+import { releaseDueMessages, runAnnouncements } from "../scheduled-messages";
 import { protectedProcedure, router } from "../trpc";
 
 export const chat = router({
@@ -121,6 +123,10 @@ export const chat = router({
 		}),
 
 	getUserChats: protectedProcedure.query(async ({ ctx }) => {
+		const announcements = await releaseDueMessages(ctx, {
+			userId: ctx.session.user.id,
+		});
+		if (announcements.length) after(() => runAnnouncements(announcements));
 		return await ctx.repos.chat.getUserChats(ctx.session.user.id);
 	}),
 

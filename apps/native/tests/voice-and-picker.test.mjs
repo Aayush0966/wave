@@ -159,6 +159,13 @@ test("GIPHY search validates config, endpoints, host safety, and size limits", a
 				{ status: 200 },
 			);
 		}
+		if (/^https:\/\/(media|i)\.giphy\.com\/media\//.test(String(url)))
+			return new Response(null, {
+				status: String(url).includes("Missing") ? 404 : 200,
+				headers: { "content-type": "image/gif", "content-length": "1024" },
+			});
+		if (String(url).includes("/v1/gifs/Gone"))
+			return new Response("{}", { status: 404 });
 		return new Response(
 			JSON.stringify({
 				data: {
@@ -201,4 +208,13 @@ test("GIPHY search validates config, endpoints, host safety, and size limits", a
 		await giphyFile("Loki123"),
 		"https://media.giphy.com/media/Loki123/giphy.gif",
 	);
+	// GIPHY says it's gone: unavailable, without guessing CDN paths.
+	assert.equal(await giphyFile("Gone"), undefined);
+	// Without a server key, GIFs still resolve from GIPHY's public CDN.
+	delete process.env.GIPHY_API_KEY;
+	assert.equal(
+		await giphyFile("Loki123"),
+		"https://media.giphy.com/media/Loki123/200.gif",
+	);
+	assert.equal(await giphyFile("Missing"), undefined);
 });

@@ -34,7 +34,30 @@ export type PushDispatchItem = {
 	title: string;
 	body: string;
 	data: Record<string, unknown>;
+	/** Unread total for the app icon. */
+	badge?: number;
 };
+
+/** Messages from other people this user has not seen, across every conversation. */
+export function unreadTotal(userId: string) {
+	return prisma.message.count({
+		where: {
+			chat: {
+				chatParticipants: { some: { userId, removedAt: null } },
+			},
+			sender: { userId: { not: userId } },
+			deletedBy: {
+				none: {
+					OR: [
+						{ deleteType: "EVERYONE" },
+						{ deleteType: "SELF", chatParticipant: { userId } },
+					],
+				},
+			},
+			seenBy: { none: { chatParticipant: { userId } } },
+		},
+	});
+}
 
 export async function sendExpoPush(
 	items: PushDispatchItem[],
@@ -53,10 +76,11 @@ export async function sendExpoPush(
 				}),
 			},
 			body: JSON.stringify(
-				batch.map(({ token, title, body, data }) => ({
+				batch.map(({ token, title, body, data, badge }) => ({
 					to: token,
 					title,
 					body,
+					...(badge !== undefined && { badge }),
 					sound: "default",
 					priority: "high",
 					ttl: 2419200,
@@ -143,6 +167,23 @@ async function sendPush(message: MessageFull, senderId: string) {
 		}),
 	]);
 	if (!devices.length) return;
+	const recipients = [...new Set(devices.map(({ session }) => session.userId))];
+	// Each person sees the sender under the nickname they chose, with their own unread count.
+	const [nicknames, badges] = await Promise.all([
+		prisma.nickname.findMany({
+			where: { ownerId: { in: recipients }, targetId: senderId },
+			select: { ownerId: true, nickname: true },
+		}),
+		Promise.all(
+			recipients.map(
+				async (userId) => [userId, await unreadTotal(userId)] as const,
+			),
+		),
+	]);
+	const nicknameOf = new Map(
+		nicknames.map((row) => [row.ownerId, row.nickname]),
+	);
+	const badgeOf = new Map(badges);
 	const title = sender?.name?.trim() || "Wave";
 	const preview =
 		message.content?.trim() ||
@@ -153,7 +194,8 @@ async function sendPush(message: MessageFull, senderId: string) {
 		devices.map(({ token, session }) => ({
 			token,
 			userId: session.userId,
-			title,
+			title: nicknameOf.get(session.userId) || title,
+			badge: badgeOf.get(session.userId),
 			body,
 			data: {
 				chatId: message.chatId,
@@ -219,4 +261,43 @@ export async function announceMessage(
 			),
 		),
 	]);
+}
+
+/** "Maya · 🏠 Arrived at Home", sent to the person they share their location with. */
+export async function sendLocationAlert({
+	chatId,
+	ownerId,
+	recipientId,
+	body,
+}: {
+	chatId: string;
+	ownerId: string;
+	recipientId: string;
+	body: string;
+}) {
+	const [devices, owner, nickname] = await Promise.all([
+		prisma.pushDevice.findMany({
+			where: {
+				NOT: { mutedChatIds: { has: chatId } },
+				session: { expiresAt: { gt: new Date() }, userId: recipientId },
+			},
+			select: { token: true, session: { select: { userId: true } } },
+		}),
+		prisma.user.findUnique({ where: { id: ownerId }, select: { name: true } }),
+		prisma.nickname.findUnique({
+			where: { ownerId_targetId: { ownerId: recipientId, targetId: ownerId } },
+			select: { nickname: true },
+		}),
+	]);
+	if (!devices.length) return;
+	await sendExpoPush(
+		devices.map(({ token, session }) => ({
+			token,
+			userId: session.userId,
+			title: nickname?.nickname || owner?.name || "Wave",
+			body,
+			data: { chatId, userId: session.userId, type: "location" },
+		})),
+		`location:${chatId}:${ownerId}`,
+	);
 }

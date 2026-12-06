@@ -1,5 +1,14 @@
 import type { PrismaClient } from "@prisma/client";
+import type { ActiveState, ClientKind } from "../schemas/together.schemas";
 import CreateRepository from "./base.repository";
+
+export const publicProfile = {
+	id: true,
+	name: true,
+	username: true,
+	image: true,
+	createdAt: true,
+} as const;
 
 export const CreateUserRepository = (db: PrismaClient) => {
 	return {
@@ -13,8 +22,11 @@ export const CreateUserRepository = (db: PrismaClient) => {
 					username: true,
 					email: true,
 					image: true,
+					showLastSeen: true,
 				},
 			}),
+		getPublicProfile: (userId: string) =>
+			db.user.findUnique({ where: { id: userId }, select: publicProfile }),
 		getByUsername: (username: string) => {
 			return db.user.findMany({
 				where: { username: { contains: username, mode: "insensitive" } },
@@ -28,5 +40,71 @@ export const CreateUserRepository = (db: PrismaClient) => {
 				take: 25,
 			});
 		},
+		/** Nicknames the owner gave to each of the given people. */
+		async nicknamesFor(ownerId: string, targetIds: string[]) {
+			if (!targetIds.length) return new Map<string, string>();
+			const rows = await db.nickname.findMany({
+				where: { ownerId, targetId: { in: targetIds } },
+				select: { targetId: true, nickname: true },
+			});
+			return new Map(rows.map((row) => [row.targetId, row.nickname]));
+		},
+		setNickname: async (
+			ownerId: string,
+			targetId: string,
+			nickname: string | null,
+		) => {
+			if (!nickname) {
+				await db.nickname.deleteMany({ where: { ownerId, targetId } });
+				return null;
+			}
+			const saved = await db.nickname.upsert({
+				where: { ownerId_targetId: { ownerId, targetId } },
+				create: { ownerId, targetId, nickname },
+				update: { nickname },
+			});
+			return saved.nickname;
+		},
+		/** Records that the person is using Wave right now. Returns the previous state so callers announce only changes. */
+		heartbeat: async (
+			userId: string,
+			data: { state: ActiveState; client: ClientKind; timeZone?: string },
+		) => {
+			const now = new Date();
+			const previous = await db.user.findUnique({
+				where: { id: userId },
+				select: { activeState: true, lastClient: true, showLastSeen: true },
+			});
+			await db.user.update({
+				where: { id: userId },
+				data: {
+					lastSeenAt: now,
+					activeState: data.state,
+					lastClient: data.client,
+					...(data.state === "active" && { lastActiveAt: now }),
+					...(data.timeZone && { timeZone: data.timeZone }),
+				},
+			});
+			return { previous, at: now };
+		},
+		presenceOf: (userId: string) =>
+			db.user.findUnique({
+				where: { id: userId },
+				select: {
+					id: true,
+					lastSeenAt: true,
+					lastActiveAt: true,
+					activeState: true,
+					lastClient: true,
+					timeZone: true,
+					showLastSeen: true,
+				},
+			}),
+		setShowLastSeen: (userId: string, showLastSeen: boolean) =>
+			db.user.update({
+				where: { id: userId },
+				data: { showLastSeen },
+				select: { showLastSeen: true },
+			}),
 	};
 };
