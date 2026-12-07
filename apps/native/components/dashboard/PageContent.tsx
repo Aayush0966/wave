@@ -33,12 +33,14 @@ export function PageHeader({
 	action,
 	scrollY,
 	animated = false,
+	transparent = false,
 }: {
 	title: string;
 	description: ReactNode;
 	action?: ReactNode;
 	scrollY: SharedValue<number>;
 	animated?: boolean;
+	transparent?: boolean;
 }) {
 	const insets = useSafeAreaInsets();
 	const { colors, dark, landscape } = useTheme();
@@ -68,7 +70,8 @@ export function PageHeader({
 				borderBottomRightRadius: landscape ? 0 : 32,
 			}}
 		>
-			{landscape ? <HorizonLandscape position="header" /> : <HeaderArt />}
+			{!transparent &&
+				(landscape ? <HorizonLandscape position="header" /> : <HeaderArt />)}
 			{animated && !landscape && (
 				<ThreadsBackground
 					color={colors.accent}

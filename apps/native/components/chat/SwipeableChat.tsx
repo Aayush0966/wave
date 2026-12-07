@@ -4,6 +4,10 @@ import { Pressable, View } from "react-native";
 import ReanimatedSwipeable, {
 	type SwipeableMethods,
 } from "react-native-gesture-handler/ReanimatedSwipeable";
+import Animated, {
+	type SharedValue,
+	useAnimatedStyle,
+} from "react-native-reanimated";
 import type { IconName } from "@/components/ui/IconButton";
 import { Text } from "@/components/ui/Text";
 import type { ChatPreference } from "@/hooks/useChatPreferences";
@@ -11,12 +15,14 @@ import { haptics } from "@/lib/haptics";
 import { useTheme } from "@/lib/theme";
 
 function Action({
+	progress,
 	icon,
 	label,
 	filled,
 	side,
 	onPress,
 }: {
+	progress: SharedValue<number>;
 	icon: IconName;
 	label: string;
 	filled: boolean;
@@ -24,28 +30,41 @@ function Action({
 	onPress: () => void;
 }) {
 	const { colors } = useTheme();
+	// The scenic inbox has transparent rows, so actions must slide fully out of view.
+	const reveal = useAnimatedStyle(() => ({
+		opacity: Math.min(1, progress.value * 3),
+		transform: [
+			{
+				translateX:
+					(side === "left" ? -92 : 92) * (1 - Math.min(1, progress.value)),
+			},
+		],
+	}));
 	const color = filled ? colors.bubbleOwnForeground : colors.accentInk;
 	return (
-		<Pressable
-			accessibilityRole="button"
-			accessibilityLabel={label}
-			onPress={onPress}
-			style={{
-				width: 84,
-				marginLeft: side === "right" ? 8 : 0,
-				marginRight: side === "left" ? 8 : 0,
-				borderRadius: 24,
-				alignItems: "center",
-				justifyContent: "center",
-				gap: 4,
-				backgroundColor: filled ? colors.bubbleOwn : colors.accentSoft,
-			}}
-		>
-			<Ionicons name={icon} size={22} color={color} />
-			<Text variant="meta" style={{ color }}>
-				{label}
-			</Text>
-		</Pressable>
+		<Animated.View style={reveal}>
+			<Pressable
+				accessibilityRole="button"
+				accessibilityLabel={label}
+				onPress={onPress}
+				style={{
+					width: 84,
+					flex: 1,
+					marginLeft: side === "right" ? 8 : 0,
+					marginRight: side === "left" ? 8 : 0,
+					borderRadius: 24,
+					alignItems: "center",
+					justifyContent: "center",
+					gap: 4,
+					backgroundColor: filled ? colors.bubbleOwn : colors.accentSoft,
+				}}
+			>
+				<Ionicons name={icon} size={22} color={color} />
+				<Text variant="meta" style={{ color }}>
+					{label}
+				</Text>
+			</Pressable>
+		</Animated.View>
 	);
 }
 
@@ -86,8 +105,9 @@ export default function SwipeableChat({
 				onSwipeableClose={() => {
 					swiped.current = false;
 				}}
-				renderLeftActions={() => (
+				renderLeftActions={(progress) => (
 					<Action
+						progress={progress}
 						side="left"
 						filled
 						icon={pinned ? "pin-outline" : "pin"}
@@ -95,8 +115,9 @@ export default function SwipeableChat({
 						onPress={() => apply({ pinned: !pinned })}
 					/>
 				)}
-				renderRightActions={() => (
+				renderRightActions={(progress) => (
 					<Action
+						progress={progress}
 						side="right"
 						filled={false}
 						icon={muted ? "notifications" : "notifications-off"}

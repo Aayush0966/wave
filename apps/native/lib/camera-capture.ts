@@ -18,7 +18,12 @@ export function videoDurationLabel(durationMs: number | undefined) {
 export function cameraZoom(value: number) {
 	return Number.isNaN(value)
 		? 0
-		: Math.round(Math.min(1, Math.max(0, value)) * 100) / 100;
+		: Math.round(Math.min(1, Math.max(0, value)) * 1000) / 1000;
+}
+
+export function clipZoom(initial: number, pinch: number) {
+	"worklet";
+	return Math.max(1, Math.min(4, initial * pinch));
 }
 
 export function fittedPhoto(
@@ -41,6 +46,7 @@ export function trimAt(
 	positionMs: number,
 	durationMs: number,
 ): ClipRange {
+	"worklet";
 	const endMs = Math.min(range.endMs || durationMs, durationMs);
 	const min = Math.min(durationMs, 500);
 	const position = Math.round(positionMs);
@@ -57,6 +63,7 @@ export function scaleSticker(
 	size: number,
 	frame: { width: number; height: number },
 ) {
+	"worklet";
 	const next = Math.max(0.08, Math.min(0.8, size));
 	const radius = (next * Math.min(frame.width, frame.height)) / 2;
 	const clamp = (v: number, extent: number) => {
