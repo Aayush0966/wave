@@ -1,0 +1,1 @@
+ALTER TABLE "PushDevice" DROP COLUMN IF EXISTS "quietHours";

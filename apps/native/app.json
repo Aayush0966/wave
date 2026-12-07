@@ -132,6 +132,8 @@
     "owner": "lowkey69",
     "runtimeVersion": "1.0.1",
     "updates": {
+      "checkAutomatically": "NEVER",
+      "fallbackToCacheTimeout": 0,
       "url": "https://u.expo.dev/1d520567-3743-42bc-a1d2-5ae7ddc6c119"
     }
   }

@@ -8,6 +8,7 @@ import { checkForNativeUpdate } from "@/lib/native-update";
 import { checkForOtaUpdate } from "@/lib/ota-update";
 import { getUpdateLabel } from "@/lib/update-info";
 import { summarizeUpdates, type UpdateCheck } from "@/lib/update-status";
+import NativeUpdatePrompt from "./NativeUpdatePrompt";
 
 export default function AppUpdatesSetting() {
 	const { isChecking, isDownloading, isRestarting, isUpdatePending } =
@@ -38,7 +39,7 @@ export default function AppUpdatesSetting() {
 		setPhase("checking");
 		try {
 			const [native, ota] = await Promise.all([
-				checkForNativeUpdate({ manual: true }),
+				checkForNativeUpdate(),
 				checkForOtaUpdate(),
 			]);
 			setResults({ native, ota });
@@ -114,6 +115,7 @@ export default function AppUpdatesSetting() {
 			<Text variant="caption" tone="muted">
 				{getUpdateLabel()}
 			</Text>
+			{Platform.OS === "android" && <NativeUpdatePrompt />}
 		</View>
 	);
 }
