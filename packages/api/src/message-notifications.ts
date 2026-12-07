@@ -1,6 +1,5 @@
 import { type MessageFull, prisma } from "@wave/db";
 import { mediaLabel } from "@wave/db/schemas/media.schemas";
-import { allowScheduledPush } from "@wave/db/schemas/quiet-hours";
 import { broadcast, chatChannel, notifyChatList } from "./chat-events";
 import type { Context } from "./context";
 import { pusherServer } from "./pusher-server";
@@ -152,7 +151,7 @@ export async function sendExpoPush(
 async function sendPush(message: MessageFull, senderId: string) {
 	// Theme and nickname notices show in the chat, not as a buzz on the phone.
 	if (message.messageType === "SYSTEM") return;
-	const [registered, sender] = await Promise.all([
+	const [devices, sender] = await Promise.all([
 		prisma.pushDevice.findMany({
 			where: {
 				NOT: { mutedChatIds: { has: message.chatId } },
@@ -168,7 +167,6 @@ async function sendPush(message: MessageFull, senderId: string) {
 			},
 			select: {
 				token: true,
-				quietHours: true,
 				session: { select: { userId: true } },
 			},
 		}),
@@ -177,10 +175,6 @@ async function sendPush(message: MessageFull, senderId: string) {
 			select: { name: true },
 		}),
 	]);
-	const now = new Date();
-	const devices = registered.filter(({ quietHours }) =>
-		allowScheduledPush(quietHours, now),
-	);
 	if (!devices.length) return;
 	const recipients = [...new Set(devices.map(({ session }) => session.userId))];
 	// Each person sees the sender under the nickname they chose, with their own unread count.
@@ -228,7 +222,7 @@ export async function sendCallPush(
 	callerName: string,
 	kind: "voice" | "video",
 ) {
-	const registered = await prisma.pushDevice.findMany({
+	const devices = await prisma.pushDevice.findMany({
 		where: {
 			NOT: { mutedChatIds: { has: chatId } },
 			session: {
@@ -238,14 +232,9 @@ export async function sendCallPush(
 		},
 		select: {
 			token: true,
-			quietHours: true,
 			session: { select: { userId: true } },
 		},
 	});
-	const now = new Date();
-	const devices = registered.filter(({ quietHours }) =>
-		allowScheduledPush(quietHours, now),
-	);
 	if (!devices.length) return;
 	await sendExpoPush(
 		devices.map(({ token, session }) => ({
@@ -298,7 +287,7 @@ export async function sendLocationAlert({
 	recipientId: string;
 	body: string;
 }) {
-	const [registered, owner, nickname] = await Promise.all([
+	const [devices, owner, nickname] = await Promise.all([
 		prisma.pushDevice.findMany({
 			where: {
 				NOT: { mutedChatIds: { has: chatId } },
@@ -306,7 +295,6 @@ export async function sendLocationAlert({
 			},
 			select: {
 				token: true,
-				quietHours: true,
 				session: { select: { userId: true } },
 			},
 		}),
@@ -316,10 +304,6 @@ export async function sendLocationAlert({
 			select: { nickname: true },
 		}),
 	]);
-	const now = new Date();
-	const devices = registered.filter(({ quietHours }) =>
-		allowScheduledPush(quietHours, now),
-	);
 	if (!devices.length) return;
 	await sendExpoPush(
 		devices.map(({ token, session }) => ({

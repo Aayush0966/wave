@@ -2,7 +2,10 @@ import { useState } from "react";
 import { Linking, Platform, Switch, View } from "react-native";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
-import { usePushStatus } from "@/hooks/useMobileServices";
+import {
+	retryPushRegistration,
+	usePushStatus,
+} from "@/hooks/useMobileServices";
 import { usePreferencesStore } from "@/lib/appearance";
 import { useTheme } from "@/lib/theme";
 import { toast } from "@/lib/toast";
@@ -81,6 +84,17 @@ export default function BannerSetting() {
 						>
 							Device notification settings
 						</Text>
+						{(pushStatus === "unavailable" ||
+							pushStatus === "server-update-required" ||
+							pushStatus === "checking") && (
+							<Button
+								label="Retry registration"
+								variant="secondary"
+								compact
+								pending={pushStatus === "checking"}
+								onPress={retryPushRegistration}
+							/>
+						)}
 						{pushStatus === "registered" && (
 							<Button
 								label="Send test push"

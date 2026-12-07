@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Linking, Modal, View } from "react-native";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import { describeError, logError } from "@/lib/logger";
 import {
-	checkForNativeUpdate,
 	downloadAndInstallUpdate,
 	getInstallPermission,
 	openUnknownAppsSettings,
@@ -26,10 +25,6 @@ export default function NativeUpdatePrompt() {
 	const [progress, setProgress] = useState<number | null>(null);
 	const [error, setError] = useState("");
 	const running = useRef(false);
-
-	useEffect(() => {
-		void checkForNativeUpdate();
-	}, []);
 
 	if (!offer) return null;
 

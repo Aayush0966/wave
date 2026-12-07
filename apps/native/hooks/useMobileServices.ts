@@ -1,6 +1,5 @@
 import NetInfo from "@react-native-community/netinfo";
 import { TRPCClientError } from "@trpc/client";
-import { allowScheduledPush } from "@wave/db/schemas/quiet-hours";
 import { create } from "@wave/state";
 import { isRunningInExpoGo } from "expo";
 import Constants from "expo-constants";
@@ -18,7 +17,6 @@ import { flushPendingLocation, refreshLiveLocation } from "@/lib/live-location";
 import { logError, logInfo, logWarn } from "@/lib/logger";
 import { openChat } from "@/lib/navigation";
 import { pusherClient } from "@/lib/pusher-client";
-import { loadQuietHours, useQuietHours } from "@/lib/quiet-hours";
 
 type PushStatus =
 	| "checking"
@@ -38,7 +36,11 @@ export const usePushStatus = create<{
 	canAskAgain: true,
 }));
 
-let askedThisLaunch = false;
+let retryRegistration: (() => void) | undefined;
+
+export function retryPushRegistration() {
+	retryRegistration?.();
+}
 
 /** "Turn on" from the banner: ask if Android still lets us, otherwise open Wave's settings. */
 export async function enableNotifications() {
@@ -46,7 +48,10 @@ export async function enableNotifications() {
 	const current = await notifications.getPermissionsAsync();
 	if (!current.granted && current.canAskAgain) {
 		const result = await notifications.requestPermissionsAsync();
-		if (result.granted) return;
+		if (result.granted) {
+			retryPushRegistration();
+			return;
+		}
 	}
 	const { Linking } = await import("react-native");
 	await Linking.openSettings();
@@ -57,10 +62,6 @@ let registration = Promise.resolve();
 
 export function useMobileServices(userId: string, mutedChatIds: string | null) {
 	const expoToken = useRef<string | null>(null);
-	const quietHours = useQuietHours((state) => state.hours);
-	useEffect(() => {
-		if (userId) void loadQuietHours();
-	}, [userId]);
 	useEffect(() => {
 		if (!userId || Platform.OS === "web" || isRunningInExpoGo()) return;
 		let connected = false;
@@ -87,24 +88,22 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 	}, [userId]);
 
 	useEffect(() => {
-		if (
-			!userId ||
-			mutedChatIds === null ||
-			quietHours === undefined ||
-			Platform.OS === "web"
-		)
-			return;
+		if (!userId || mutedChatIds === null || Platform.OS === "web") return;
 		if (isRunningInExpoGo()) {
 			usePushStatus.setState({ status: "native-build-required" });
 			return;
 		}
 		const muted = JSON.parse(mutedChatIds) as string[];
 		let cancelled = false;
+		let retryThisEffect: () => void;
+		let starting = false;
 		let cleanup: (() => void) | undefined;
 		const setStatus = (status: PushStatus) => {
 			if (!cancelled) usePushStatus.setState({ status });
 		};
 		const setup = async () => {
+			if (usePushStatus.getState().status !== "registered")
+				setStatus("checking");
 			const notifications = await import("expo-notifications");
 			if (cancelled) return;
 			notifications.setNotificationHandler({
@@ -118,8 +117,7 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 					const show =
 						recipientId === userId &&
 						(type === "test" ||
-							(allowScheduledPush(useQuietHours.getState().hours) &&
-								typeof chatId === "string" &&
+							(typeof chatId === "string" &&
 								(AppState.currentState !== "active" ||
 									(!activeChat.isReading(chatId) &&
 										!muted.includes(chatId) &&
@@ -181,18 +179,7 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 								showBadge: true,
 							})
 						: null;
-				let permission = await notifications.getPermissionsAsync();
-				// Ask again whenever Android still allows it (not just the first time), once
-				// per launch; a "denied" here otherwise means no notifications outside Wave, ever.
-				if (
-					!canNotify(permission) &&
-					permission.canAskAgain &&
-					!askedThisLaunch &&
-					!cancelled
-				) {
-					askedThisLaunch = true;
-					permission = await notifications.requestPermissionsAsync();
-				}
+				const permission = await notifications.getPermissionsAsync();
 				if (cancelled) return;
 				if (!canNotify(permission)) {
 					logWarn(
@@ -226,7 +213,6 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 						await apiClient.push.register.mutate({
 							token,
 							mutedChatIds: muted,
-							quietHours,
 						});
 				});
 				registration = write.catch(() => {});
@@ -241,6 +227,8 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 			const retry = async () => {
 				if (pending || cancelled) return;
 				clearTimeout(timer);
+				if (usePushStatus.getState().status !== "registered")
+					setStatus("checking");
 				pending = true;
 				const deviceToken = nextDeviceToken;
 				nextDeviceToken = undefined;
@@ -285,6 +273,8 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 				attempts = 0;
 				void retry();
 			};
+			retryThisEffect = resume;
+			retryRegistration = resume;
 			let online = false;
 			const network = NetInfo.addEventListener((state) => {
 				if (state.isConnected && !online) resume();
@@ -303,10 +293,29 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 			};
 			void retry();
 		};
-		void setup().catch(() => setStatus("unavailable"));
+		const start = () => {
+			if (starting || cancelled) return;
+			starting = true;
+			void setup()
+				.catch((error: unknown) => {
+					logError(
+						"push",
+						"Push services could not start",
+						error instanceof Error ? error.message : String(error),
+					);
+					setStatus("unavailable");
+				})
+				.finally(() => {
+					starting = false;
+				});
+		};
+		retryThisEffect = start;
+		retryRegistration = start;
+		start();
 		return () => {
 			cancelled = true;
+			if (retryRegistration === retryThisEffect) retryRegistration = undefined;
 			cleanup?.();
 		};
-	}, [userId, mutedChatIds, quietHours]);
+	}, [userId, mutedChatIds]);
 }
