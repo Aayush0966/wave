@@ -231,7 +231,7 @@ export const location = router({
 						ownerId: share.ownerId,
 						sampledAt: { lt: sample.sampledAt },
 					},
-					data: { ...sample, placeId },
+					data: { ...sample, accuracy: sample.accuracy ?? null, placeId },
 				});
 				if (!updated.count) continue;
 				const arrived = placeId && placeId !== share.placeId ? placeId : null;

@@ -8,6 +8,7 @@ import {
 import {
 	type ErrorBoundaryProps,
 	router,
+	Stack,
 	useFocusEffect,
 	useLocalSearchParams,
 } from "expo-router";
@@ -19,9 +20,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import ChatHeader from "@/components/chat/ChatHeader";
 import ConversationSettings from "@/components/chat/ConversationSettings";
 import ConversationWallpaper from "@/components/chat/ConversationWallpaper";
-import LiveLocationSheet, {
-	type LocationMode,
-} from "@/components/chat/LiveLocationSheet";
+import LiveLocationSheet from "@/components/chat/LiveLocationSheet";
 import type { BubbleRect } from "@/components/chat/Message";
 import MessageActions from "@/components/chat/MessageActions";
 import MessageComposer from "@/components/chat/MessageComposer";
@@ -70,6 +69,8 @@ export function ErrorBoundary(props: ErrorBoundaryProps) {
 	return <RecoveryScreen {...props} onBack={() => router.replace("/")} />;
 }
 
+const noMessages: MessageFull[] = [];
+
 export default function ChatScreen() {
 	const { chatId } = useLocalSearchParams<{ chatId: string }>();
 	const { colors } = useTheme();
@@ -83,7 +84,7 @@ export default function ChatScreen() {
 	);
 	const { preferences, update: updatePreference } = useChatPreferences(userId);
 	const preference = preferences[chatId];
-	const [locationMode, setLocationMode] = useState<LocationMode | null>(null);
+	const [locationOpen, setLocationOpen] = useState(false);
 	const [settingsOpen, setSettingsOpen] = useState(false);
 	const [sheet, setSheet] = useState<
 		"moments" | "nickname" | "scheduled" | null
@@ -116,7 +117,7 @@ export default function ChatScreen() {
 		chatRoomCache,
 	);
 	const initialMessages = useMemo(
-		() => firstPage.data?.messages.map(deserializeMessage) ?? [],
+		() => firstPage.data?.messages.map(deserializeMessage) ?? noMessages,
 		[firstPage.data],
 	);
 
@@ -277,6 +278,7 @@ export default function ChatScreen() {
 	const ready = firstPage.data && senderId;
 	return (
 		<ChatThemeContext.Provider value={theme}>
+			<Stack.Screen options={{ gestureEnabled: !settingsOpen }} />
 			<View className="flex-1 bg-background">
 				<ChatHeader
 					chatId={chatId}
@@ -371,13 +373,13 @@ export default function ChatScreen() {
 						</View>
 					)}
 				</View>
-				{sender && chat.data && (
+				{senderId && (chat.data || listChat) && (
 					<MessageComposer
 						key={`composer:${chatId}`}
 						userId={userId}
 						chatId={chatId}
-						senderId={sender.id}
-						initialBlocked={chat.data.isBlocked}
+						senderId={senderId}
+						initialBlocked={chat.data?.isBlocked ?? listChat?.isBlocked}
 						quickEmoji={
 							preference?.hideQuickEmoji
 								? null
@@ -420,7 +422,7 @@ export default function ChatScreen() {
 						otherParticipant &&
 						chat.data?.chatParticipants.length === 2 &&
 						!menuChat?.isBlocked
-							? setLocationMode
+							? () => setLocationOpen(true)
 							: undefined
 					}
 					onUpdate={updateChat}
@@ -465,7 +467,7 @@ export default function ChatScreen() {
 						onClosed={() => setInfo(null)}
 					/>
 				)}
-				{locationMode && !menuChat?.isBlocked && (
+				{locationOpen && !menuChat?.isBlocked && (
 					<LiveLocationSheet
 						userId={userId}
 						chatId={chatId}
@@ -477,8 +479,7 @@ export default function ChatScreen() {
 							name: name || "Friend",
 							image,
 						}}
-						mode={locationMode}
-						onClose={() => setLocationMode(null)}
+						onClose={() => setLocationOpen(false)}
 					/>
 				)}
 				<EffectOverlay />

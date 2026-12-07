@@ -33,7 +33,6 @@ import { useTheme } from "@/lib/theme";
 import { toast } from "@/lib/toast";
 import { deleteWallpaperPhoto, pickWallpaperPhoto } from "@/lib/wallpaper";
 import ConversationWallpaper from "./ConversationWallpaper";
-import type { LocationMode } from "./LiveLocationSheet";
 import PeerAbout from "./PeerAbout";
 import { useChatMenuActions } from "./useChatMenuActions";
 
@@ -150,7 +149,7 @@ export default function ConversationSettings({
 	chat?: Chat | null;
 	onSearch?: () => void;
 	onShared?: () => void;
-	onLocation?: (mode: LocationMode) => void;
+	onLocation?: () => void;
 	onUpdate: (change: Partial<ChatPreference>) => void;
 	onClose: () => void;
 }) {
@@ -254,14 +253,9 @@ export default function ConversationSettings({
 	const locationActions: SheetAction[] = onLocation
 		? [
 				{
-					label: "Share live location",
-					icon: "location-outline",
-					onPress: () => runAfterClose(() => onLocation("share")),
-				},
-				{
 					label: "View locations on map",
 					icon: "map-outline",
-					onPress: () => runAfterClose(() => onLocation("map")),
+					onPress: () => runAfterClose(onLocation),
 				},
 			]
 		: [];
@@ -269,6 +263,7 @@ export default function ConversationSettings({
 	return (
 		<>
 			<Sheet
+				inline
 				visible={visible}
 				onClose={onClose}
 				onClosed={() => {

@@ -28,6 +28,7 @@ export default function AppLayout() {
 			<Stack.Screen name="logs" />
 			<Stack.Screen
 				name="chat/[chatId]/index"
+				options={{ animation: "none" }}
 				dangerouslySingular={(_name, params) =>
 					typeof params?.chatId === "string" ? params.chatId : undefined
 				}

@@ -132,6 +132,8 @@ async function ensureLocationServices() {
 }
 
 export type FixOptions = {
+	fresh?: boolean;
+	allowSettingsPrompt?: boolean;
 	/** Stop as soon as a fix is this precise, in meters. */
 	target?: number;
 	/** Give up waiting for better and take the best so far after this long. */
@@ -148,15 +150,19 @@ export type FixOptions = {
 export async function getAccurateCurrentPosition({
 	target = 15,
 	timeoutMs = 12_000,
+	fresh = false,
+	allowSettingsPrompt = false,
 	onProgress,
 }: FixOptions = {}): Promise<LocationSample> {
-	await ensureLocationServices();
+	if (allowSettingsPrompt) await ensureLocationServices();
 	const startedAt = Date.now();
-	const cached = await Location.getLastKnownPositionAsync({
-		maxAge: 10_000,
-		requiredAccuracy: target,
-	}).catch(() => null);
-	if (cached) return sample(cached);
+	if (!fresh) {
+		const cached = await Location.getLastKnownPositionAsync({
+			maxAge: 10_000,
+			requiredAccuracy: target,
+		}).catch(() => null);
+		if (cached && accuracyOf(cached) <= target) return sample(cached);
+	}
 
 	let best: Location.LocationObject | null = null;
 	let subscription: Location.LocationSubscription | null = null;
@@ -175,11 +181,11 @@ export async function getAccurateCurrentPosition({
 					accuracy: Location.Accuracy.BestForNavigation,
 					timeInterval: 1000,
 					distanceInterval: 0,
-					mayShowUserSettingsDialog: true,
+					mayShowUserSettingsDialog: allowSettingsPrompt,
 				},
 				(location) => {
 					// Ignore cached fixes from before this request.
-					if (location.timestamp < startedAt - 5_000) return;
+					if (location.timestamp < startedAt - (fresh ? 0 : 5_000)) return;
 					if (!best || accuracyOf(location) <= accuracyOf(best)) {
 						best = location;
 						onProgress?.(sample(location));
@@ -201,15 +207,18 @@ export async function getAccurateCurrentPosition({
 	if (!best) {
 		best = await withTimeout(
 			Location.getCurrentPositionAsync({
-				accuracy: Location.Accuracy.Balanced,
+				accuracy: Location.Accuracy.High,
+				mayShowUserSettingsDialog: allowSettingsPrompt,
 			}),
 			6000,
 			"Location lookup timed out",
 		).catch(() =>
-			Location.getLastKnownPositionAsync({
-				maxAge: 60_000,
-				requiredAccuracy: 200,
-			}),
+			fresh
+				? null
+				: Location.getLastKnownPositionAsync({
+						maxAge: 60_000,
+						requiredAccuracy: 200,
+					}),
 		);
 	}
 	if (!best)
@@ -354,6 +363,15 @@ async function reconcile(userId: string, refresh: boolean) {
 export const refreshLiveLocation = (userId: string) =>
 	serialize(() => reconcile(userId, true));
 
+/** Publishes the fix the map already acquired to this device’s existing shares. */
+export function publishLiveLocationFix(userId: string, fix: LocationSample) {
+	return serialize(async () => {
+		const credential = await loadCredential();
+		if (credential?.userId !== userId) return;
+		await upload(fix);
+	});
+}
+
 export const releaseLocationDevice = () =>
 	serialize(async () => {
 		const credential = await loadCredential();
@@ -389,7 +407,10 @@ export function shareLiveLocation(
 			throw new Error(
 				"Allow background location in device settings to share your location.",
 			);
-		const fix = await getAccurateCurrentPosition({ onProgress });
+		const fix = await getAccurateCurrentPosition({
+			onProgress,
+			allowSettingsPrompt: true,
+		});
 		const credential = await loadCredential();
 		const uploadKey =
 			credential?.userId === userId

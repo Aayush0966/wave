@@ -3,7 +3,7 @@ import { gifCredit } from "@wave/db/schemas/catalog-gif";
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { useVideoPlayer, VideoView } from "expo-video";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Linking, Pressable, View } from "react-native";
 import Animated, { FadeOut } from "react-native-reanimated";
 import { Text } from "@/components/ui/Text";
@@ -14,6 +14,18 @@ import { useTheme } from "@/lib/theme";
 import VoicePlayer from "./VoicePlayer";
 
 const MAX_WIDTH = 248;
+const imageRatios = new Map<string, number>();
+
+function rememberImageRatio(url: string, width: number, height: number) {
+	const ratio = Math.min(2, Math.max(0.6, width / height || 4 / 3));
+	imageRatios.delete(url);
+	imageRatios.set(url, ratio);
+	if (imageRatios.size > 200) {
+		const oldest = imageRatios.keys().next().value;
+		if (oldest !== undefined) imageRatios.delete(oldest);
+	}
+	return ratio;
+}
 
 function SharedImage({
 	url,
@@ -28,13 +40,25 @@ function SharedImage({
 }) {
 	const { colors } = useTheme();
 	// Unknown until the image loads; a 4:3 frame keeps the bubble stable meanwhile.
-	const [ratio, setRatio] = useState(4 / 3);
+	const [ratio, setRatio] = useState(() => imageRatios.get(url) ?? 4 / 3);
 	const [failedUrl, setFailedUrl] = useState<string>();
 	const [attempt, setAttempt] = useState(0);
 	const preview = useRef(pending ? url : undefined).current;
 	const failed = failedUrl === url;
-	const source =
-		pending || (failed && preview) ? { uri: preview ?? url } : mediaSource(url);
+	const remote = pending ? null : mediaSource(url);
+	const cookie = remote?.headers.Cookie;
+	const uri = remote?.uri ?? preview ?? url;
+	const source = useMemo(
+		() =>
+			pending || (failed && preview)
+				? { uri: preview ?? url }
+				: { uri, headers: cookie ? { Cookie: cookie } : undefined },
+		[cookie, failed, pending, preview, uri, url],
+	);
+	const placeholder = useMemo(
+		() => (!pending && preview ? { uri: preview } : undefined),
+		[pending, preview],
+	);
 	const credit = pending ? null : gifCredit(url);
 	return (
 		<>
@@ -75,16 +99,17 @@ function SharedImage({
 					<Image
 						key={attempt}
 						source={source}
-						placeholder={!pending && preview ? { uri: preview } : undefined}
+						placeholder={placeholder}
 						accessibilityLabel={alt}
 						contentFit="contain"
 						placeholderContentFit="contain"
-						transition={220}
+						cachePolicy={pending ? "memory" : "memory-disk"}
 						onLoad={(event) =>
 							setRatio(
-								Math.min(
-									2,
-									Math.max(0.6, event.source.width / event.source.height || 1),
+								rememberImageRatio(
+									url,
+									event.source.width,
+									event.source.height,
 								),
 							)
 						}

@@ -116,11 +116,16 @@ const MessageList = ({
 
 	// 2. Read messages straight from the store.
 	const messages = useChatStore(
-		useShallow((state) =>
-			(state.chatMessages[chatId] ?? EMPTY_IDS)
-				.map((id) => state.messagesById[id])
-				.filter((message): message is MessageFull => Boolean(message)),
-		),
+		useShallow((state) => {
+			const ids = state.chatMessages[chatId] ?? EMPTY_IDS;
+			return ids.length
+				? ids
+						.map((id) => state.messagesById[id])
+						.filter((message): message is MessageFull => Boolean(message))
+				: initialMessages.filter(
+						(message) => !state.hiddenMessageIds[message.id],
+					);
+		}),
 	);
 	// Inverted list: newest first, so the conversation sits on the composer.
 	const data = useMemo(() => [...messages].reverse(), [messages]);
@@ -139,7 +144,7 @@ const MessageList = ({
 		});
 
 	const [openedAt] = useState(() => Date.now());
-	const entered = useRef(new Set<string>());
+	const [entered] = useState(() => new Set(data.map(messageKey)));
 	const offset = useRef(0);
 	const {
 		finding,
@@ -267,9 +272,9 @@ const MessageList = ({
 					const key = messageKey(item);
 					const fresh =
 						index < 3 &&
-						new Date(item.createdAt).getTime() > openedAt - 1000 &&
-						!entered.current.has(key);
-					if (fresh) entered.current.add(key);
+						new Date(item.createdAt).getTime() >= openedAt &&
+						!entered.has(key);
+					if (fresh) entered.add(key);
 					return (
 						<View>
 							{(older

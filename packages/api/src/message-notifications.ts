@@ -83,7 +83,7 @@ export async function sendExpoPush(
 					...(badge !== undefined && { badge }),
 					sound: "default",
 					priority: "high",
-					ttl: data.type === "test" ? 60 : 2419200,
+					ttl: 2419200,
 					channelId: "messages",
 					data,
 				})),
