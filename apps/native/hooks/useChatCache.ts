@@ -7,7 +7,7 @@ import {
 import { TRPCClientError } from "@trpc/client";
 import { getQueryKey } from "@trpc/react-query";
 import { useChatStore } from "@wave/state";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { AppState, Platform } from "react-native";
 import { env } from "@/lib/env";
 import { describeError, logError } from "@/lib/logger";
@@ -39,12 +39,13 @@ function cachedChatId(key: QueryKey) {
 
 type Snapshot = DehydratedState["queries"][number];
 
-function persistChatCache(userId: string, onReady: () => void) {
+function persistChatCache(userId: string) {
 	const key = storageKey(userId);
 	const inboxHash = hashKey(inboxKey);
 	const snapshots = new Map<string, Snapshot>();
+	const deniedDuringRestore = new Set<string>();
+	let restoring = true;
 	let cancelled = false;
-	let unsubscribe: (() => void) | undefined;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let writes = Promise.resolve();
 	const save = () => {
@@ -77,7 +78,12 @@ function persistChatCache(userId: string, onReady: () => void) {
 		try {
 			const entries: Snapshot[] = stored ? JSON.parse(stored) : [];
 			for (const entry of entries) {
-				if (Date.now() - entry.state.dataUpdatedAt <= maxAge)
+				const chatId = cachedChatId(entry.queryKey);
+				if (
+					!snapshots.has(entry.queryHash) &&
+					(!chatId || !deniedDuringRestore.has(chatId)) &&
+					Date.now() - entry.state.dataUpdatedAt <= maxAge
+				)
 					snapshots.set(entry.queryHash, entry);
 			}
 			hydrate(
@@ -86,46 +92,48 @@ function persistChatCache(userId: string, onReady: () => void) {
 				{ defaultOptions: { queries: { gcTime: maxAge } } },
 			);
 		} catch {
-			snapshots.clear();
+			// A corrupt snapshot should not prevent saving fresh results.
+		} finally {
+			restoring = false;
+			deniedDuringRestore.clear();
 		}
-		unsubscribe = queryClient.getQueryCache().subscribe((event) => {
-			if (event.type !== "updated") return;
-			const { query, action } = event;
-			const chatId = cachedChatId(query.queryKey);
-			if (!chatId && query.queryHash !== inboxHash) return;
-			if (action.type === "success") {
-				snapshots.set(query.queryHash, {
-					queryHash: query.queryHash,
-					queryKey: query.queryKey,
-					// Show the snapshot immediately and check the server on mount.
-					state: { ...query.state, isInvalidated: true },
-				});
-			} else if (
-				chatId &&
-				action.type === "error" &&
-				action.error instanceof TRPCClientError &&
-				["NOT_FOUND", "FORBIDDEN"].includes(action.error.data?.code)
-			) {
-				for (const entry of snapshots.values()) {
-					if (cachedChatId(entry.queryKey) === chatId)
-						snapshots.delete(entry.queryHash);
-				}
-			} else return;
-			clearTimeout(timer);
-			timer = setTimeout(save, 250);
-		});
-		onReady();
 	};
+	const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+		if (event.type !== "updated") return;
+		const { query, action } = event;
+		const chatId = cachedChatId(query.queryKey);
+		if (!chatId && query.queryHash !== inboxHash) return;
+		if (action.type === "success") {
+			snapshots.set(query.queryHash, {
+				queryHash: query.queryHash,
+				queryKey: query.queryKey,
+				// Show the snapshot immediately and check the server on mount.
+				state: { ...query.state, isInvalidated: true },
+			});
+		} else if (
+			chatId &&
+			action.type === "error" &&
+			action.error instanceof TRPCClientError &&
+			["NOT_FOUND", "FORBIDDEN"].includes(action.error.data?.code)
+		) {
+			if (restoring) deniedDuringRestore.add(chatId);
+			for (const entry of snapshots.values()) {
+				if (cachedChatId(entry.queryKey) === chatId)
+					snapshots.delete(entry.queryHash);
+			}
+		} else return;
+		clearTimeout(timer);
+		timer = setTimeout(save, 250);
+	});
 	void restore().catch((error: unknown) => {
 		logError("cache", "Could not restore chat history", describeError(error));
-		if (!cancelled) onReady();
 	});
 	const appState = AppState.addEventListener("change", (state) => {
 		if (state !== "active" && timer) save();
 	});
 	return () => {
 		cancelled = true;
-		unsubscribe?.();
+		unsubscribe();
 		appState.remove();
 		clearTimeout(timer);
 		return writes;
@@ -133,11 +141,11 @@ function persistChatCache(userId: string, onReady: () => void) {
 }
 
 export function useChatCache(userId: string) {
-	const [restoredUser, setRestoredUser] = useState("");
+	const [cacheOwner, setCacheOwner] = useState<string | null>(null);
 	const previous = useRef<{ userId: string; writes: Promise<void> } | null>(
 		null,
 	);
-	useEffect(() => {
+	useLayoutEffect(() => {
 		if (Platform.OS === "web") return;
 		const prior = previous.current;
 		if (prior && prior.userId !== userId) {
@@ -146,11 +154,13 @@ export function useChatCache(userId: string) {
 			void prior.writes.then(() => storage.remove(storageKey(prior.userId)));
 			previous.current = null;
 		}
+		setCacheOwner(userId);
 		if (!userId) return;
-		const stop = persistChatCache(userId, () => setRestoredUser(userId));
+		const stop = persistChatCache(userId);
 		return () => {
 			previous.current = { userId, writes: stop() };
 		};
 	}, [userId]);
-	return Platform.OS === "web" || !userId || userId === restoredUser;
+	// Existing state belongs to the previous account until the layout effect clears it.
+	return Platform.OS === "web" || !cacheOwner || userId === cacheOwner;
 }

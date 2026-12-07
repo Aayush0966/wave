@@ -10,12 +10,11 @@ import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import * as SystemUI from "expo-system-ui";
 import { useEffect } from "react";
-import { ActivityIndicator, Platform, View } from "react-native";
+import { ActivityIndicator, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import AppLockGate from "@/components/AppLockGate";
 import CallOverlay from "@/components/chat/CallOverlay";
-import NativeUpdatePrompt from "@/components/settings/NativeUpdatePrompt";
 import { Button } from "@/components/ui/Button";
 import { RecoveryScreen } from "@/components/ui/RecoveryScreen";
 import { Text } from "@/components/ui/Text";
@@ -30,7 +29,6 @@ import { describeError, initLogger, logError } from "@/lib/logger";
 import { startOutbox } from "@/lib/message-outbox";
 import { palette, useTheme } from "@/lib/theme";
 import { TRPCProvider } from "@/lib/trpc-client";
-import { getUpdateLabel } from "@/lib/update-info";
 
 void SplashScreen.preventAutoHideAsync().catch((error: unknown) =>
 	logError("app", "Couldn’t hold splash screen", describeError(error)),
@@ -61,14 +59,8 @@ export const ErrorBoundary = RecoveryScreen;
 
 export default function RootLayout() {
 	useScreenLogging();
-	const {
-		session,
-		preferencesReady,
-		status,
-		waitingForSession,
-		retry,
-		openSignIn,
-	} = useAppStartup();
+	const { session, preferencesReady, status, retry, openSignIn } =
+		useAppStartup();
 	const userId = session?.user.id;
 	const { dark, colors } = useTheme();
 	useEffect(() => {
@@ -112,7 +104,6 @@ export default function RootLayout() {
 								</Stack.Protected>
 							</Stack>
 							<Toaster />
-							{Platform.OS === "android" && <NativeUpdatePrompt />}
 							{callsSupported && <CallOverlay />}
 							{/* Above everything, including an incoming call, until you unlock. */}
 							<AppLockGate active={!!session} />
@@ -123,24 +114,14 @@ export default function RootLayout() {
 				<View className="flex-1 items-center justify-center gap-3 px-8">
 					<Text variant="title">Wave is taking too long to start</Text>
 					<Text variant="body" tone="muted" className="text-center">
-						{waitingForSession
-							? "Couldn’t check your session. Check your connection and try again."
-							: "Wave couldn’t load everything. You can continue with defaults."}
+						Couldn’t check your session. Check your connection and try again.
 					</Text>
+					<Button label="Retry" onPress={retry} />
 					<Button
-						label={waitingForSession ? "Retry" : "Continue"}
-						onPress={retry}
+						label="Open sign-in"
+						variant="secondary"
+						onPress={openSignIn}
 					/>
-					{waitingForSession && (
-						<Button
-							label="Open sign-in"
-							variant="secondary"
-							onPress={openSignIn}
-						/>
-					)}
-					<Text variant="caption" tone="subtle">
-						{getUpdateLabel()}
-					</Text>
 				</View>
 			) : (
 				<View className="flex-1 items-center justify-center gap-4">
@@ -148,9 +129,6 @@ export default function RootLayout() {
 						accessibilityLabel="Opening Wave"
 						color={colors.accent}
 					/>
-					<Text variant="caption" tone="subtle">
-						{getUpdateLabel()}
-					</Text>
 				</View>
 			)}
 		</GestureHandlerRootView>
