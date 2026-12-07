@@ -23,7 +23,7 @@ const waitForSession = () => {
 };
 
 export function useAppStartup() {
-	const [fontsLoaded, fontError] = useFonts({
+	const [, fontError] = useFonts({
 		Inter_400Regular,
 		Inter_500Medium,
 		Inter_600SemiBold,
@@ -33,14 +33,10 @@ export function useAppStartup() {
 	const [preferencesReady, setPreferencesReady] = useState(false);
 	const [wait, setWait] = useState(waitForSession);
 	const [timedOut, setTimedOut] = useState(false);
-	const [useDefaults, setUseDefaults] = useState(false);
 	const { data: session, error, isPending, refetch } = authClient.useSession();
-	const cacheReady = useChatCache(session?.user.id ?? "");
+	const cacheOwnerReady = useChatCache(session?.user.id ?? "");
 	const waitingForSession = !session && wait && (isPending || Boolean(error));
-	const ready =
-		!waitingForSession &&
-		(useDefaults ||
-			((fontsLoaded || !!fontError) && preferencesReady && cacheReady));
+	const ready = !waitingForSession && cacheOwnerReady;
 
 	useEffect(() => {
 		void restorePreferences()
@@ -68,16 +64,8 @@ export function useAppStartup() {
 		}, 10_000);
 		return () => clearTimeout(timer);
 	}, [ready, timedOut]);
-	useEffect(() => {
-		const timer = setTimeout(hideSplash, ready ? 0 : 5000);
-		return () => clearTimeout(timer);
-	}, [ready]);
 	const retry = () => {
 		setTimedOut(false);
-		if (!waitingForSession) {
-			setUseDefaults(true);
-			return;
-		}
 		void Promise.resolve()
 			.then(() => refetch())
 			.catch((cause: unknown) => {
@@ -89,12 +77,8 @@ export function useAppStartup() {
 		session,
 		preferencesReady,
 		status: ready ? "ready" : timedOut ? "delayed" : "loading",
-		waitingForSession,
 		retry,
-		openSignIn: () => {
-			setWait(false);
-			setUseDefaults(true);
-		},
+		openSignIn: () => setWait(false),
 	};
 }
 

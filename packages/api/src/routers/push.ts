@@ -1,6 +1,5 @@
 import { setTimeout } from "node:timers/promises";
 import { prisma } from "@wave/db";
-import { quietHoursSchema } from "@wave/db/schemas/quiet-hours";
 import { z } from "zod";
 import { sendExpoPush } from "../message-notifications";
 import { protectedProcedure, router } from "../trpc";
@@ -14,17 +13,16 @@ export const push = router({
 					.max(256)
 					.regex(/^(Expo|Exponent)PushToken\[[^\]]+\]$/),
 				mutedChatIds: z.array(z.string().min(1)).max(10000),
-				quietHours: quietHoursSchema.nullable().optional(),
 			}),
 		)
-		.mutation(async ({ ctx, input: { token, mutedChatIds, quietHours } }) => {
+		.mutation(async ({ ctx, input: { token, mutedChatIds } }) => {
 			const data = {
 				sessionId: ctx.session.session.id,
 				mutedChatIds,
-				...(quietHours !== undefined && { quietHours: quietHours ?? false }),
 			};
 			await prisma.pushDevice.upsert({
 				where: { token },
+				select: { token: true },
 				create: { token, ...data },
 				update: data,
 			});

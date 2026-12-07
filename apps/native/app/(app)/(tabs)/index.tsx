@@ -2,11 +2,7 @@ import { type Chat, useChatStore } from "@wave/state";
 import { router } from "expo-router";
 import { useState } from "react";
 import { Pressable, RefreshControl, View } from "react-native";
-import Animated, {
-	Easing,
-	FadeInDown,
-	LinearTransition,
-} from "react-native-reanimated";
+import Animated, { Easing, LinearTransition } from "react-native-reanimated";
 import ChatBox, { chatLabel } from "@/components/chat/ChatBox";
 import ChatItemMenu from "@/components/chat/ChatItemMenu";
 import MemoriesRail from "@/components/chat/MemoriesRail";
@@ -195,43 +191,33 @@ export default function ChatsScreen() {
 						colors={[colors.accent]}
 					/>
 				}
-				renderItem={({ item: chat, index }) => (
-					<Animated.View
-						entering={
-							index < 10
-								? FadeInDown.delay(Math.min(index, 6) * 14)
-										.duration(180)
-										.easing(Easing.out(Easing.cubic))
-								: undefined
-						}
+				renderItem={({ item: chat }) => (
+					<Pressable
+						accessibilityRole="button"
+						accessibilityLabel={`${chatLabel(chat, name)}${chat.unseenMessageCount ? `, ${chat.unseenMessageCount} unread` : ""}`}
+						accessibilityHint="Long press for conversation options"
+						accessibilityActions={[{ name: "longpress", label: "Options" }]}
+						onAccessibilityAction={() => {
+							setMenuChat(chat);
+							setMenuOpen(true);
+						}}
+						onPressIn={() => void prefetchChat(utils, chat.id)}
+						onPress={() => openChat(chat.id)}
+						onLongPress={() => {
+							haptics.lift();
+							setMenuChat(chat);
+							setMenuOpen(true);
+						}}
+						className="active:bg-raised"
 					>
-						<Pressable
-							accessibilityRole="button"
-							accessibilityLabel={`${chatLabel(chat, name)}${chat.unseenMessageCount ? `, ${chat.unseenMessageCount} unread` : ""}`}
-							accessibilityHint="Long press for conversation options"
-							accessibilityActions={[{ name: "longpress", label: "Options" }]}
-							onAccessibilityAction={() => {
-								setMenuChat(chat);
-								setMenuOpen(true);
-							}}
-							onPressIn={() => void prefetchChat(utils, chat.id)}
-							onPress={() => openChat(chat.id)}
-							onLongPress={() => {
-								haptics.lift();
-								setMenuChat(chat);
-								setMenuOpen(true);
-							}}
-							className="active:bg-raised"
-						>
-							<ChatBox
-								chat={chat}
-								name={name}
-								now={now}
-								pinned={preferences[chat.id]?.pinned}
-								muted={preferences[chat.id]?.muted}
-							/>
-						</Pressable>
-					</Animated.View>
+						<ChatBox
+							chat={chat}
+							name={name}
+							now={now}
+							pinned={preferences[chat.id]?.pinned}
+							muted={preferences[chat.id]?.muted}
+						/>
+					</Pressable>
 				)}
 				ListEmptyComponent={
 					loading ? undefined : (

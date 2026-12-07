@@ -10,7 +10,6 @@ import BannerSetting from "@/components/settings/BannerSetting";
 import BiometricSetting from "@/components/settings/BiometricSetting";
 import BlockedPeople from "@/components/settings/BlockedPeople";
 import HapticsSetting from "@/components/settings/HapticsSetting";
-import QuietHoursSetting from "@/components/settings/QuietHoursSetting";
 import TogetherSettings from "@/components/settings/TogetherSettings";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
@@ -49,7 +48,6 @@ export default function SettingsScreen() {
 			</Section>
 			<Section>
 				<BannerSetting />
-				{Platform.OS !== "web" && <QuietHoursSetting />}
 			</Section>
 			<Section title="Together">
 				<TogetherSettings />
