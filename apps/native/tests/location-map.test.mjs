@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { isPreciseFix } from "../lib/location-format.ts";
 import {
 	distanceMiles,
 	formatDistance,
@@ -75,4 +76,10 @@ test("distance and relative time formatting are readable", () => {
 		formatRelativeTime(new Date(now - 180_000).toISOString(), now),
 		"3m ago",
 	);
+});
+
+test("a 14 m fix can support distance estimates while a 2 km or unknown fix cannot", () => {
+	assert.equal(isPreciseFix(14), true);
+	assert.equal(isPreciseFix(2000), false);
+	assert.equal(isPreciseFix(null), false);
 });

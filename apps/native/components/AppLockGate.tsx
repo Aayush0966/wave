@@ -1,32 +1,34 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { useEffect } from "react";
-import { StyleSheet, View } from "react-native";
+import { useEffect, useRef } from "react";
+import { ActivityIndicator, View } from "react-native";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import { unlock, useAppLock } from "@/lib/app-lock";
 import { useTheme } from "@/lib/theme";
 
 /** Covers everything until you unlock with your face, fingerprint or phone PIN. */
-export default function AppLockGate({ active }: { active: boolean }) {
+export default function AppLockGate() {
 	const { colors } = useTheme();
 	const enabled = useAppLock((state) => state.enabled);
-	const locked = useAppLock((state) => state.locked);
 	const authenticating = useAppLock((state) => state.authenticating);
-	const showing = active && enabled !== false && locked;
+	const foreground = useAppLock((state) => state.foreground);
+	const error = useAppLock((state) => state.error);
+	const asked = useRef(false);
 
-	// Ask straight away when the lock appears, the way phone banking apps do.
 	useEffect(() => {
-		if (showing && enabled) void unlock();
-	}, [showing, enabled]);
+		if (enabled && foreground && !asked.current) {
+			asked.current = true;
+			void unlock();
+		}
+	}, [enabled, foreground]);
 
-	if (!showing) return null;
 	return (
 		<View
-			style={[StyleSheet.absoluteFill, { backgroundColor: colors.background }]}
+			style={{ flex: 1, backgroundColor: colors.background }}
 			className="items-center justify-center gap-4 px-10"
 			accessibilityViewIsModal
 		>
-			{enabled && (
+			{enabled ? (
 				<>
 					<View className="h-16 w-16 items-center justify-center rounded-full bg-accent-soft">
 						<Ionicons name="lock-closed" size={28} color={colors.accentInk} />
@@ -37,12 +39,22 @@ export default function AppLockGate({ active }: { active: boolean }) {
 					<Text variant="body" tone="muted" className="text-center">
 						Unlock with your face, fingerprint or phone PIN.
 					</Text>
+					{error && (
+						<Text variant="caption" tone="danger" accessibilityRole="alert">
+							{error}
+						</Text>
+					)}
 					<Button
 						label="Unlock"
 						pending={authenticating}
 						onPress={() => void unlock()}
 					/>
 				</>
+			) : (
+				<ActivityIndicator
+					color={colors.accent}
+					accessibilityLabel="Loading app lock"
+				/>
 			)}
 		</View>
 	);

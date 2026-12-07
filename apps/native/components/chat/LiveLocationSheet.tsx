@@ -21,12 +21,13 @@ import {
 	getAccurateCurrentPosition,
 	hasPreciseLocationPermission,
 	type LocationSample,
-	refreshLiveLocation,
+	publishLiveLocationFix,
 	shareLiveLocation,
 	stopSharingLocation,
 } from "@/lib/live-location";
 import {
 	etaLabel,
+	isPreciseFix,
 	midpoint,
 	motionLabel,
 	STALE_AFTER_MS,
@@ -48,7 +49,7 @@ import {
 import { accuracyLabel, directionsTo, openInMaps } from "./LocationBubble";
 import PlacesPanel from "./PlacesPanel";
 
-export type LocationMode = "share" | "map";
+type LocationMode = "share" | "map";
 
 type PersonInfo = {
 	name: string;
@@ -71,19 +72,17 @@ export default function LiveLocationSheet({
 	userId,
 	ownUser,
 	peerUser,
-	mode,
 	onClose,
 }: {
 	chatId: string;
 	userId: string;
 	ownUser: PersonInfo;
 	peerUser: PersonInfo;
-	mode: LocationMode;
 	onClose: () => void;
 }) {
 	const { colors } = useTheme();
 	const canShare = !isRunningInExpoGo();
-	const [activeMode, setActiveMode] = useState<LocationMode>(mode);
+	const [activeMode, setActiveMode] = useState<LocationMode>("map");
 	const viewing = activeMode === "map";
 	const status = trpc.location.status.useQuery(
 		{ chatId },
@@ -100,7 +99,9 @@ export default function LiveLocationSheet({
 	const [busy, setBusy] = useState(false);
 	const [locating, setLocating] = useState(false);
 	const [error, setError] = useState("");
-	const [coarseWarning, setCoarseWarning] = useState(false);
+	const [precisePermission, setPrecisePermission] = useState<boolean | null>(
+		null,
+	);
 	const [localPosition, setLocalPosition] = useState<LocationSample | null>(
 		null,
 	);
@@ -122,6 +123,8 @@ export default function LiveLocationSheet({
 		},
 		onError: (cause) => setError(cause.message),
 	});
+	const refreshing = useRef(false);
+	const sharingHere = useRef(false);
 	const previousGap = useRef<number | null>(null);
 	const [trend, setTrend] = useState<"closer" | "apart" | null>(null);
 	const geocodeCache = useRef(new Map<string, string>());
@@ -135,6 +138,7 @@ export default function LiveLocationSheet({
 			: null;
 	const own = active(status.data?.own);
 	const peer = active(status.data?.peer);
+	sharingHere.current = !!own;
 	const myPoint: LocationSample | null =
 		own?.sampledAt &&
 		(!localPosition ||
@@ -164,11 +168,25 @@ export default function LiveLocationSheet({
 				]
 			: []),
 	];
+	const peerStale =
+		!!peer?.sampledAt && now - Date.parse(peer.sampledAt) > STALE_AFTER_MS;
+	const preciseComparison = !!(
+		myPoint &&
+		peer &&
+		!peerStale &&
+		now - Date.parse(myPoint.sampledAt) <= STALE_AFTER_MS &&
+		isPreciseFix(myPoint.accuracy) &&
+		isPreciseFix(peer.accuracy)
+	);
 	const distance = myPoint && peer ? distanceMiles(myPoint, peer) : null;
 	const meters = distance !== null ? distance * 1609.344 : null;
 	// Only a change bigger than both fixes' blur counts as getting closer or further.
 	useEffect(() => {
-		if (meters === null) return;
+		if (meters === null || !preciseComparison) {
+			previousGap.current = null;
+			setTrend(null);
+			return;
+		}
 		const noise = Math.max(
 			40,
 			(myPoint?.accuracy ?? 30) + (peer?.accuracy ?? 30),
@@ -179,14 +197,17 @@ export default function LiveLocationSheet({
 			setTrend(meters < before ? "closer" : "apart");
 			previousGap.current = meters;
 		}
-	}, [meters, myPoint?.accuracy, peer?.accuracy]);
-	const peerStale =
-		!!peer?.sampledAt && now - Date.parse(peer.sampledAt) > STALE_AFTER_MS;
-	const peerMotion = peerStale ? null : motionLabel(peer?.speed);
+	}, [meters, myPoint?.accuracy, peer?.accuracy, preciseComparison]);
+	const peerMotion =
+		peerStale || !isPreciseFix(peer?.accuracy)
+			? null
+			: motionLabel(peer?.speed);
 	const formattedDistance = distance !== null ? formatDistance(distance) : null;
 
 	const refreshMyFix = useCallback(
 		async (askPermission: boolean) => {
+			if (refreshing.current) return;
+			refreshing.current = true;
 			setLocating(true);
 			if (askPermission) setError("");
 			try {
@@ -194,6 +215,7 @@ export default function LiveLocationSheet({
 					? await Location.requestForegroundPermissionsAsync()
 					: await Location.getForegroundPermissionsAsync();
 				if (!permission.granted) {
+					setPrecisePermission(null);
 					if (askPermission) {
 						setError(
 							"Allow location access in device settings to show your position.",
@@ -202,15 +224,17 @@ export default function LiveLocationSheet({
 					return;
 				}
 				const precise = hasPreciseLocationPermission(permission);
-				setCoarseWarning(!precise);
+				setPrecisePermission(precise);
 				const fix = await getAccurateCurrentPosition({
+					fresh: askPermission && precise,
+					allowSettingsPrompt: askPermission && precise,
+					timeoutMs: precise ? 12_000 : 3000,
 					onProgress: setLocalPosition,
 				});
 				setLocalPosition(fix);
-				if (fix.accuracy && fix.accuracy > 150) setCoarseWarning(true);
-				if (own?.sampledAt && canShare) {
-					await refreshLiveLocation(userId).catch(() => {});
-					await status.refetch().catch(() => {});
+				if (sharingHere.current && canShare) {
+					await publishLiveLocationFix(userId, fix);
+					await status.refetch();
 				}
 			} catch (cause) {
 				if (askPermission) {
@@ -219,10 +243,11 @@ export default function LiveLocationSheet({
 					);
 				}
 			} finally {
+				refreshing.current = false;
 				setLocating(false);
 			}
 		},
-		[canShare, own?.sampledAt, status.refetch, userId],
+		[canShare, status.refetch, userId],
 	);
 
 	// Automatically fetch a fresh GPS position when opening the map.
@@ -232,10 +257,16 @@ export default function LiveLocationSheet({
 	}, [viewing, refreshMyFix]);
 
 	// Reverse-geocode coordinates on device so users see real street/area names.
-	const ownLat = myPoint?.latitude;
-	const ownLng = myPoint?.longitude;
-	const peerLat = peer?.latitude;
-	const peerLng = peer?.longitude;
+	const ownLat = isPreciseFix(myPoint?.accuracy)
+		? myPoint?.latitude
+		: undefined;
+	const ownLng = isPreciseFix(myPoint?.accuracy)
+		? myPoint?.longitude
+		: undefined;
+	const peerLat =
+		!peerStale && isPreciseFix(peer?.accuracy) ? peer?.latitude : undefined;
+	const peerLng =
+		!peerStale && isPreciseFix(peer?.accuracy) ? peer?.longitude : undefined;
 	useEffect(() => {
 		let cancelled = false;
 		const resolvePlace = async (
@@ -360,9 +391,11 @@ export default function LiveLocationSheet({
 									</Text>
 									<Text variant="caption" tone="muted">
 										{formattedDistance.secondary}
-										{meters !== null && meters > 150
-											? ` · ${etaLabel(meters, peer?.speed)}`
-											: " · Straight-line distance"}
+										{!preciseComparison
+											? " · Estimated from map pins"
+											: meters !== null && meters > 150
+												? ` · ${etaLabel(meters, peer?.speed)}`
+												: " · Straight-line distance"}
 									</Text>
 									{trend && (
 										<Text variant="meta" tone="accent">
@@ -374,11 +407,11 @@ export default function LiveLocationSheet({
 							</View>
 						)}
 
-						{coarseWarning && (
+						{precisePermission === false && (
 							<View className="flex-row items-center justify-between gap-2 rounded-xl border border-border bg-raised px-3.5 py-2.5">
 								<Text variant="caption" tone="muted" className="flex-1">
-									Using approximate location. Turn on Precise location for exact
-									GPS accuracy.
+									Wave has approximate location access. Turn on Precise Location
+									in your device settings.
 								</Text>
 								<Button
 									label="Settings"
@@ -388,6 +421,15 @@ export default function LiveLocationSheet({
 								/>
 							</View>
 						)}
+
+						{precisePermission === true &&
+							myPoint?.accuracy != null &&
+							!isPreciseFix(myPoint.accuracy) && (
+								<Text variant="caption" tone="muted">
+									Your GPS estimate is {accuracyLabel(myPoint.accuracy)}. Try
+									Refresh GPS near a window or outdoors.
+								</Text>
+							)}
 
 						{points.length > 0 ? (
 							<LiveLocationMap points={points} places={placeList} />
@@ -411,12 +453,16 @@ export default function LiveLocationSheet({
 								const point = person === "own" ? myPoint : peer;
 								const info = person === "own" ? ownUser : peerUser;
 								const displayName = person === "own" ? "You" : peerUser.name;
-								const place = places[person];
+								const place =
+									(person === "own" ? ownLat : peerLat) !== undefined
+										? places[person]
+										: undefined;
 								const precision = accuracyLabel(point?.accuracy);
 								const accuracyText = precision ? ` · ${precision}` : "";
-								const atPlace = placeName(
-									person === "own" ? own?.placeId : peer?.placeId,
-								);
+								const atPlace =
+									(person === "own" ? ownLat : peerLat) !== undefined
+										? placeName(person === "own" ? own?.placeId : peer?.placeId)
+										: null;
 								const motion = person === "peer" ? peerMotion : null;
 								return (
 									<View
@@ -487,6 +533,14 @@ export default function LiveLocationSheet({
 															battery.
 														</Text>
 													)}
+													{person === "peer" &&
+														point.accuracy != null &&
+														!isPreciseFix(point.accuracy) && (
+															<Text variant="meta" tone="muted">
+																Approximate location. They can check Precise
+																Location and refresh GPS on their phone.
+															</Text>
+														)}
 													<Text variant="meta" tone="muted" numberOfLines={1}>
 														{person === "own" && !own?.sampledAt
 															? "Only visible to you · "
@@ -506,7 +560,11 @@ export default function LiveLocationSheet({
 										{point && person === "peer" && (
 											<IconButton
 												icon="navigate-outline"
-												label={`Directions to ${displayName}`}
+												label={
+													peerStale || !isPreciseFix(point.accuracy)
+														? `Directions to ${displayName}’s last reported area`
+														: `Directions to ${displayName}`
+												}
 												size={18}
 												onPress={() =>
 													directionsTo(point.latitude, point.longitude)
@@ -568,7 +626,7 @@ export default function LiveLocationSheet({
 									}}
 								/>
 							</View>
-							{myPoint && peer && (
+							{myPoint && peer && preciseComparison && (
 								<View className="flex-1">
 									<Button
 										label="Meet halfway"

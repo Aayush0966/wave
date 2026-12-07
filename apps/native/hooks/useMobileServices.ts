@@ -108,22 +108,16 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 			if (cancelled) return;
 			notifications.setNotificationHandler({
 				handleNotification: async ({ request }) => {
-					const {
-						chatId,
-						userId: recipientId,
-						type,
-					} = request.content.data ?? {};
+					const { chatId, userId: recipientId } = request.content.data ?? {};
 					// The realtime subscription shows the in-app banner when it's connected.
 					const show =
 						recipientId === userId &&
-						(type === "test" ||
-							(typeof chatId === "string" &&
-								(AppState.currentState !== "active" ||
-									(!activeChat.isReading(chatId) &&
-										!muted.includes(chatId) &&
-										usePreferencesStore.getState().bannersEnabled &&
-										!pusherClient.channel(`presence-chat-${chatId}`)
-											?.subscribed))));
+						typeof chatId === "string" &&
+						(AppState.currentState !== "active" ||
+							(!activeChat.isReading(chatId) &&
+								!muted.includes(chatId) &&
+								usePreferencesStore.getState().bannersEnabled &&
+								!pusherClient.channel(`presence-chat-${chatId}`)?.subscribed));
 					return {
 						shouldShowBanner: show,
 						shouldShowList: show,

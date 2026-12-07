@@ -34,6 +34,10 @@ export function midpoint(a: Coordinates, b: Coordinates): Coordinates {
 /** A live share older than this is probably stuck: phone off, no signal or battery saver. */
 export const STALE_AFTER_MS = 15 * 60_000;
 
+export function isPreciseFix(accuracy: number | null | undefined) {
+	return accuracy != null && accuracy <= 150;
+}
+
 /** Rough travel time for the straight-line distance, so "20 min away" reads naturally. */
 export function etaLabel(meters: number, speed: number | null | undefined) {
 	const pace = speed && speed > 1 ? speed : meters > 3000 ? 8.3 : 1.35;
