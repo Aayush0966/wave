@@ -3,80 +3,68 @@ import test from "node:test";
 import { fetchNativeUpdate } from "../lib/native-update-release.ts";
 import { summarizeUpdates } from "../lib/update-status.ts";
 
-const base = "https://github.com/Aayush0966/wave/releases/download/latest/";
-const apk = {
-	name: "wave-production.apk",
-	browser_download_url: `${base}wave-production.apk`,
-	size: 1024,
-};
-const manifest = {
-	name: "latest.json",
-	browser_download_url: `${base}latest.json`,
-};
+// The manifest fetch reads the server URL from env (lazily, inside
+// fetchNativeUpdate), so dummy values are enough here — every request
+// below is answered by the mock fetch, never the network.
+process.env.EXPO_PUBLIC_SERVER_URL ??= "https://wave.example.test";
+process.env.EXPO_PUBLIC_PUSHER_KEY ??= "test-pusher-key";
+process.env.EXPO_PUBLIC_PUSHER_CLUSTER ??= "test-cluster";
+
+const manifestUrl = `${process.env.EXPO_PUBLIC_SERVER_URL}/api/updates/latest`;
+const apkUrl =
+	"https://github.com/Aayush0966/wave/releases/download/latest/wave-production.apk";
 const update = {
 	version: "1.0.2",
 	versionCode: 42,
-	apkUrl: apk.browser_download_url,
+	apkUrl,
 	publishedAt: "2026-12-07T00:00:00Z",
 };
 const signal = new AbortController().signal;
 
-function releases(assets, body = update) {
+function manifestFetch(body = update, status = 200) {
 	return async (url, options) => {
 		assert.equal(options.signal, signal);
-		if (url.startsWith("https://api.github.com/"))
-			return Response.json({ assets });
-		assert.equal(url, manifest.browser_download_url);
+		assert.equal(url, manifestUrl);
+		assert.equal(options.headers.Accept, "application/json");
+		if (status !== 200) return new Response(null, { status });
 		return Response.json(body);
 	};
 }
 
-test("reads a valid manifest and checks the APK size for both old and new releases", async () => {
-	for (const body of [update, { ...update, apkSize: 1024 }]) {
+test("reads a valid manifest from the Wave server", async () => {
+	// The manifest itself must carry apkSize — the old GitHub asset
+	// lookup that filled it in is gone.
+	for (const apkSize of [1024, 156594382]) {
 		assert.deepEqual(
-			await fetchNativeUpdate(releases([manifest, apk], body), signal),
-			{ ...update, apkSize: 1024 },
+			await fetchNativeUpdate(manifestFetch({ ...update, apkSize }), signal),
+			{ ...update, apkSize },
 		);
 	}
 });
 
-test("reports incomplete, unavailable and inconsistent releases as failures", async () => {
+test("reports unavailable and inconsistent manifests as failures", async () => {
 	await assert.rejects(
-		fetchNativeUpdate(async () => new Response(null, { status: 404 }), signal),
+		fetchNativeUpdate(manifestFetch(update, 404), signal),
 		/HTTP 404/,
 	);
 	await assert.rejects(
-		fetchNativeUpdate(async () => new Response(null, { status: 503 }), signal),
+		fetchNativeUpdate(manifestFetch(update, 503), signal),
 		/HTTP 503/,
 	);
 	await assert.rejects(
-		fetchNativeUpdate(releases([manifest]), signal),
-		/missing/,
-	);
-	await assert.rejects(
-		fetchNativeUpdate(releases([manifest, { ...apk, size: 0 }]), signal),
-		/missing/,
+		fetchNativeUpdate(manifestFetch({ ...update, apkSize: undefined }), signal),
+		/does not match/,
 	);
 	await assert.rejects(
 		fetchNativeUpdate(
-			releases([manifest, apk], { ...update, apkSize: 512 }),
+			manifestFetch({ ...update, apkUrl: "https://example.com/file.apk" }),
 			signal,
 		),
 		/does not match/,
 	);
 	await assert.rejects(
 		fetchNativeUpdate(
-			releases([manifest, apk], {
-				...update,
-				apkUrl: "https://example.com/file.apk",
-			}),
-			signal,
-		),
-		/does not match/,
-	);
-	await assert.rejects(
-		fetchNativeUpdate(
-			releases([manifest, apk], { ...update, versionCode: "42" }),
+			manifestFetch({ ...update, versionCode: "42" }),
 			signal,
 		),
 		/versionCode/,

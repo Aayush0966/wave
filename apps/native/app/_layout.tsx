@@ -25,6 +25,7 @@ import { setAndroidNavigationBar } from "@/lib/android-navigation-bar";
 import { startAppLock, useAppLock } from "@/lib/app-lock";
 import { callsSupported, listenForCalls } from "@/lib/call-client";
 import { loadChatDrafts } from "@/lib/chat-drafts";
+import { startDeferredSync } from "@/lib/deferred-sync";
 import { describeError, initLogger, logError } from "@/lib/logger";
 import { startOutbox } from "@/lib/message-outbox";
 import { palette, useTheme } from "@/lib/theme";
@@ -80,6 +81,12 @@ export default function RootLayout() {
 	}, [colors.background, dark, preferencesReady]);
 	useEffect(() => {
 		if (status === "ready" && userId) return listenForCalls(userId);
+	}, [status, userId]);
+	// Deferred telemetry sync: heartbeat, queued error reports, and a
+	// silent update check run only after the app is fully loaded and the
+	// device is idle — never during startup.
+	useEffect(() => {
+		if (status === "ready") startDeferredSync(userId ?? null);
 	}, [status, userId]);
 
 	return (
