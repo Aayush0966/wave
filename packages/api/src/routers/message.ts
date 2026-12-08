@@ -17,6 +17,7 @@ import { z } from "zod";
 import { requireChatCanSend, requireChatParticipant } from "../chat-access";
 import { broadcast, chatChannel, userChannel } from "../chat-events";
 import type { Context } from "../context";
+import { sweepDirectVideos } from "../direct-video";
 import { removeMedia } from "../media-storage";
 import { announceMessage } from "../message-notifications";
 import { releaseDueMessages, runAnnouncements } from "../scheduled-messages";
@@ -111,7 +112,12 @@ export const message = router({
 				"message-unsent",
 				result.message,
 			);
-			await removeMedia(result.attachmentUrls).catch((error: unknown) =>
+			await Promise.all([
+				removeMedia(result.attachmentUrls),
+				result.directObjectKeys.length
+					? sweepDirectVideos(result.directObjectKeys)
+					: undefined,
+			]).catch((error: unknown) =>
 				console.error(
 					"Media cleanup failed after unsend; orphan sweep will retry",
 					error,

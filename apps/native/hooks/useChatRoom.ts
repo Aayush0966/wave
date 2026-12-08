@@ -77,19 +77,15 @@ export function useChatRoom(
 		},
 		onResync: async () => {
 			const state = useChatStore.getState();
-			const loaded = (state.chatMessages[chatId] ?? [])
-				.map((id) => state.messagesById[id])
-				.filter(
-					(message): message is MessageFull =>
-						!!message && !message.id.startsWith("temp-"),
-				);
-			const since = loaded.length
-				? new Date(
-						Math.min(
-							...loaded.map((message) => new Date(message.createdAt).getTime()),
-						),
-					).toISOString()
-				: new Date(0).toISOString();
+			let oldest = Number.POSITIVE_INFINITY;
+			for (const id of state.chatMessages[chatId] ?? []) {
+				const message = state.messagesById[id];
+				if (message && !id.startsWith("temp-"))
+					oldest = Math.min(oldest, new Date(message.createdAt).getTime());
+			}
+			const since = new Date(
+				Number.isFinite(oldest) ? oldest : 0,
+			).toISOString();
 			let cursor: string | undefined;
 			do {
 				const page = await utils.message.sync.fetch({ chatId, since, cursor });

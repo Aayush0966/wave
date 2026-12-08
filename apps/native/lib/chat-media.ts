@@ -1,5 +1,11 @@
 import type { MessageFull } from "@wave/db";
 import {
+	type DirectVideoPlan,
+	directVideoPart,
+	isB2Media,
+	videoUploadStorage,
+} from "@wave/db/schemas/direct-video";
+import {
 	MEDIA_TYPES,
 	type MediaType,
 	VIDEO_UPLOAD_PART_BYTES,
@@ -7,7 +13,7 @@ import {
 	videoUploadPart,
 } from "@wave/db/schemas/media.schemas";
 import type { VoiceShape } from "@wave/db/schemas/voice";
-import { requestRecordingPermissionsAsync } from "expo-audio";
+import { isRunningInExpoGo } from "expo";
 import { File as LocalFile, Paths, UploadType } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
 import { Platform } from "react-native";
@@ -139,30 +145,88 @@ export async function pickMedia(gifOnly = false): Promise<PickResult> {
 	return readPickerResult(result, gifOnly);
 }
 
-export async function captureMedia(
-	kind: "photo" | "video",
-): Promise<PickResult> {
-	const video = kind === "video";
-	if (Platform.OS !== "web") {
-		const permission = await ImagePicker.requestCameraPermissionsAsync();
-		if (!permission.granted)
-			return { error: "Allow camera access in Settings to use the camera." };
-		if (video && !(await requestRecordingPermissionsAsync()).granted)
-			return {
-				error:
-					"Allow microphone access in Settings to record video with sound.",
-			};
+/** Capture files come from Wave's CameraView and live in the OS cache until sent. */
+export function capturedMedia(
+	uri: string,
+	kind: "image" | "video",
+	durationMs?: number,
+): PickedMedia {
+	const type =
+		kind === "image"
+			? "image/jpeg"
+			: uri.toLowerCase().endsWith(".mov")
+				? "video/quicktime"
+				: "video/mp4";
+	const size = new LocalFile(uri).size;
+	const error = validatePickerMedia(type, size);
+	if (error) throw new Error(error);
+	return {
+		uri,
+		kind,
+		type,
+		size,
+		durationMs,
+		name: kind === "image" ? "Photo.jpg" : `Video.${MEDIA_TYPES[type]}`,
+	};
+}
+
+function validatePickerMedia(type: string, size: number) {
+	if (Object.hasOwn(MEDIA_TYPES, type) && type.startsWith("video/"))
+		return videoUploadStorage(size)
+			? null
+			: size === 0
+				? "The selected video is empty."
+				: "Videos must be 512 MiB or smaller.";
+	return validateMedia({ type, size });
+}
+
+export async function prepareVideoForChat(
+	media: PickedMedia,
+): Promise<PickedMedia> {
+	if (media.kind !== "video" || Platform.OS === "web" || isRunningInExpoGo())
+		return media;
+	const source = new LocalFile(media.uri);
+	if (source.size <= VIDEO_UPLOAD_PART_BYTES) return media;
+	try {
+		const { getVideoMetaData, Video } = await import("react-native-compressor");
+		const { width, height, duration } = await getVideoMetaData(media.uri);
+		const largest = Math.max(width, height);
+		const shortest = Math.min(width, height);
+		const scale = Math.min(1, 1920 / largest, 1080 / shortest);
+		const sourceBitrate = (source.size * 8) / duration;
+		const targetBitrate = shortest * scale >= 960 ? 7_000_000 : 4_500_000;
+		if (
+			!Number.isFinite(scale) ||
+			scale <= 0 ||
+			!Number.isFinite(sourceBitrate) ||
+			(scale === 1 && sourceBitrate <= targetBitrate * 1.2)
+		)
+			return media;
+
+		const uri = await Video.compress(media.uri, {
+			compressionMethod: "manual",
+			maxSize: Math.floor(largest * scale),
+			bitrate: Math.floor(Math.min(sourceBitrate * 0.8, targetBitrate)),
+			minimumFileSizeForCompress: 0,
+			preserveMetadata: false,
+		});
+		if (!uri || uri === media.uri) return media;
+		const optimized = new LocalFile(uri);
+		if (!(optimized.size > 0 && optimized.size < source.size)) {
+			discardTemporaryFile(optimized);
+			return media;
+		}
+		return {
+			...media,
+			uri,
+			type: "video/mp4",
+			size: optimized.size,
+			name: media.name.replace(/(?:\.[^.]+)?$/, ".mp4"),
+		};
+	} catch {
+		// A missing or unsupported hardware encoder can still send the original.
+		return media;
 	}
-	const result = await ImagePicker.launchCameraAsync({
-		mediaTypes: video ? ["videos"] : ["images"],
-		cameraType: ImagePicker.CameraType.back,
-		quality: 0.85,
-		...(video && {
-			videoQuality: ImagePicker.UIImagePickerControllerQualityType.Medium,
-			videoExportPreset: ImagePicker.VideoExportPreset.H264_1280x720,
-		}),
-	});
-	return readPickerResult(result);
 }
 
 function readPickerResult(
@@ -178,7 +242,7 @@ function readPickerResult(
 		asset.fileSize ??
 		asset.file?.size ??
 		(Platform.OS === "web" ? undefined : new LocalFile(asset.uri).size);
-	const error = validateMedia({ type, size: size ?? 1 });
+	const error = validatePickerMedia(type, size ?? 1);
 	if (error) return { error };
 	const validType = type as MediaType;
 	return {
@@ -241,6 +305,17 @@ export async function uploadMedia(
 	if (Platform.OS !== "web") {
 		const original = new LocalFile(media.uri);
 		if (media.kind === "video" && original.size > VIDEO_UPLOAD_PART_BYTES) {
+			const storage = videoUploadStorage(original.size);
+			if (!storage)
+				throw new MediaUploadError(413, "Videos must be 512 MiB or smaller.");
+			if (storage !== "legacy")
+				return uploadDirectVideo(
+					url,
+					media,
+					original,
+					parameters,
+					assertActive,
+				);
 			return uploadVideoParts({
 				url,
 				media,
@@ -267,6 +342,14 @@ export async function uploadMedia(
 	}
 	const file = media.file ?? (await (await fetch(media.uri)).blob());
 	if (media.kind === "video" && file.size > VIDEO_UPLOAD_PART_BYTES) {
+		const storage = videoUploadStorage(file.size);
+		if (storage === "cloudinary")
+			return uploadDirectVideo(url, media, file, parameters, assertActive);
+		if (!storage || storage === "b2")
+			throw new MediaUploadError(
+				413,
+				"Open Wave on your phone to send a video this large.",
+			);
 		return uploadVideoParts({
 			url,
 			media,
@@ -286,6 +369,180 @@ export async function uploadMedia(
 		credentials: "include",
 	});
 	return readUploadResponse(response.status, await response.text());
+}
+
+async function directRequest(
+	url: string,
+	method: "POST" | "PATCH" | "DELETE",
+	data: object,
+) {
+	const response = await fetch(`${url}/direct`, {
+		method,
+		body: JSON.stringify(data),
+		credentials: Platform.OS === "web" ? "same-origin" : "omit",
+		headers: {
+			"Content-Type": "application/json",
+			...(Platform.OS !== "web" && {
+				...authHeaders(),
+				"x-wave-client": "native",
+			}),
+		},
+	});
+	const body =
+		response.status === 204 ? null : await response.json().catch(() => null);
+	if (!response.ok)
+		throw new MediaUploadError(
+			response.status,
+			body?.error || "Video storage is unavailable. Try again.",
+		);
+	return body;
+}
+
+export async function cancelDirectVideoUpload(
+	chatId: string,
+	clientMessageId: string,
+) {
+	await directRequest(`${env.serverUrl}/api/chat/media`, "DELETE", {
+		chatId,
+		clientMessageId,
+	});
+}
+
+async function uploadDirectVideo(
+	url: string,
+	media: PickedMedia,
+	original: LocalFile | Blob,
+	parameters: Record<string, string>,
+	assertActive: () => void,
+): Promise<MessageFull> {
+	const start = (): Promise<DirectVideoPlan> => {
+		assertActive();
+		return directRequest(url, "POST", {
+			...parameters,
+			fileName: media.name,
+			fileSize: original.size,
+			mimeType: media.type,
+		});
+	};
+	let plan = await start();
+	if (plan.status === "saved")
+		return readUploadResponse(200, JSON.stringify(plan.message));
+
+	const parts: Record<string, string> = {};
+	if (plan.status === "upload" && plan.storage === "cloudinary") {
+		assertActive();
+		let status: number;
+		if (original instanceof LocalFile) {
+			const result = await original.upload(plan.url, {
+				uploadType: UploadType.MULTIPART,
+				fieldName: "file",
+				mimeType: media.type,
+				parameters: plan.fields,
+				sessionType: "foreground",
+			});
+			status = result.status;
+		} else {
+			const form = new FormData();
+			form.append("file", original, media.name);
+			for (const [key, value] of Object.entries(plan.fields))
+				form.append(key, value);
+			status = (await fetch(plan.url, { method: "POST", body: form })).status;
+		}
+		// A lost response can leave an already-uploaded private object.
+		if (status === 413)
+			throw new MediaUploadError(413, "Cloudinary rejected the video size.");
+	} else if (plan.status === "upload") {
+		if (!(original instanceof LocalFile))
+			throw new Error("B2 requires a native file.");
+		const handle = original.open();
+		const temporary = new LocalFile(
+			Paths.cache,
+			`direct-${parameters.clientMessageId}.part`,
+		);
+		try {
+			for (
+				let grant = 0;
+				plan.status === "upload" && plan.storage === "b2";
+				grant++
+			) {
+				const current = plan;
+				try {
+					for (const { number, url: partUrl } of current.parts) {
+						const part = directVideoPart(original.size, number);
+						if (!part) throw new Error("Invalid video part.");
+						assertActive();
+						handle.offset = part.offset;
+						const bytes = await handle.readBytes(part.size);
+						if (bytes.length !== part.size)
+							throw new Error("Could not read the video file.");
+						temporary.write(bytes);
+						parts[number] = await retryVideoPart(async () => {
+							assertActive();
+							const response = await temporary.upload(partUrl, {
+								httpMethod: "PUT",
+								uploadType: UploadType.BINARY_CONTENT,
+								headers: { "Content-Length": String(part.size) },
+								sessionType: "foreground",
+							});
+							const etag = Object.entries(response.headers).find(
+								([key]) => key.toLowerCase() === "etag",
+							)?.[1];
+							if (response.status < 200 || response.status >= 300 || !etag) {
+								const status = response.status >= 400 ? response.status : 502;
+								throw new MediaUploadError(
+									status,
+									"Video upload paused. Tap to resume.",
+								);
+							}
+							return etag;
+						}, assertActive);
+					}
+					break;
+				} catch (error) {
+					assertActive();
+					if (!(error instanceof MediaUploadError) || error.status !== 403)
+						throw error;
+					if (grant > 0)
+						throw new MediaUploadError(503, "Upload paused. Tap to resume.");
+					plan = await start(); // Refresh expired part URLs and keep the parts B2 already has.
+					if (plan.status === "saved")
+						return readUploadResponse(200, JSON.stringify(plan.message));
+				}
+			}
+		} finally {
+			handle.close();
+			discardTemporaryFile(temporary);
+		}
+	}
+	assertActive();
+	const saved = await directRequest(url, "PATCH", {
+		uploadId: plan.uploadId,
+		parts,
+	});
+	return readUploadResponse(201, JSON.stringify(saved));
+}
+
+async function retryVideoPart<T>(
+	upload: () => Promise<T>,
+	assertActive: () => void,
+) {
+	for (let attempt = 0; ; attempt++) {
+		assertActive();
+		try {
+			return await upload();
+		} catch (error) {
+			assertActive();
+			if (
+				attempt === 2 ||
+				(error instanceof MediaUploadError &&
+					error.status < 500 &&
+					error.status !== 429 &&
+					error.status !== 408)
+			)
+				throw error;
+			await new Promise((resolve) => setTimeout(resolve, 600 * 2 ** attempt));
+		}
+	}
 }
 
 async function uploadVideoParts({
@@ -398,4 +655,24 @@ function readUploadResponse(status: number, body: string): MessageFull {
 /** Chat media is private: requests carry the session and resolve against the server. */
 export function mediaSource(attachmentUrl: string) {
 	return { uri: `${env.serverUrl}${attachmentUrl}`, headers: authHeaders() };
+}
+
+/** The B2 player receives only a presigned URL, never the Wave session cookie. */
+export async function videoPlaybackUri(url: string, signal: AbortSignal) {
+	if (!isB2Media(url)) return mediaSource(url);
+	const response = await fetch(`${env.serverUrl}${url}?playback=1`, {
+		headers: authHeaders(),
+		credentials: Platform.OS === "web" ? "same-origin" : "omit",
+		redirect: "error",
+		signal,
+	});
+	if (!response.ok) throw new Error("Could not load the video.");
+	const { url: signed } = await response.json();
+	const location = new URL(signed);
+	if (
+		location.protocol !== "https:" ||
+		!location.hostname.endsWith(".backblazeb2.com")
+	)
+		throw new Error("Could not load the video.");
+	return { uri: location.href };
 }

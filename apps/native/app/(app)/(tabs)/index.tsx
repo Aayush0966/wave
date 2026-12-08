@@ -1,7 +1,7 @@
 import { type Chat, useChatStore } from "@wave/state";
-import { router } from "expo-router";
-import { useState } from "react";
-import { Pressable, RefreshControl, View } from "react-native";
+import { router, useIsFocused } from "expo-router";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { Platform, Pressable, RefreshControl, View } from "react-native";
 import Animated, { Easing, LinearTransition } from "react-native-reanimated";
 import ChatBox, { chatLabel } from "@/components/chat/ChatBox";
 import ChatItemMenu from "@/components/chat/ChatItemMenu";
@@ -30,11 +30,17 @@ import { useTheme } from "@/lib/theme";
 import { trpc } from "@/lib/trpc-client";
 import { getVisibleChats } from "@/lib/visible-chats";
 
+const emptyChats: Chat[] = [];
+const reorderChats = LinearTransition.duration(180).easing(
+	Easing.out(Easing.cubic),
+);
+
 export default function ChatsScreen() {
 	const { data: session } = authClient.useSession();
 	const userId = session?.user.id ?? "";
 	const name = session?.user.name ?? "";
 	const { colors } = useTheme();
+	const focused = useIsFocused();
 	const { preferences, update: updatePreference } = useChatPreferences(userId);
 	const [search, setSearch] = useState("");
 	const [unreadOnly, setUnreadOnly] = useState(false);
@@ -51,19 +57,46 @@ export default function ChatsScreen() {
 	const tabBarSpace = useTabBarSpace();
 
 	const refresh = usePullToRefresh(() => query.refetch());
-	const allChats = chats.length ? chats : (query.data ?? []);
-	const unreadChats = allChats.filter(
-		(chat) => chat.unseenMessageCount > 0,
-	).length;
+	const allChats = chats.length ? chats : (query.data ?? emptyChats);
+	const unreadChats = useMemo(
+		() => allChats.filter((chat) => chat.unseenMessageCount > 0).length,
+		[allChats],
+	);
 	const term = search.trim();
-	const visibleChats = getVisibleChats(
-		allChats,
-		preferences,
-		term,
-		unreadOnly,
-		name,
+	const deferredTerm = useDeferredValue(term);
+	const visibleChats = useMemo(
+		() =>
+			getVisibleChats(allChats, preferences, deferredTerm, unreadOnly, name),
+		[allChats, preferences, deferredTerm, unreadOnly, name],
 	);
 	const loading = query.isPending && !allChats.length;
+	const prefetchIds =
+		!term && !unreadOnly
+			? visibleChats
+					.slice(0, 3)
+					.map((chat) => chat.id)
+					.join(",")
+			: "";
+	useEffect(() => {
+		if (!userId || !focused || !prefetchIds || Platform.OS === "web") return;
+		const ids = prefetchIds.split(",");
+		let cancelled = false;
+		let idle: number | undefined;
+		const warmNext = () => {
+			const chatId = ids.shift();
+			if (cancelled || !chatId) return;
+			idle = requestIdleCallback(() => {
+				void prefetchChat(utils, chatId, true).then(warmNext);
+			});
+		};
+		// Give a first tap and the initial inbox paint priority over speculative reads.
+		const timer = setTimeout(warmNext, 400);
+		return () => {
+			cancelled = true;
+			clearTimeout(timer);
+			if (idle !== undefined) cancelIdleCallback(idle);
+		};
+	}, [focused, prefetchIds, userId, utils]);
 
 	const header = (
 		<View>
@@ -181,9 +214,7 @@ export default function ChatsScreen() {
 				ListHeaderComponent={header}
 				contentContainerStyle={{ paddingBottom: tabBarSpace + 16 }}
 				// Reordering slides rows into place, so a chat jumping to the top is visible.
-				itemLayoutAnimation={LinearTransition.duration(180).easing(
-					Easing.out(Easing.cubic),
-				)}
+				itemLayoutAnimation={reorderChats}
 				refreshControl={
 					<RefreshControl
 						{...refresh}

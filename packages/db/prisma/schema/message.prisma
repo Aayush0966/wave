@@ -35,6 +35,10 @@ model MessageAttachment {
     messageId     String
     message       Message @relation(fields: [messageId], references: [id])
     attachmentUrl String
+    storage       String?
+    objectKey     String? @unique
+    sizeBytes     Int?
+    mimeType      String?
     durationMs    Int?
     waveform      Int[] @default([])
 }
@@ -131,5 +135,26 @@ model VideoUploadPart {
   expiresAt       DateTime
 
   @@id([senderId, clientMessageId, partIndex])
+  @@index([expiresAt])
+}
+
+
+// Metadata and provider identifiers for resumable direct video uploads.
+model DirectVideoUpload {
+  id              String    @id @default(uuid())
+  senderId        String
+  chatId          String
+  clientMessageId String
+  objectKey       String    @unique
+  storage         String
+  providerId      String?
+  fileSize        Int
+  mimeType        String
+  content         String?
+  replyToId       String?
+  expiresAt       DateTime?
+  cancelledAt     DateTime?
+
+  @@unique([senderId, clientMessageId])
   @@index([expiresAt])
 }

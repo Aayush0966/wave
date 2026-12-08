@@ -2,11 +2,12 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { gifCredit } from "@wave/db/schemas/catalog-gif";
 import { Image } from "expo-image";
 import { router } from "expo-router";
-import { useVideoPlayer, VideoView } from "expo-video";
+import { useVideoPlayer, type VideoSource, VideoView } from "expo-video";
 import { useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Linking, Pressable, View } from "react-native";
 import Animated, { FadeOut } from "react-native-reanimated";
 import { Text } from "@/components/ui/Text";
+import { useVideoSource } from "@/hooks/useVideoSource";
 import { mediaSource } from "@/lib/chat-media";
 import { MESSAGE_LONG_PRESS_MS } from "@/lib/message-format";
 import { pushOnce } from "@/lib/navigation";
@@ -170,9 +171,39 @@ function SharedVideo({ url, pending }: { url: string; pending: boolean }) {
 }
 
 function VideoPlayback({ url, pending }: { url: string; pending: boolean }) {
-	const player = useVideoPlayer(pending ? url : mediaSource(url), (video) =>
-		video.play(),
-	);
+	const { source, failed } = useVideoSource(url, pending);
+	if (failed || !source)
+		return (
+			<View
+				className="items-center justify-center rounded-md bg-black"
+				style={{ width: MAX_WIDTH, height: (MAX_WIDTH * 9) / 16 }}
+			>
+				{failed ? (
+					<Pressable
+						accessibilityRole="button"
+						onPress={() => {
+							pushOnce(`media:${url}`, () =>
+								router.push({
+									pathname: "/media",
+									params: { url, kind: "video" },
+								}),
+							);
+						}}
+					>
+						<Text variant="label" style={{ color: "white" }}>
+							Retry video
+						</Text>
+					</Pressable>
+				) : (
+					<ActivityIndicator color="white" />
+				)}
+			</View>
+		);
+	return <PlayingVideo source={source} />;
+}
+
+function PlayingVideo({ source }: { source: VideoSource }) {
+	const player = useVideoPlayer(source, (video) => video.play());
 	return (
 		<VideoView
 			player={player}

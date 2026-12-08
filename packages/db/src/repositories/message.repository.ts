@@ -5,7 +5,7 @@ import { MAX_PINS_PER_CHAT } from "../schemas/together.schemas";
 import type { VoiceShape } from "../schemas/voice";
 import createRepository from "./base.repository";
 
-const include = {
+export const mediaAttachmentMessageInclude = {
 	MessageAttachment: true,
 	seenBy: true,
 	reacts: true,
@@ -20,6 +20,7 @@ const include = {
 		},
 	},
 } satisfies Prisma.MessageInclude;
+const include = mediaAttachmentMessageInclude;
 const visible = (participantId: string) => ({
 	deletedBy: {
 		none: { chatParticipantId: participantId, deleteType: "SELF" as const },
@@ -427,6 +428,19 @@ export const createMessageRepository = (db: PrismaClient) => ({
 				include: { MessageAttachment: true },
 			});
 			if (!message) return null;
+			const objectKeys = message.MessageAttachment.flatMap(({ objectKey }) =>
+				objectKey ? [objectKey] : [],
+			);
+			if (objectKeys.length) {
+				await tx.directVideoUpload.updateMany({
+					where: { objectKey: { in: objectKeys } },
+					// Keep the cleanup row long enough for any signed Cloudinary upload to expire.
+					data: {
+						expiresAt: new Date(Date.now() + 65 * 60_000),
+						cancelledAt: new Date(),
+					},
+				});
+			}
 			await tx.messageAttachment.deleteMany({ where: { messageId } });
 			await tx.react.deleteMany({ where: { messageId } });
 			await tx.pinnedMessage.deleteMany({ where: { messageId } });
@@ -451,9 +465,10 @@ export const createMessageRepository = (db: PrismaClient) => ({
 			});
 			return {
 				message: removed,
-				attachmentUrls: message.MessageAttachment.map(
-					(attachment) => attachment.attachmentUrl,
-				),
+				attachmentUrls: message.MessageAttachment.filter(
+					(attachment) => !attachment.objectKey,
+				).map((attachment) => attachment.attachmentUrl),
+				directObjectKeys: objectKeys,
 			};
 		});
 	},

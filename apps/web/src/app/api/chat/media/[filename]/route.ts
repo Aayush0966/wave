@@ -2,6 +2,7 @@ import { type FileHandle, open } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { createContext } from "@wave/api";
+import { signB2Playback } from "@wave/api/b2-storage";
 import { prisma } from "@wave/db";
 import { MEDIA_TYPES } from "@/lib/chat-media";
 import {
@@ -18,12 +19,22 @@ export async function GET(
 	const ctx = await createContext(request);
 	if (!ctx.session) return new Response(null, { status: 401 });
 	const { filename } = await params;
-	if (!validMediaFilename(filename)) return new Response(null, { status: 404 });
+	const b2 = filename.startsWith("b2-");
+	if (!validMediaFilename(b2 ? filename.slice(3) : filename))
+		return new Response(null, { status: 404 });
 	const attachment = await prisma.messageAttachment.findFirst({
 		where: {
 			attachmentUrl: `/api/chat/media/${filename}`,
 			message: {
-				chat: { chatParticipants: { some: { userId: ctx.session.user.id } } },
+				chat: {
+					...(b2 && { deletedAt: null }),
+					chatParticipants: {
+						some: {
+							userId: ctx.session.user.id,
+							...(b2 && { removedAt: null }),
+						},
+					},
+				},
 				deletedBy: {
 					none: {
 						OR: [
@@ -39,6 +50,29 @@ export async function GET(
 		},
 	});
 	if (!attachment) return new Response(null, { status: 404 });
+	if (b2) {
+		if (attachment.storage !== "b2" || !attachment.objectKey)
+			return new Response(null, { status: 404 });
+		const headers = {
+			"Cache-Control": "private, no-store",
+			"Referrer-Policy": "no-referrer",
+		};
+		const json = new URL(request.url).searchParams.get("playback") === "1";
+		// Older native players may forward a manually set Cookie through redirects.
+		if (!json && request.headers.get("sec-fetch-site") !== "same-origin")
+			return new Response(null, { status: 426, headers });
+		try {
+			const url = await signB2Playback(attachment.objectKey);
+			// The native player requests JSON so its Wave session header never reaches B2.
+			if (json) return Response.json({ url }, { headers });
+			return new Response(null, {
+				status: 307,
+				headers: { ...headers, Location: url },
+			});
+		} catch {
+			return new Response(null, { status: 503, headers });
+		}
+	}
 	// Cloudinary mode: the GET route stays the auth gatekeeper and proxies the
 	// bytes from a signed Cloudinary URL, so media is never publicly reachable.
 	if (isCloudinaryConfigured()) {

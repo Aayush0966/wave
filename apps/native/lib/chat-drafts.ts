@@ -15,9 +15,15 @@ export const useChatDrafts = create<{
 }));
 const keyFor = (userId: string) => `wave:drafts:v1:${env.serverUrl}:${userId}`;
 let writes = Promise.resolve();
-let active: { userId: string; drafts: Drafts } | undefined;
+type DraftScope = {
+	userId: string;
+	drafts: Drafts;
+	saveTimer?: ReturnType<typeof setTimeout>;
+};
+let active: DraftScope | undefined;
 
 export function loadChatDrafts(userId: string) {
+	flushChatDrafts();
 	const scope = { userId, drafts: {} as Drafts };
 	active = scope;
 	useChatDrafts.setState({ userId, drafts: {}, ready: false });
@@ -44,13 +50,24 @@ export function loadChatDrafts(userId: string) {
 
 export function setChatDraft(userId: string, chatId: string, value: string) {
 	const scope = active;
-	if (!scope || scope.userId !== userId) return;
+	if (!scope || scope.userId !== userId || scope.drafts[chatId] === value)
+		return;
 	scope.drafts = { ...scope.drafts, [chatId]: value };
 	useChatDrafts.setState({ drafts: scope.drafts });
+	scope.saveTimer ??= setTimeout(flushChatDrafts, 250);
+	// Clear a submitted draft immediately so it cannot reappear on relaunch.
+	if (!value) flushChatDrafts();
+}
+
+export function flushChatDrafts() {
+	const scope = active;
+	if (scope?.saveTimer === undefined) return;
+	clearTimeout(scope.saveTimer);
+	scope.saveTimer = undefined;
 	writes = writes.then(async () => {
 		if (
 			!(await storage.set(
-				keyFor(userId),
+				keyFor(scope.userId),
 				JSON.stringify(
 					Object.fromEntries(
 						Object.entries(scope.drafts).filter(([, text]) => text.trim()),

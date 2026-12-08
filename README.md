@@ -125,6 +125,16 @@ MEDIA_STORAGE_DIR=/var/lib/wave/chat-media pnpm media:cleanup
 
 You can schedule the second command using your deployment's job scheduler. Referenced files and files younger than 24 hours are preserved.
 
+### Native camera and large videos
+
+In a conversation, open the Wave camera. Tap the shutter for a photo or hold it to record and release to stop. The video button starts and stops recording without holding the shutter. Standard captures 1080p video, Low light also enables the rear torch, and Data saver captures 720p. Review the result in the composer before sending.
+
+Release the server and apply migration `20261209000100_direct_video_upload` before distributing the new native runtime. Camera and hardware encoding require an **EAS build**. The native app tries a hardware-assisted encode when a video has excess resolution or bitrate and keeps the original if encoding fails or increases the file size. The app accepts source videos up to 512 MiB.
+
+The existing Cloudinary upload path handles files through 25 MiB. From there through 100 MB, native videos upload directly to authenticated Cloudinary storage. Larger videos use private B2 multipart uploads, and retries resume from the parts B2 already has. B2 playback goes straight from the signed provider URL to the native player.
+
+To enable B2, create a **private** bucket and a read/write application key scoped to it. Set `B2_KEY_ID`, `B2_APPLICATION_KEY`, `B2_BUCKET`, `B2_ENDPOINT` (the HTTPS regional S3 endpoint) and `B2_REGION` on the server. Leave those credentials out of EAS and all `EXPO_PUBLIC_*` variables. The application key must permit listing parts, completing uploads, reading objects, and deleting versions. Add a lifecycle rule to abort unfinished multipart uploads under `wave/chat-media/` after one day. The existing authenticated scheduled-messages cron also retries removal of abandoned direct uploads and failed unsend deletions.
+
 ### Build verification
 
 ```sh

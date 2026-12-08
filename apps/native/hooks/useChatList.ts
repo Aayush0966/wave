@@ -6,7 +6,6 @@ import { activeChat } from "@/lib/active-chat";
 import { apiClient } from "@/lib/api-client";
 import { usePreferencesStore } from "@/lib/appearance";
 import { authClient } from "@/lib/auth-client";
-import { prefetchChat } from "@/lib/chat-prefetch";
 import { openChat } from "@/lib/navigation";
 import { pusherClient } from "@/lib/pusher-client";
 import { toast } from "@/lib/toast";
@@ -34,30 +33,6 @@ export function useChatList() {
 		refetchInterval: 60_000,
 		staleTime: 30_000,
 	});
-	const prefetchIds = [...(query.data ?? EMPTY)]
-		.sort(
-			(a, b) =>
-				Number(!!preferences[b.id]?.pinned) -
-				Number(!!preferences[a.id]?.pinned),
-		)
-		.slice(0, 8)
-		.map((chat) => chat.id)
-		.join(",");
-	useEffect(() => {
-		if (!userId || !prefetchIds) return;
-		let cancelled = false;
-		const ids = prefetchIds.split(",");
-		const preload = async () => {
-			for (let i = 0; i < ids.length && !cancelled; i += 2)
-				await Promise.all(
-					ids.slice(i, i + 2).map((id) => prefetchChat(utils, id)),
-				);
-		};
-		void preload();
-		return () => {
-			cancelled = true;
-		};
-	}, [prefetchIds, userId, utils]);
 	const deliveredQueue = useRef(new Set<string>());
 	const deliveredTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	useEffect(

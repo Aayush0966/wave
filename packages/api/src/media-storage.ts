@@ -179,3 +179,58 @@ export async function removeMedia(attachmentUrls: string[]) {
 		}),
 	);
 }
+
+export function signCloudinaryVideo(filename: string, timestamp: number) {
+	if (!isCloudinaryConfigured())
+		throw new Error("Private Cloudinary storage is unavailable");
+	configureCloudinary();
+	const fields = {
+		public_id: cloudinaryPublicId(filename),
+		type: "authenticated",
+		overwrite: "false",
+		timestamp: String(timestamp),
+	};
+	const config = cloudinary.config();
+	return {
+		url: `https://api.cloudinary.com/v1_1/${config.cloud_name}/video/upload`,
+		fields: {
+			...fields,
+			api_key: config.api_key ?? "",
+			signature: cloudinary.utils.api_sign_request(
+				fields,
+				config.api_secret ?? "",
+			),
+		},
+	};
+}
+
+export async function headCloudinaryVideo(filename: string) {
+	if (!isCloudinaryConfigured())
+		throw new Error("Private Cloudinary storage is unavailable");
+	configureCloudinary();
+	try {
+		return (await cloudinary.api.resource(cloudinaryPublicId(filename), {
+			resource_type: "video",
+			type: "authenticated",
+		})) as { bytes: number; format: string };
+	} catch (error) {
+		if (
+			(error as { error?: { http_code?: number }; http_code?: number })
+				.http_code === 404 ||
+			(error as { error?: { http_code?: number } }).error?.http_code === 404
+		)
+			return null;
+		throw error;
+	}
+}
+
+export async function removeDirectCloudinaryVideo(filename: string) {
+	if (!isCloudinaryConfigured())
+		throw new Error("Private Cloudinary storage is unavailable");
+	configureCloudinary();
+	await cloudinary.uploader.destroy(cloudinaryPublicId(filename), {
+		resource_type: "video",
+		type: "authenticated",
+		invalidate: true,
+	});
+}
