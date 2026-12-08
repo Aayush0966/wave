@@ -41,7 +41,7 @@ model ChatPlace {
   emoji       String
   latitude    Float
   longitude   Float
-  /// Meters around the point that count as being there.
+  /// Radius of uncertainty in meters, as the phone reported it.
   radius      Int      @default(120)
   alerts      Boolean  @default(true)
   createdById String
@@ -49,4 +49,51 @@ model ChatPlace {
   updatedAt   DateTime @updatedAt
 
   @@index([chatId])
+}
+
+/// The latest native build each user has reported, from the app’s
+/// post-load heartbeat. One row per user + platform.
+model ClientVersion {
+  id             String   @id @default(uuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  platform       String
+  appVersion     String
+  versionCode    Int
+  runtimeVersion String?
+  updateId       String?
+  lastSeenAt     DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([userId, platform])
+  @@index([versionCode])
+}
+
+/// An error batch the app sent by itself after a fatal/uncaught error.
+model ClientErrorReport {
+  id          String   @id @default(uuid())
+  userId      String?
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  platform    String?
+  appVersion  String?
+  versionCode Int?
+  summary     String
+  entryCount  Int
+  entries     Json
+  receivedAt  DateTime @default(now())
+
+  @@index([userId])
+  @@index([receivedAt])
+}
+
+/// The latest production APK, published by CI after an EAS build.
+/// Single row with id "latest"; the app reads it for update checks.
+model UpdateManifest {
+  id          String   @id
+  version     String
+  versionCode Int
+  apkUrl      String
+  apkSize     Int?
+  publishedAt DateTime
+  updatedAt   DateTime @updatedAt
 }
