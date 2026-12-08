@@ -1,0 +1,5 @@
+{
+	"platforms": ["apple", "android"],
+	"apple": { "modules": ["WaveCallAudioModule"] },
+	"android": { "modules": ["com.aayush.wave.callaudio.WaveCallAudioModule"] }
+}

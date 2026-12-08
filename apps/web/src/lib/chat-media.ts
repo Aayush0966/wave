@@ -3,6 +3,7 @@ export {
 	MEDIA_ACCEPT,
 	MEDIA_TYPES,
 	validateMedia,
+	videoUploadPart,
 } from "@wave/db/schemas/media.schemas";
 
 export function matchesMediaSignature(bytes: Uint8Array, mime: string) {
@@ -24,6 +25,8 @@ export function matchesMediaSignature(bytes: Uint8Array, mime: string) {
 			return ascii(4, 8) === "ftyp";
 		case "audio/wav":
 			return ascii(0, 4) === "RIFF" && ascii(8, 12) === "WAVE";
+		case "video/quicktime":
+			return ["ftyp", "moov", "mdat", "wide"].includes(ascii(4, 8));
 		case "video/webm":
 			return [0x1a, 0x45, 0xdf, 0xa3].every((value, i) => bytes[i] === value);
 		default:

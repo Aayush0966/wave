@@ -104,6 +104,8 @@ For release, apply the Prisma migrations and deploy the backend before distribut
 
 Run `pnpm --filter @wave/db exec prisma migrate deploy` and `pnpm db:generate` when deploying. Migration `20261114000100_chat_reliability` adds nullable reply references, edit timestamps, sender-scoped client message identifiers, and a timeline index. Existing messages remain valid.
 
+Deploy the database migrations before releasing video uploads in the mobile app. Migration `20261208000100_video_upload_parts` adds temporary staging for videos that exceed the hosted request size limit.
+
 ### Persistent media storage
 
 JPEG, PNG, GIF, WebP, MP4, and WebM files up to 25 MB are supported, with optional captions. Downloads require chat membership; videos support byte ranges for seeking.

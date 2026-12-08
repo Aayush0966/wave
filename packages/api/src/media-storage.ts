@@ -14,7 +14,7 @@ export const mediaDirectory = () => {
 	return configured || path.join(process.cwd(), ".chat-media");
 };
 export const validMediaFilename = (filename: string) =>
-	/^[0-9a-f-]{36}\.(jpg|png|gif|webp|mp4|webm|m4a|wav)$/.test(filename);
+	/^[0-9a-f-]{36}\.(jpg|png|gif|webp|mp4|webm|mov|m4a|wav)$/.test(filename);
 
 // --- Cloudinary backend -------------------------------------------------
 // Uploads are stored as authenticated (private) assets under
@@ -69,7 +69,7 @@ export const cloudinaryPublicId = (
 	`${cloudinaryFolders[kind]}/${filename.slice(0, filename.lastIndexOf("."))}`;
 
 export const cloudinaryResourceType = (filename: string): "image" | "video" =>
-	/\.(mp4|webm|m4a|wav)$/.test(filename) ? "video" : "image";
+	/\.(mp4|webm|mov|m4a|wav)$/.test(filename) ? "video" : "image";
 
 const cloudinaryFormat = (filename: string) =>
 	filename.slice(filename.lastIndexOf(".") + 1);

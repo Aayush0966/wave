@@ -1,11 +1,11 @@
 import type { CallKind, CallSignal } from "@wave/db/schemas/call.schemas";
-import { setAudioModeAsync } from "expo-audio";
 import { NativeModules, Platform } from "react-native";
 import type {
 	MediaStream,
 	MediaStreamTrack,
 	RTCIceCandidate,
 } from "react-native-webrtc";
+import { startCallAudio, stopCallAudio } from "./call-audio";
 import type { CameraFacing } from "./call-store";
 import { logError, logInfo, logWarn } from "./logger";
 
@@ -17,20 +17,6 @@ export const callsSupported =
 	!!NativeModules.WebRTCModule;
 
 const cameraSettings = { width: 640, height: 480, frameRate: 24 };
-let audioRoute = Promise.resolve();
-function setRoute(speaker: boolean | null) {
-	const next = audioRoute
-		.catch(() => {})
-		.then(() =>
-			setAudioModeAsync({
-				allowsRecording: speaker !== null,
-				playsInSilentMode: true,
-				shouldRouteThroughEarpiece: speaker === false,
-			}),
-		);
-	audioRoute = next;
-	return next;
-}
 
 export async function openCallPeer({
 	kind,
@@ -83,11 +69,11 @@ export async function openCallPeer({
 		for (const track of remoteTracks) track.stop();
 		if (local) stopStream(local);
 		peer.close();
-		void setRoute(null).catch(() => {});
+		void stopCallAudio().catch(() => {});
 	};
 	abort.addEventListener("abort", close);
 	try {
-		await setRoute(video);
+		await startCallAudio(video, abort);
 		if (abort.aborted) throw new Error("Call ended.");
 		const stream = await mediaDevices.getUserMedia({
 			audio: true,
@@ -223,9 +209,6 @@ export async function openCallPeer({
 		},
 		setMuted(muted: boolean) {
 			for (const track of local?.getAudioTracks() ?? []) track.enabled = !muted;
-		},
-		setSpeaker(speaker: boolean) {
-			return closed ? Promise.resolve() : setRoute(speaker);
 		},
 		setCameraEnabled(enabled: boolean) {
 			const track = local?.getVideoTracks()[0];

@@ -11,6 +11,7 @@ import {
 import * as Crypto from "expo-crypto";
 import { Image } from "expo-image";
 import { useIsFocused } from "expo-router";
+import { useVideoPlayer, VideoView } from "expo-video";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
 	Keyboard,
@@ -34,13 +35,14 @@ import Animated, {
 } from "react-native-reanimated";
 import { IconButton } from "@/components/ui/IconButton";
 import { PressableScale } from "@/components/ui/PressableScale";
+import { ActionSheet, Sheet } from "@/components/ui/Sheet";
 import { Text } from "@/components/ui/Text";
 import { useNativeVoiceRecorder } from "@/hooks/useNativeVoiceRecorder";
 import { useChatActivity } from "@/hooks/usePresence";
 import { useCallStore } from "@/lib/call-store";
 import { useConversationColors } from "@/lib/chat-appearance";
 import { setChatDraft, useChatDrafts } from "@/lib/chat-drafts";
-import { capturePhoto, type PickedMedia, pickMedia } from "@/lib/chat-media";
+import { captureMedia, type PickedMedia, pickMedia } from "@/lib/chat-media";
 import { createComposerSendGate } from "@/lib/composer-send-gate";
 import { haptics } from "@/lib/haptics";
 import { mediaLabel } from "@/lib/message-format";
@@ -51,7 +53,7 @@ import {
 	useFailedSends,
 } from "@/lib/message-outbox";
 import { sendSticker } from "@/lib/stickers";
-import { motion } from "@/lib/theme";
+import { motion, useTheme } from "@/lib/theme";
 import { toast } from "@/lib/toast";
 import { trpc } from "@/lib/trpc-client";
 import ExpressionPicker from "./ExpressionPicker";
@@ -87,6 +89,60 @@ function VoiceDraft({ file }: { file: PickedMedia }) {
 			durationMs={file.voice?.durationMs}
 		/>
 	) : null;
+}
+
+function DraftVideoPreview({ uri }: { uri: string }) {
+	const player = useVideoPlayer(uri, (video) => video.play());
+	return (
+		<VideoView
+			player={player}
+			contentFit="contain"
+			nativeControls
+			accessibilityLabel="Selected video"
+			style={{ width: "100%", aspectRatio: 16 / 9, backgroundColor: "#000" }}
+		/>
+	);
+}
+
+function VideoDraft({ file }: { file: PickedMedia }) {
+	const [preview, setPreview] = useState(false);
+	const { colors } = useTheme();
+	const details = [
+		file.durationMs ? voiceTime(file.durationMs) : null,
+		file.size ? `${(file.size / (1024 * 1024)).toFixed(1)} MB` : null,
+	]
+		.filter(Boolean)
+		.join(" · ");
+	return (
+		<View className="flex-1">
+			<Pressable
+				accessibilityRole="button"
+				accessibilityLabel="Preview selected video"
+				className="flex-row items-center gap-3 rounded-lg active:opacity-70"
+				onPress={() => setPreview(true)}
+			>
+				<View
+					className="h-14 w-14 items-center justify-center rounded-xl"
+					style={{ backgroundColor: colors.accentSoft }}
+				>
+					<Ionicons name="play" size={23} color={colors.accentInk} />
+				</View>
+				<View className="flex-1">
+					<Text variant="label">Preview video</Text>
+					<Text variant="caption" tone="muted" numberOfLines={1}>
+						{details || file.name}
+					</Text>
+				</View>
+			</Pressable>
+			<Sheet
+				visible={preview}
+				onClose={() => setPreview(false)}
+				title="Video preview"
+			>
+				{preview && <DraftVideoPreview uri={file.uri} />}
+			</Sheet>
+		</View>
+	);
 }
 
 function ComposerAction({
@@ -289,8 +345,12 @@ const MessageComposer = ({
 	useEffect(() => {
 		if (blocked || edit || !focused || usingCallMic) cancelVoice();
 	}, [blocked, cancelVoice, edit, focused, usingCallMic]);
+	const [cameraOpen, setCameraOpen] = useState(false);
 	useEffect(() => {
-		if (blocked || edit || !focused) setPicking(false);
+		if (blocked || edit || !focused) {
+			setPicking(false);
+			setCameraOpen(false);
+		}
 		return () => {
 			pickerRequest.current = null;
 			emojiRequest.current++;
@@ -298,7 +358,7 @@ const MessageComposer = ({
 	}, [blocked, edit, focused]);
 	const recording = voice.state !== "idle";
 	useChatActivity(chatId, focused, voice.state === "recording");
-	const openMedia = async (source: "camera" | "library" | "gif") => {
+	const openMedia = async (source: "photo" | "video" | "library" | "gif") => {
 		if (
 			blocked ||
 			edit ||
@@ -313,8 +373,8 @@ const MessageComposer = ({
 		inputRef.current?.blur();
 		if (source !== "gif") setEmojiOpen(false);
 		try {
-			const result = await (source === "camera"
-				? capturePhoto()
+			const result = await (source === "photo" || source === "video"
+				? captureMedia(source)
 				: pickMedia(source === "gif"));
 			if (!result || pickerRequest.current !== request) return;
 			if ("error" in result) {
@@ -326,7 +386,7 @@ const MessageComposer = ({
 		} catch {
 			if (pickerRequest.current === request) {
 				const label =
-					source === "camera"
+					source === "photo" || source === "video"
 						? "camera"
 						: source === "gif"
 							? "GIF library"
@@ -538,6 +598,23 @@ const MessageComposer = ({
 					</View>
 				</Animated.View>
 			)}
+			<ActionSheet
+				visible={cameraOpen && focused && !blocked && !edit}
+				title="Camera"
+				onClose={() => setCameraOpen(false)}
+				actions={[
+					{
+						label: "Take photo",
+						icon: "camera-outline",
+						onPress: () => void openMedia("photo"),
+					},
+					{
+						label: "Record video",
+						icon: "videocam-outline",
+						onPress: () => void openMedia("video"),
+					},
+				]}
+			/>
 			{file && (
 				<Animated.View
 					entering={FadeInDown.duration(180).easing(Easing.out(Easing.cubic))}
@@ -548,29 +625,19 @@ const MessageComposer = ({
 							<View className="flex-1">
 								<VoiceDraft file={file} />
 							</View>
+						) : file.kind === "video" ? (
+							<VideoDraft key={file.uri} file={file} />
 						) : (
 							<>
-								<View>
-									<Image
-										source={{ uri: file.uri }}
-										accessibilityLabel="Selected attachment"
-										contentFit="cover"
-										style={{ width: 56, height: 56, borderRadius: 10 }}
-									/>
-									{file.kind === "video" && (
-										<View className="absolute inset-0 items-center justify-center">
-											<Ionicons name="play-circle" size={24} color="#FFFFFF" />
-										</View>
-									)}
-								</View>
+								<Image
+									source={{ uri: file.uri }}
+									accessibilityLabel="Selected attachment"
+									contentFit="cover"
+									style={{ width: 56, height: 56, borderRadius: 10 }}
+								/>
 								<View className="flex-1">
 									<Text variant="label" numberOfLines={1}>
-										{file.type === "image/gif"
-											? "GIF"
-											: file.kind === "video"
-												? "Video"
-												: "Photo"}{" "}
-										ready to send
+										{file.type === "image/gif" ? "GIF" : "Photo"} ready to send
 									</Text>
 									<Text variant="caption" tone="muted">
 										Add a caption below, or send it as is.
@@ -765,11 +832,16 @@ const MessageComposer = ({
 							/>
 							<IconButton
 								icon="camera-outline"
-								label="Take photo"
+								label={
+									Platform.OS === "web" ? "Take photo" : "Open camera options"
+								}
 								size={21}
 								tone="muted"
 								disabled={blocked || !!edit || picking}
-								onPress={() => void openMedia("camera")}
+								onPress={() => {
+									if (Platform.OS === "web") void openMedia("photo");
+									else setCameraOpen(true);
+								}}
 							/>
 							<IconButton
 								icon="image-outline"
