@@ -170,8 +170,10 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
 	// Authorization headers and bearer/basic tokens.
 	[/(Bearer|Basic)\s+[A-Za-z0-9\-._~+/=]{8,}/gi, "$1 [redacted]"],
 	// Key=value secrets, quoted or bare, in text, JSON, or query strings.
+	// A bare value runs to the next whitespace (a trailing &query or comma
+	// is redacted with it, which is fine for a diagnostic log line).
 	[
-		/((?:authorization|cookie|api[_-]?key|apikey|password|passwd|secret|access[_-]?token|refresh[_-]?token|id[_-]?token|session[_-]?token|auth[_-]?token|token))\s*[:=]\s*("[^"]*"|'[^']*'|[\s"',}&]+)/gi,
+		/((?:authorization|cookie|api[_-]?key|apikey|password|passwd|secret|access[_-]?token|refresh[_-]?token|id[_-]?token|session[_-]?token|auth[_-]?token|token))\s*[:=]\s*("[^"]*"|'[^']*'|\S+)/gi,
 		"$1=[redacted]",
 	],
 	// JSON Web Tokens.
