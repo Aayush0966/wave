@@ -246,3 +246,4 @@ export async function sendPendingErrorReport(
 		);
 		return false;
 	}
+}
