@@ -1,11 +1,19 @@
 import NetInfo from "@react-native-community/netinfo";
 import { TRPCClientError } from "@trpc/client";
 import type { MessageFull } from "@wave/db";
+import { videoUploadStorage } from "@wave/db/schemas/direct-video";
 import { create, useChatStore } from "@wave/state";
 import { Directory, File, Paths } from "expo-file-system";
+import { copyAsync } from "expo-file-system/legacy";
 import { Platform } from "react-native";
 import { apiClient } from "./api-client";
-import { MediaUploadError, type PickedMedia, uploadMedia } from "./chat-media";
+import {
+	cancelDirectVideoUpload,
+	MediaUploadError,
+	type PickedMedia,
+	prepareVideoForChat,
+	uploadMedia,
+} from "./chat-media";
 import { deserializeMessage } from "./deserialize-message";
 import { env } from "./env";
 import { haptics } from "./haptics";
@@ -87,8 +95,11 @@ function setFailure(draft: Submission, reason: string, autoRetry = false) {
 	}));
 }
 
-function waitForConnection(draft: Submission) {
-	setFailure(draft, "Waiting for a connection.", true);
+function waitForConnection(
+	draft: Submission,
+	reason = "Waiting for a connection.",
+) {
+	setFailure(draft, reason, true);
 	const box = active;
 	const saved = box?.entries.get(draft.id);
 	if (box && saved && !saved.autoRetry)
@@ -201,11 +212,19 @@ export async function discardFailure(draft: Submission) {
 	forgetFailure(draft);
 	try {
 		await clearStored(draft);
+		if (isDirectVideo(draft.file))
+			void cancelDirectVideoUpload(draft.chatId, draft.id).catch(() => {});
 	} catch {
 		if (epoch !== generation) return;
 		setFailure(draft, failed.reason, failed.autoRetry);
 		toast.error("Couldn’t discard this message. Try again.");
 	}
+}
+
+function isDirectVideo(file: PickedMedia | null) {
+	if (file?.kind !== "video") return false;
+	const policy = videoUploadStorage(file.size ?? 0);
+	return policy === "cloudinary" || policy === "b2";
 }
 
 export function retrySubmission(draft: Submission) {
@@ -219,42 +238,116 @@ export function retrySubmission(draft: Submission) {
 	deliver(draft);
 }
 
+function showPendingMessage(item: Submission) {
+	const { chatId, senderId, text, reply, file, id: clientMessageId } = item;
+	const tempId = `temp-${clientMessageId}`;
+	const replyToId = reply?.id ?? item.replyToId;
+	const now = new Date();
+	useChatStore.getState().sendMessage({
+		id: tempId,
+		chatId,
+		senderId,
+		clientMessageId,
+		content: text || (file?.kind === "image" ? null : (file?.name ?? null)),
+		callStatus: null,
+		callKind: null,
+		callDurationSeconds: null,
+		messageType:
+			file?.kind === "audio"
+				? "AUDIO"
+				: file?.kind === "video"
+					? "VIDEO"
+					: file
+						? "IMAGE"
+						: "TEXT",
+		messageStatus: "PENDING",
+		deliveredAt: null,
+		createdAt: now,
+		updatedAt: now,
+		seenBy: [],
+		reacts: [],
+		deletedBy: [],
+		MessageAttachment:
+			file?.kind === "image"
+				? [
+						{
+							id: tempId,
+							messageId: tempId,
+							attachmentUrl: file.uri,
+							durationMs: null,
+							waveform: [],
+							storage: null,
+							objectKey: null,
+							sizeBytes: null,
+							mimeType: null,
+						},
+					]
+				: [],
+		editedAt: null,
+		replyToId: replyToId ?? null,
+		replyTo: reply,
+	});
+}
+
 export async function sendSubmission(item: Submission) {
 	const box = active;
 	if (!box) throw new Error("Wave is still preparing the outbox");
-	await box.ready;
-	if (active !== box) throw new Error("The active session changed");
+	const pendingShown = online && !item.file && !item.editId;
+	// Text can appear immediately. Persist it before starting network delivery.
+	if (pendingShown) showPendingMessage(item);
+	const discardPreview = () => {
+		if (pendingShown)
+			useChatStore.getState().removePendingMessage(`temp-${item.id}`);
+	};
 	let draft = item;
-	if (item.file && !item.file.gifId && Platform.OS !== "web") {
-		const copy = assetFile(item.id);
-		try {
-			assetDirectory().create({ idempotent: true, intermediates: true });
-			new File(item.file.uri).copy(copy);
-			draft = { ...item, file: { ...item.file, uri: copy.uri } };
-		} catch (error) {
-			releaseFile(item);
-			throw error;
-		}
-	}
 	try {
+		await box.ready;
+		if (active !== box) throw new Error("The active session changed");
+		if (item.file && !item.file.gifId && Platform.OS !== "web") {
+			const copy = assetFile(item.id);
+			assetDirectory().create({ idempotent: true, intermediates: true });
+			const prepared = await prepareVideoForChat(item.file);
+			try {
+				if (active !== box) throw new Error("The active session changed");
+				// Copy on the native file worker so large gallery files don't stall the chat.
+				if (prepared.kind === "video")
+					await copyAsync({ from: prepared.uri, to: copy.uri });
+				else new File(prepared.uri).copy(copy);
+				draft = {
+					...item,
+					file: { ...prepared, uri: copy.uri, size: copy.size },
+				};
+			} finally {
+				if (prepared.uri !== item.file.uri) {
+					try {
+						new File(prepared.uri).delete();
+					} catch {}
+				}
+			}
+			if (active !== box) throw new Error("The active session changed");
+		}
 		// Web attachments can contain an in-memory File that cannot be serialized.
 		if (!(Platform.OS === "web" && draft.file && !draft.file.gifId)) {
 			const { reply, ...stored } = draft;
 			await updateOutbox(box, draft.id, {
 				...stored,
 				replyToId: reply?.id ?? draft.replyToId,
-				autoRetry: !online,
+				autoRetry: !online || isDirectVideo(draft.file),
 			});
 		}
 	} catch (error) {
+		discardPreview();
 		releaseFile(draft);
 		throw error;
 	}
-	if (active === box) deliver(draft);
+	if (active === box) deliver(draft, pendingShown);
+	else discardPreview();
 }
 
-function deliver(item: Submission) {
+function deliver(item: Submission, pendingShown = false) {
 	if (!online) {
+		if (pendingShown)
+			useChatStore.getState().removePendingMessage(`temp-${item.id}`);
 		waitForConnection(item);
 		return;
 	}
@@ -271,49 +364,7 @@ function deliver(item: Submission) {
 	if (inFlight.has(submissionKey)) return;
 	inFlight.add(submissionKey);
 	const tempId = `temp-${clientMessageId}`;
-	if (!editId) {
-		const now = new Date();
-		useChatStore.getState().sendMessage({
-			id: tempId,
-			chatId,
-			senderId,
-			clientMessageId,
-			content: text || (file?.kind === "image" ? null : (file?.name ?? null)),
-			callStatus: null,
-			callKind: null,
-			callDurationSeconds: null,
-			messageType:
-				file?.kind === "audio"
-					? "AUDIO"
-					: file?.kind === "video"
-						? "VIDEO"
-						: file
-							? "IMAGE"
-							: "TEXT",
-			messageStatus: "PENDING",
-			deliveredAt: null,
-			createdAt: now,
-			updatedAt: now,
-			seenBy: [],
-			reacts: [],
-			deletedBy: [],
-			MessageAttachment:
-				file?.kind === "image"
-					? [
-							{
-								id: tempId,
-								messageId: tempId,
-								attachmentUrl: file.uri,
-								durationMs: null,
-								waveform: [],
-							},
-						]
-					: [],
-			editedAt: null,
-			replyToId: replyToId ?? null,
-			replyTo: reply,
-		});
-	}
+	if (!editId && !pendingShown) showPendingMessage({ ...item, file });
 	// Keep text sends ordered without waiting for an attachment to upload.
 	const queues = file ? uploadQueues : messageQueues;
 	const previous = queues.get(senderId) ?? Promise.resolve();
@@ -427,6 +478,13 @@ function deliver(item: Submission) {
 				reason = error.message;
 			logWarn("chat", "A message send failed", describeError(error));
 			if (!online) waitForConnection(item);
+			else if (
+				isDirectVideo(item.file) &&
+				(!(error instanceof MediaUploadError) ||
+					[408, 429].includes(error.status) ||
+					error.status >= 500)
+			)
+				waitForConnection(item, "Upload paused. Tap to resume.");
 			else {
 				setFailure(item, reason);
 				const box = active;

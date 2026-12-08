@@ -3,13 +3,19 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, View } from "react-native";
 import Animated, { Easing, FadeInDown } from "react-native-reanimated";
+import { ConversationThemeScope } from "@/components/chat/ConversationThemeScope";
 import { ModalHeader } from "@/components/modal/ModalHeader";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SearchField } from "@/components/ui/SearchField";
 import { Text } from "@/components/ui/Text";
+import { useChatPreferences } from "@/hooks/useChatPreferences";
 import { authClient } from "@/lib/auth-client";
-import { useTheme } from "@/lib/theme";
+import {
+	resolveConversationTheme,
+	useConversationTheme,
+} from "@/lib/chat-appearance";
+import { chatRoomCache } from "@/lib/chat-prefetch";
 import { trpc } from "@/lib/trpc-client";
 
 function Highlight({ text, query }: { text: string; query: string }) {
@@ -37,8 +43,8 @@ function Highlight({ text, query }: { text: string; query: string }) {
 
 export default function ChatSearchScreen() {
 	const { chatId } = useLocalSearchParams<{ chatId: string }>();
-	const { colors } = useTheme();
 	const { data: session } = authClient.useSession();
+	const { preferences } = useChatPreferences(session?.user.id ?? "");
 	const [input, setInput] = useState("");
 	const [query, setQuery] = useState("");
 	const closing = useRef(false);
@@ -52,7 +58,12 @@ export default function ChatSearchScreen() {
 		const timer = setTimeout(() => setQuery(input.trim()), 250);
 		return () => clearTimeout(timer);
 	}, [input]);
-	const chat = trpc.chat.getChatById.useQuery({ chatId });
+	const chat = trpc.chat.getChatById.useQuery({ chatId }, chatRoomCache);
+	const theme = resolveConversationTheme(
+		chat.data?.theme,
+		preferences[chatId]?.theme,
+	);
+	const { colors } = useConversationTheme(theme);
 	const participantNames = Object.fromEntries(
 		(chat.data?.chatParticipants ?? []).map((participant) => [
 			participant.id,
@@ -74,101 +85,103 @@ export default function ChatSearchScreen() {
 	const waiting = input.trim() !== query || results.isLoading;
 	const showResults = !!input.trim() && !waiting;
 	return (
-		<View className="flex-1 bg-background">
-			<ModalHeader title="Search messages" onClose={() => returnToChat()} />
-			<View className="px-5 pt-4 pb-2">
-				<SearchField
-					label="Search messages in this chat"
-					placeholder="Search this conversation"
-					value={input}
-					maxLength={200}
-					autoFocus
-					onChangeText={setInput}
-				/>
-			</View>
-			<FlatList
-				data={showResults && !results.error ? messages : []}
-				keyExtractor={(message) => message.id}
-				keyboardShouldPersistTaps="handled"
-				keyboardDismissMode="on-drag"
-				onEndReached={() => {
-					if (results.hasNextPage && !results.isFetchingNextPage)
-						void results.fetchNextPage();
-				}}
-				renderItem={({ item: message, index }) => (
-					<Animated.View
-						entering={FadeInDown.delay(Math.min(index, 8) * 25)
-							.duration(180)
-							.easing(Easing.out(Easing.cubic))}
-					>
-						<Pressable
-							accessibilityRole="button"
-							accessibilityHint="Shows this message in the conversation"
-							onPress={() => returnToChat(message.id)}
-							className="gap-1 border-border border-b-hairline px-5 py-3.5 active:bg-raised"
+		<ConversationThemeScope theme={theme}>
+			<View className="flex-1 bg-background">
+				<ModalHeader title="Search messages" onClose={() => returnToChat()} />
+				<View className="px-5 pt-4 pb-2">
+					<SearchField
+						label="Search messages in this chat"
+						placeholder="Search this conversation"
+						value={input}
+						maxLength={200}
+						autoFocus
+						onChangeText={setInput}
+					/>
+				</View>
+				<FlatList
+					data={showResults && !results.error ? messages : []}
+					keyExtractor={(message) => message.id}
+					keyboardShouldPersistTaps="handled"
+					keyboardDismissMode="on-drag"
+					onEndReached={() => {
+						if (results.hasNextPage && !results.isFetchingNextPage)
+							void results.fetchNextPage();
+					}}
+					renderItem={({ item: message, index }) => (
+						<Animated.View
+							entering={FadeInDown.delay(Math.min(index, 8) * 25)
+								.duration(180)
+								.easing(Easing.out(Easing.cubic))}
 						>
-							<View className="flex-row items-center justify-between gap-3">
-								<Text variant="label" numberOfLines={1} className="flex-1">
-									{message.senderId === currentParticipantId
-										? "You"
-										: participantNames[message.senderId] || "Unknown sender"}
-								</Text>
-								<Text variant="meta" tone="subtle">
-									{new Date(message.createdAt).toLocaleString([], {
-										month: "short",
-										day: "numeric",
-										hour: "numeric",
-										minute: "2-digit",
-									})}
+							<Pressable
+								accessibilityRole="button"
+								accessibilityHint="Shows this message in the conversation"
+								onPress={() => returnToChat(message.id)}
+								className="gap-1 border-border border-b-hairline px-5 py-3.5 active:bg-raised"
+							>
+								<View className="flex-row items-center justify-between gap-3">
+									<Text variant="label" numberOfLines={1} className="flex-1">
+										{message.senderId === currentParticipantId
+											? "You"
+											: participantNames[message.senderId] || "Unknown sender"}
+									</Text>
+									<Text variant="meta" tone="subtle">
+										{new Date(message.createdAt).toLocaleString([], {
+											month: "short",
+											day: "numeric",
+											hour: "numeric",
+											minute: "2-digit",
+										})}
+									</Text>
+								</View>
+								<Highlight text={message.content ?? ""} query={query} />
+							</Pressable>
+						</Animated.View>
+					)}
+					ListFooterComponent={
+						results.isFetchingNextPage ? (
+							<ActivityIndicator className="py-4" color={colors.muted} />
+						) : undefined
+					}
+					ListEmptyComponent={
+						!input.trim() ? (
+							<EmptyState
+								icon="search"
+								title="Find a message"
+								description="Search the text of this conversation."
+							/>
+						) : waiting ? (
+							<View
+								accessibilityRole="progressbar"
+								className="flex-row items-center justify-center gap-2 py-10"
+							>
+								<ActivityIndicator size="small" color={colors.muted} />
+								<Text variant="caption" tone="muted">
+									Searching…
 								</Text>
 							</View>
-							<Highlight text={message.content ?? ""} query={query} />
-						</Pressable>
-					</Animated.View>
-				)}
-				ListFooterComponent={
-					results.isFetchingNextPage ? (
-						<ActivityIndicator className="py-4" color={colors.muted} />
-					) : undefined
-				}
-				ListEmptyComponent={
-					!input.trim() ? (
-						<EmptyState
-							icon="search"
-							title="Find a message"
-							description="Search the text of this conversation."
-						/>
-					) : waiting ? (
-						<View
-							accessibilityRole="progressbar"
-							className="flex-row items-center justify-center gap-2 py-10"
-						>
-							<ActivityIndicator size="small" color={colors.muted} />
-							<Text variant="caption" tone="muted">
-								Searching…
-							</Text>
-						</View>
-					) : results.error ? (
-						<EmptyState
-							icon="cloud-offline-outline"
-							title="Could not search"
-							description="Check your connection and try again."
-						>
-							<Button
-								label="Retry"
-								compact
-								onPress={() => void results.refetch()}
+						) : results.error ? (
+							<EmptyState
+								icon="cloud-offline-outline"
+								title="Could not search"
+								description="Check your connection and try again."
+							>
+								<Button
+									label="Retry"
+									compact
+									onPress={() => void results.refetch()}
+								/>
+							</EmptyState>
+						) : (
+							<EmptyState
+								icon="document-text-outline"
+								title="No messages found"
+								description="Try a different word."
 							/>
-						</EmptyState>
-					) : (
-						<EmptyState
-							icon="document-text-outline"
-							title="No messages found"
-							description="Try a different word."
-						/>
-					)
-				}
-			/>
-		</View>
+						)
+					}
+				/>
+			</View>
+		</ConversationThemeScope>
 	);
 }

@@ -2,17 +2,21 @@ import { mediaLabel } from "@wave/db/schemas/media.schemas";
 import { useChatStore } from "@wave/state";
 import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { FlatList, Linking, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ConversationThemeScope } from "@/components/chat/ConversationThemeScope";
 import { ModalHeader } from "@/components/modal/ModalHeader";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SearchField } from "@/components/ui/SearchField";
 import { Text } from "@/components/ui/Text";
 import { TextField } from "@/components/ui/TextField";
+import { useChatPreferences } from "@/hooks/useChatPreferences";
 import { authClient } from "@/lib/auth-client";
+import { resolveConversationTheme } from "@/lib/chat-appearance";
 import { mediaSource } from "@/lib/chat-media";
+import { chatRoomCache } from "@/lib/chat-prefetch";
 import { toast } from "@/lib/toast";
 import { trpc } from "@/lib/trpc-client";
 
@@ -49,6 +53,29 @@ function firstLink(value: string | null) {
 	} catch {
 		return;
 	}
+}
+
+function SharedLibraryTheme({
+	chatId,
+	userId,
+	children,
+}: {
+	chatId: string;
+	userId: string;
+	children: ReactNode;
+}) {
+	const { preferences } = useChatPreferences(userId);
+	const chat = trpc.chat.getChatById.useQuery({ chatId }, chatRoomCache);
+	return (
+		<ConversationThemeScope
+			theme={resolveConversationTheme(
+				chat.data?.theme,
+				preferences[chatId]?.theme,
+			)}
+		>
+			{children}
+		</ConversationThemeScope>
+	);
 }
 
 export default function MessageLibrary() {
@@ -129,7 +156,7 @@ export default function MessageLibrary() {
 			router.replace({ pathname: "/chat/[chatId]", params: { chatId: chat } });
 	};
 
-	return (
+	const content = (
 		<View className="flex-1 bg-background">
 			<ModalHeader title={title} onClose={close} />
 			<FlatList
@@ -421,5 +448,12 @@ export default function MessageLibrary() {
 				}
 			/>
 		</View>
+	);
+	return view === "shared" && chatId ? (
+		<SharedLibraryTheme chatId={chatId} userId={ownId ?? ""}>
+			{content}
+		</SharedLibraryTheme>
+	) : (
+		content
 	);
 }

@@ -1,5 +1,10 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import {
+	animatedChatThemeNames,
+	isAnimatedChatTheme,
+	themeDisplayName,
+} from "@wave/db/schemas/chat-themes";
+import {
 	type Chat,
 	type ChatPreference,
 	chatThemes,
@@ -7,6 +12,7 @@ import {
 	type QuickEmoji,
 	quickEmojiChoices,
 } from "@wave/state";
+import { Image } from "expo-image";
 import type { ReactNode } from "react";
 import { useRef } from "react";
 import {
@@ -23,11 +29,8 @@ import { IconButton } from "@/components/ui/IconButton";
 import { PressableScale } from "@/components/ui/PressableScale";
 import { Sheet, type SheetAction } from "@/components/ui/Sheet";
 import { Text } from "@/components/ui/Text";
-import {
-	conversationColors,
-	themeNames,
-	wallpaperNames,
-} from "@/lib/chat-appearance";
+import { conversationColors, wallpaperNames } from "@/lib/chat-appearance";
+import { chatThemeArt } from "@/lib/chat-theme-art";
 import { haptics } from "@/lib/haptics";
 import { useTheme } from "@/lib/theme";
 import { toast } from "@/lib/toast";
@@ -46,11 +49,13 @@ const DIM_LEVELS = [
 function Swatch({
 	label,
 	selected,
+	disabled,
 	onPress,
 	children,
 }: {
 	label: string;
 	selected: boolean;
+	disabled?: boolean;
 	onPress: () => void;
 	children: ReactNode;
 }) {
@@ -60,6 +65,7 @@ function Swatch({
 			accessibilityRole="button"
 			accessibilityLabel={label}
 			accessibilityState={{ selected }}
+			disabled={disabled}
 			onPress={onPress}
 			style={{ width: "23%" }}
 		>
@@ -122,6 +128,7 @@ export default function ConversationSettings({
 	name,
 	image,
 	preference,
+	themeSaving,
 	chat,
 	onSearch,
 	onShared,
@@ -146,6 +153,7 @@ export default function ConversationSettings({
 	name: string;
 	image: string | null;
 	preference?: ChatPreference;
+	themeSaving: boolean;
 	chat?: Chat | null;
 	onSearch?: () => void;
 	onShared?: () => void;
@@ -157,7 +165,7 @@ export default function ConversationSettings({
 	const { height } = useWindowDimensions();
 	const insets = useSafeAreaInsets();
 	const theme = preference?.theme ?? "wave";
-	const wallpaper = preference?.wallpaper ?? "plain";
+	const wallpaper = preference?.wallpaper;
 	const quickEmoji = preference?.quickEmoji ?? "👍";
 	const preview = conversationColors(theme, dark);
 	const menu = useChatMenuActions({
@@ -367,15 +375,17 @@ export default function ConversationSettings({
 						</View>
 					)}
 					<View
-						className="items-center gap-1.5 overflow-hidden rounded-2xl border border-border px-4 py-3"
+						className="min-h-32 justify-center gap-2 overflow-hidden rounded-2xl border border-border px-4 py-4"
 						accessibilityElementsHidden
 						importantForAccessibility="no-hide-descendants"
 					>
 						<ConversationWallpaper
+							theme={theme}
 							wallpaper={wallpaper}
 							image={preference?.wallpaperImage}
 							dim={preference?.wallpaperDim}
 							animate
+							still={!visible}
 						/>
 						<View className="self-start rounded-2xl rounded-bl-sm bg-raised px-3 py-1">
 							<Text variant="caption">Hey!</Text>
@@ -393,30 +403,100 @@ export default function ConversationSettings({
 						</View>
 					</View>
 					<View className="gap-2">
-						<Text variant="label" accessibilityRole="header">
-							Theme
-						</Text>
+						<View className="flex-row items-center justify-between gap-2">
+							<Text variant="heading" accessibilityRole="header">
+								Animated themes
+							</Text>
+							{themeSaving && (
+								<Text
+									variant="meta"
+									tone="muted"
+									accessibilityLiveRegion="polite"
+								>
+									Saving theme…
+								</Text>
+							)}
+						</View>
 						<View className="flex-row flex-wrap justify-between gap-y-3">
-							{chatThemes.map((choice) => {
-								const sample = conversationColors(choice, dark);
+							{chatThemes.filter(isAnimatedChatTheme).map((choice) => {
+								const selected = choice === theme;
+								const art = chatThemeArt[choice];
 								return (
-									<Swatch
+									<PressableScale
 										key={choice}
-										label={themeNames[choice]}
-										selected={choice === theme}
+										accessibilityRole="button"
+										accessibilityLabel={animatedChatThemeNames[choice]}
+										accessibilityHint={art.motion}
+										accessibilityState={{ selected, disabled: themeSaving }}
+										disabled={themeSaving}
 										onPress={() => select({ theme: choice })}
+										style={{
+											width: "48.5%",
+											borderRadius: 16,
+											borderWidth: 1,
+											borderColor: selected ? colors.accent : colors.border,
+											backgroundColor: selected
+												? colors.accentSoft
+												: colors.surface,
+											overflow: "hidden",
+										}}
 									>
-										<View
-											className="absolute inset-0"
-											style={{ backgroundColor: sample.accentSoft }}
-										/>
-										<View
-											className="h-5 w-8 rounded-full rounded-br-sm"
-											style={{ backgroundColor: sample.bubbleOwn }}
-										/>
-									</Swatch>
+										<View className="h-24 bg-raised">
+											<Image
+												source={art.source}
+												contentFit="cover"
+												contentPosition="bottom"
+												style={{ width: "100%", height: "100%" }}
+											/>
+											<View className="absolute top-2 right-2 h-6 w-6 items-center justify-center rounded-full bg-black/75">
+												<Ionicons
+													name={selected ? "checkmark" : "sparkles"}
+													size={13}
+													color="#FFFFFF"
+												/>
+											</View>
+										</View>
+										<View className="gap-0.5 px-2.5 py-2">
+											<Text variant="label">
+												{animatedChatThemeNames[choice]}
+											</Text>
+											<Text variant="meta" tone="muted">
+												{art.motion}
+											</Text>
+										</View>
+									</PressableScale>
 								);
 							})}
+						</View>
+					</View>
+					<View className="gap-2">
+						<Text variant="label" accessibilityRole="header">
+							Colors
+						</Text>
+						<View className="flex-row flex-wrap justify-between gap-y-3">
+							{chatThemes
+								.filter((choice) => !isAnimatedChatTheme(choice))
+								.map((choice) => {
+									const sample = conversationColors(choice, dark);
+									return (
+										<Swatch
+											key={choice}
+											label={themeDisplayName(choice)}
+											selected={choice === theme}
+											disabled={themeSaving}
+											onPress={() => select({ theme: choice })}
+										>
+											<View
+												className="absolute inset-0"
+												style={{ backgroundColor: sample.accentSoft }}
+											/>
+											<View
+												className="h-5 w-8 rounded-full rounded-br-sm"
+												style={{ backgroundColor: sample.bubbleOwn }}
+											/>
+										</Swatch>
+									);
+								})}
 						</View>
 					</View>
 					<View className="gap-2">
@@ -424,13 +504,14 @@ export default function ConversationSettings({
 							Background
 						</Text>
 						<View className="flex-row flex-wrap justify-between gap-y-3">
-							{chatWallpapers
+							{[undefined, ...chatWallpapers]
 								.filter((choice) => choice !== "photo" || Platform.OS !== "web")
 								.map((choice) => (
 									<Swatch
-										key={choice}
-										label={wallpaperNames[choice]}
+										key={choice ?? "theme"}
+										label={choice ? wallpaperNames[choice] : "Theme"}
 										selected={choice === wallpaper}
+										disabled={themeSaving}
 										onPress={() =>
 											choice === "photo" && !preference?.wallpaperImage
 												? void choosePhoto()
@@ -438,9 +519,11 @@ export default function ConversationSettings({
 										}
 									>
 										<ConversationWallpaper
+											theme={theme}
 											wallpaper={choice}
 											image={preference?.wallpaperImage}
 											dim={preference?.wallpaperDim}
+											still
 										/>
 									</Swatch>
 								))}

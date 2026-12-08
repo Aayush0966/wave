@@ -1,18 +1,23 @@
-import type { ChatTheme, ChatWallpaper } from "@wave/state";
-import { createContext, useContext } from "react";
-import { palette, useTheme } from "./theme";
+import {
+	type AnimatedChatTheme,
+	isAnimatedChatTheme,
+} from "@wave/db/schemas/chat-themes";
+import { type ChatTheme, type ChatWallpaper, chatThemes } from "@wave/state";
+import { useMemo } from "react";
+import { useColorScheme } from "react-native";
+import { useTheme } from "./theme";
+import { type Palette, palette } from "./theme-colors";
 
-export const ChatThemeContext = createContext<ChatTheme>("wave");
-
-export const themeNames: Record<ChatTheme, string> = {
-	wave: "Wave",
-	ocean: "Ocean",
-	lavender: "Lavender",
-	rose: "Rose",
-	ember: "Ember",
-	midnight: "Midnight",
-	matcha: "Matcha",
-	neon: "Neon",
+const sceneColors: Record<
+	AnimatedChatTheme,
+	readonly [string, string, string, string, string]
+> = {
+	cinema: ["#180D0E", "#271517", "#FFB67A", "#FFB67A", "#3B1B10"],
+	skyline: ["#0A1821", "#102633", "#78D5F2", "#B7E8F8", "#122D3A"],
+	afterglow: ["#1F101A", "#321C2B", "#FFB0CA", "#FFA7C9", "#4B1931"],
+	orbit: ["#0B1024", "#171E3C", "#BFBBFF", "#C9C3FF", "#27204B"],
+	enchanted: ["#0C1C15", "#152E23", "#A9ECC5", "#9DE8B7", "#183A27"],
+	arcade: ["#180D27", "#291638", "#F6A5F7", "#F7B3FF", "#3F194B"],
 };
 
 const themeColors = {
@@ -46,7 +51,25 @@ const themeColors = {
 	},
 } as const;
 
-export function conversationColors(theme: ChatTheme, dark: boolean) {
+export function conversationColors(theme: ChatTheme, dark: boolean): Palette {
+	if (isAnimatedChatTheme(theme)) {
+		const [background, surface, accent, bubbleOwn, bubbleOwnForeground] =
+			sceneColors[theme];
+		return {
+			...palette.dark,
+			background,
+			surface,
+			raised: bubbleOwnForeground,
+			border: "#45404C",
+			muted: "#CED1DE",
+			subtle: "#A8ADBD",
+			accent,
+			accentSoft: bubbleOwnForeground,
+			accentInk: accent,
+			bubbleOwn,
+			bubbleOwnForeground,
+		};
+	}
 	const mode = dark ? "dark" : "light";
 	const base = palette[mode];
 	if (theme === "wave") return base;
@@ -62,10 +85,24 @@ export function conversationColors(theme: ChatTheme, dark: boolean) {
 	};
 }
 
+export function useConversationTheme(theme: ChatTheme) {
+	const system = useColorScheme();
+	const dark = isAnimatedChatTheme(theme) || system === "dark";
+	return useMemo(
+		() => ({ dark, colors: conversationColors(theme, dark) }),
+		[dark, theme],
+	);
+}
+
+export function resolveConversationTheme(
+	shared: string | null | undefined,
+	saved: ChatTheme | undefined,
+) {
+	return chatThemes.find((theme) => theme === shared) ?? saved ?? "wave";
+}
+
 export function useConversationColors() {
-	const theme = useContext(ChatThemeContext);
-	const { dark } = useTheme();
-	return conversationColors(theme, dark);
+	return useTheme().colors;
 }
 
 export const wallpaperNames: Record<ChatWallpaper, string> = {

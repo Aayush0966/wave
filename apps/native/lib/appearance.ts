@@ -1,34 +1,43 @@
 import { create } from "@wave/state";
-import { colorScheme } from "nativewind";
 import { storage } from "./storage";
+import { type AppTheme, parseAppTheme } from "./theme-colors";
 
 export type Appearance = "light" | "dark" | "system";
 const APPEARANCE_KEY = "wave-appearance";
+const APP_THEME_KEY = "wave-app-theme";
 const BANNERS_KEY = "wave-chat-notifications";
 const HAPTICS_KEY = "wave-haptics";
 const EFFECTS_KEY = "wave-message-effects";
 
 type PreferencesStore = {
 	appearance: Appearance;
+	appTheme: AppTheme;
 	bannersEnabled: boolean;
 	hapticsEnabled: boolean;
 	/** Full-screen effects for words like "happy birthday". */
 	effectsEnabled: boolean;
 	setAppearance: (appearance: Appearance) => void;
+	setAppTheme: (appTheme: AppTheme) => void;
 	setBannersEnabled: (enabled: boolean) => void;
 	setHapticsEnabled: (enabled: boolean) => void;
 	setEffectsEnabled: (enabled: boolean) => void;
 };
 
+let themeWrite = Promise.resolve(true);
+
 export const usePreferencesStore = create<PreferencesStore>()((set) => ({
 	appearance: "system",
+	appTheme: "wave",
 	bannersEnabled: true,
 	hapticsEnabled: true,
 	effectsEnabled: true,
 	setAppearance: (appearance) => {
-		colorScheme.set(appearance);
 		set({ appearance });
 		void storage.set(APPEARANCE_KEY, appearance);
+	},
+	setAppTheme: (appTheme) => {
+		set({ appTheme });
+		themeWrite = themeWrite.then(() => storage.set(APP_THEME_KEY, appTheme));
 	},
 	setBannersEnabled: (bannersEnabled) => {
 		set({ bannersEnabled });
@@ -44,19 +53,20 @@ export const usePreferencesStore = create<PreferencesStore>()((set) => ({
 	},
 }));
 
-/** Applies saved device preferences before the first screen renders. */
+/** Restores device preferences as the app starts. */
 export async function restorePreferences() {
-	const [appearance, banners, haptics, effects] = await Promise.all([
+	const [appearance, appTheme, banners, haptics, effects] = await Promise.all([
 		storage.get(APPEARANCE_KEY),
+		storage.get(APP_THEME_KEY),
 		storage.get(BANNERS_KEY),
 		storage.get(HAPTICS_KEY),
 		storage.get(EFFECTS_KEY),
 	]);
 	const saved: Appearance =
 		appearance === "light" || appearance === "dark" ? appearance : "system";
-	colorScheme.set(saved);
 	usePreferencesStore.setState({
 		appearance: saved,
+		appTheme: parseAppTheme(appTheme),
 		bannersEnabled: banners !== "off",
 		hapticsEnabled: haptics !== "off",
 		effectsEnabled: effects !== "off",

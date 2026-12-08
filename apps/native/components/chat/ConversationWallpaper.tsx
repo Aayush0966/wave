@@ -1,9 +1,11 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import type { ChatWallpaper } from "@wave/state";
+import { isAnimatedChatTheme } from "@wave/db/schemas/chat-themes";
+import type { ChatTheme, ChatWallpaper } from "@wave/state";
 import { Image } from "expo-image";
 import { memo, useEffect, useState } from "react";
 import { type LayoutChangeEvent, StyleSheet, View } from "react-native";
 import Animated, {
+	cancelAnimation,
 	Easing,
 	FadeIn,
 	useAnimatedStyle,
@@ -17,6 +19,7 @@ import Animated, {
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import { wallpaperColors } from "@/lib/chat-appearance";
 import { useTheme } from "@/lib/theme";
+import AnimatedThemeBackdrop from "./AnimatedThemeBackdrop";
 
 type Size = { width: number; height: number };
 type Mode = "light" | "dark";
@@ -69,6 +72,7 @@ function Blob({
 			-1,
 			true,
 		);
+		return () => cancelAnimation(drift);
 	}, [drift, index, still]);
 	const startX = [-0.35, 0.45, -0.1][index % 3] ?? 0;
 	const startY = [-0.25, 0.1, 0.55][index % 3] ?? 0;
@@ -135,6 +139,7 @@ function Riser({
 			offset * duration,
 			withRepeat(withTiming(1, { duration, easing: Easing.linear }), -1, false),
 		);
+		return () => cancelAnimation(rise);
 	}, [duration, offset, rise, still]);
 	const style = useAnimatedStyle(() => {
 		const travel = size.height + box * 2;
@@ -213,6 +218,7 @@ function Star({
 				-1,
 			),
 		);
+		return () => cancelAnimation(glow);
 	}, [glow, index, still]);
 	const style = useAnimatedStyle(() => ({
 		opacity: glow.value,
@@ -252,6 +258,7 @@ function ShootingStar({ size, color }: { size: Size; color: string }) {
 			),
 			-1,
 		);
+		return () => cancelAnimation(run);
 	}, [run]);
 	const style = useAnimatedStyle(() => ({
 		opacity: run.value > 0 && run.value < 1 ? Math.sin(run.value * Math.PI) : 0,
@@ -341,12 +348,14 @@ const Scene = memo(function Scene({
 
 export default function ConversationWallpaper({
 	wallpaper,
+	theme = "wave",
 	animate = false,
 	image,
 	dim,
 	still = false,
 }: {
-	wallpaper: ChatWallpaper;
+	wallpaper?: ChatWallpaper;
+	theme?: ChatTheme;
 	animate?: boolean;
 	/** The saved photo for the "photo" wallpaper. */
 	image?: string;
@@ -363,20 +372,22 @@ export default function ConversationWallpaper({
 		if (!size || size.width !== width || size.height !== height)
 			setSize({ width, height });
 	};
+	const selected = wallpaper ?? "plain";
+	const themed = !wallpaper && isAnimatedChatTheme(theme) ? theme : null;
 	const scene =
-		wallpaper in scenes ? scenes[wallpaper as keyof typeof scenes] : null;
+		selected in scenes ? scenes[selected as keyof typeof scenes] : null;
 	const artwork =
-		wallpaper in wallpaperColors
-			? wallpaperColors[wallpaper as keyof typeof wallpaperColors][mode]
+		selected in wallpaperColors
+			? wallpaperColors[selected as keyof typeof wallpaperColors][mode]
 			: null;
 	const photo = wallpaper === "photo" && image;
 	return (
 		<Animated.View
-			key={wallpaper}
+			key={themed ?? selected}
 			accessible={false}
 			pointerEvents="none"
 			onLayout={scene ? onLayout : undefined}
-			entering={animate ? FadeIn.duration(200) : undefined}
+			entering={animate && !reduceMotion ? FadeIn.duration(200) : undefined}
 			style={[
 				StyleSheet.absoluteFill,
 				{
@@ -386,7 +397,9 @@ export default function ConversationWallpaper({
 				},
 			]}
 		>
-			{photo ? (
+			{themed ? (
+				<AnimatedThemeBackdrop theme={themed} still={still || reduceMotion} />
+			) : photo ? (
 				<>
 					<Image
 						source={{ uri: image }}
@@ -403,7 +416,7 @@ export default function ConversationWallpaper({
 				</>
 			) : scene && size ? (
 				<Scene
-					wallpaper={wallpaper as keyof typeof scenes}
+					wallpaper={selected as keyof typeof scenes}
 					mode={mode}
 					size={size}
 					still={still || reduceMotion}

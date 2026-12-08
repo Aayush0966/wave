@@ -127,3 +127,62 @@ test("markMessagesDelivered transitions only SENT messages in the target chat", 
 	assert.equal(store().messagesById["temp-send-2"].messageStatus, "PENDING");
 	assert.equal(store().messagesById[otherChat.id].messageStatus, "SENT");
 });
+
+test("catch-up keeps unchanged history and publishes a changed page once", (t) => {
+	const messages = Array.from({ length: 100 }, (_, index) => ({
+		...saved,
+		id: `message-${index}`,
+		clientMessageId: `client-${index}`,
+		createdAt: new Date(index),
+		seenBy: [],
+	}));
+	store().setInitialMessages("chat", messages);
+	const timeline = store().chatMessages.chat;
+	let updates = 0;
+	t.after(useChatStore.subscribe(() => updates++));
+
+	store().mergeMessages("chat", structuredClone(messages), "sender");
+	assert.equal(updates, 0);
+	assert.equal(store().chatMessages.chat, timeline);
+
+	const changed = structuredClone(messages);
+	changed[0].content = "edited";
+	changed[1].seenBy.push({ chatParticipantId: "reader", seenAt: new Date(10) });
+	store().mergeMessages("chat", changed, "sender");
+	assert.equal(updates, 1);
+	assert.equal(store().chatMessages.chat, timeline);
+	assert.equal(store().messagesById[changed[0].id].content, "edited");
+	assert.equal(store().messagesById[changed[1].id].seenBy.length, 1);
+	assert.equal(store().messagesById[changed[2].id], messages[2]);
+});
+
+test("catch-up updates reply previews and keeps delete-for-me messages hidden", () => {
+	const reply = {
+		...saved,
+		id: "reply",
+		clientMessageId: null,
+		createdAt: new Date(1),
+		replyToId: saved.id,
+		replyTo: { id: saved.id, content: saved.content, deletedBy: [] },
+	};
+	const hidden = { ...reply, id: "hidden", createdAt: new Date(2) };
+	store().setInitialMessages("chat", [saved, reply, hidden]);
+	store().mergeMessages(
+		"chat",
+		[
+			{ ...saved, content: "edited", updatedAt: new Date(3) },
+			reply,
+			{
+				...hidden,
+				deletedBy: [{ deleteType: "SELF", chatParticipantId: "sender" }],
+			},
+		],
+		"sender",
+	);
+	assert.deepEqual(store().chatMessages.chat, [saved.id, reply.id]);
+	assert.equal(store().messagesById[reply.id].replyTo.content, "edited");
+
+	store().mergeMessages("chat", [saved, hidden], "sender");
+	assert.deepEqual(store().chatMessages.chat, [saved.id, reply.id]);
+	assert.equal(store().messagesById[saved.id].content, "edited");
+});

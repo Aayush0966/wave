@@ -115,18 +115,32 @@ const MessageList = ({
 	}, [chatId, initialMessages]);
 
 	// 2. Read messages straight from the store.
-	const messages = useChatStore(
-		useShallow((state) => {
+	const selectMessages = useMemo(() => {
+		type Store = ReturnType<typeof useChatStore.getState>;
+		let previousIds: string[] | undefined;
+		let previousSource:
+			| Store["messagesById"]
+			| Store["hiddenMessageIds"]
+			| undefined;
+		let selected: MessageFull[] = [];
+		return (state: Store) => {
 			const ids = state.chatMessages[chatId] ?? EMPTY_IDS;
-			return ids.length
+			const source = ids.length ? state.messagesById : state.hiddenMessageIds;
+			// Typing, presence and drafts never change the timeline data.
+			if (ids === previousIds && source === previousSource) return selected;
+			previousIds = ids;
+			previousSource = source;
+			selected = ids.length
 				? ids
 						.map((id) => state.messagesById[id])
 						.filter((message): message is MessageFull => Boolean(message))
 				: initialMessages.filter(
 						(message) => !state.hiddenMessageIds[message.id],
 					);
-		}),
-	);
+			return selected;
+		};
+	}, [chatId, initialMessages]);
+	const messages = useChatStore(useShallow(selectMessages));
 	// Inverted list: newest first, so the conversation sits on the composer.
 	const data = useMemo(() => [...messages].reverse(), [messages]);
 	const readReceipts = useMemo(
@@ -163,25 +177,33 @@ const MessageList = ({
 	const [missed, setMissed] = useState(0);
 	const newest = data[0];
 	const newestKey = newest ? messageKey(newest) : null;
+	const newestSenderId = newest?.senderId;
 	const previousNewest = useRef(newestKey);
 	useEffect(() => {
 		if (newestKey === previousNewest.current) return;
 		previousNewest.current = newestKey;
-		if (!newest || jumping) return;
+		if (!newestKey || jumping) return;
 		// Sending always brings the conversation back to the newest message; an incoming
 		// one does too unless you've scrolled up to read history. Don't rely on
 		// maintainVisibleContentPosition's autoscroll: it's unreliable on inverted
 		// Android lists and leaves the new bubble just below the fold.
-		if (newest.senderId === senderId || offset.current <= AWAY_OFFSET) {
-			const follow = () =>
-				listRef.current?.scrollToOffset({ offset: 0, animated: true });
+		if (newestSenderId === senderId || offset.current <= AWAY_OFFSET) {
+			const follow = () => {
+				listRef.current?.scrollToOffset({
+					offset: 0,
+					animated: offset.current > 0,
+				});
+			};
 			// Once now, and again after the new row (and any media) has laid out.
-			requestAnimationFrame(follow);
+			const frame = requestAnimationFrame(follow);
 			const settle = setTimeout(follow, 180);
-			return () => clearTimeout(settle);
+			return () => {
+				cancelAnimationFrame(frame);
+				clearTimeout(settle);
+			};
 		}
 		setMissed((count) => count + 1);
-	}, [jumping, newestKey, newest, senderId]);
+	}, [jumping, newestKey, newestSenderId, senderId]);
 
 	const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
 		offset.current = event.nativeEvent.contentOffset.y;

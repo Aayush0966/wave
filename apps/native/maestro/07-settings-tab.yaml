@@ -1,5 +1,4 @@
-# 07 — Settings tab: sections load, appearance toggles and restores.
-# Taps Dark, then back to System, so the theme is left as it was.
+# 07 — Settings tab: app theme, color mode and the remaining sections.
 # Prerequisite: signed in.
 appId: host.exp.exponent
 ---
@@ -7,8 +6,14 @@ appId: host.exp.exponent
     file: _open-app.yaml
 - tapOn: "Settings"
 - assertVisible: "Appearance"
-- assertVisible: "Blocked people"
-- assertVisible: "Account"
+- assertVisible: "App theme"
+- tapOn: "Orchid"
+- tapOn: "Wave"
 - tapOn: "Dark"
 - tapOn: "System"
-- assertVisible: "Appearance"
+- scrollUntilVisible:
+    element: "Blocked people"
+    direction: DOWN
+- scrollUntilVisible:
+    element: "Account"
+    direction: DOWN

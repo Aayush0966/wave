@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createContext } from "@wave/api";
+import { sweepDirectVideos } from "@wave/api/direct-video";
 import { sweepMediaIfDue } from "@wave/api/media-cleanup";
 import { announceMessage } from "@wave/api/message-notifications";
 import { type MessageFull, prisma } from "@wave/db";
@@ -272,6 +273,7 @@ async function sendMedia(request: Request, transferringVideo: boolean) {
 	after(async () => {
 		await Promise.all([
 			sweepMediaIfDue(prisma),
+			sweepDirectVideos().catch(() => {}),
 			assembledVideo &&
 				clearUploadParts(upload).catch(() => {
 					console.warn("Couldn’t clear video upload parts");
