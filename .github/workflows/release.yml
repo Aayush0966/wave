@@ -170,3 +170,9 @@ jobs:
           fi
           gh release upload latest apps/native/wave-production.apk --clobber
           gh release upload latest apps/native/latest.json --clobber
+      - name: Publish update manifest to Wave server
+        env:
+          WAVE_SERVER_URL: ${{ secrets.EXPO_PUBLIC_SERVER_URL }}
+          UPDATE_PUBLISH_SECRET: ${{ secrets.UPDATE_PUBLISH_SECRET }}
+        run: |
+          curl --fail --retry 3 -X POST "$WAVE_SERVER_URL/api/updates/latest" -H "Content-Type: application/json" -H "x-update-publish-secret: $UPDATE_PUBLISH_SECRET" --data @apps/native/latest.json
