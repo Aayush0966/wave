@@ -4,10 +4,10 @@ import Constants from "expo-constants";
 import * as Updates from "expo-updates";
 import { Platform } from "react-native";
 import {
+	clearPendingErrorReport,
 	logInfo,
 	logWarn,
 	readPendingErrorReport,
-	clearPendingErrorReport,
 	recordLogsSentAt,
 	scrubEntries,
 	useLogStore,
@@ -214,11 +214,6 @@ export async function sendPendingErrorReport(
 				body: JSON.stringify({
 					...(userId ? { userId } : {}),
 					summary: pending.summary,
-					device: {
-						appVersion: device.appVersion,
-						buildVersion: device.buildVersion,
-						platform: device.platform,
-					},
 					...(device.appVersion ? { appVersion: device.appVersion } : {}),
 					...(versionCode ? { versionCode } : {}),
 					...(device.platform ? { platform: device.platform } : {}),
@@ -251,4 +246,3 @@ export async function sendPendingErrorReport(
 		);
 		return false;
 	}
-}
