@@ -2,10 +2,13 @@ import type { MessageFull } from "@wave/db";
 import {
 	MEDIA_TYPES,
 	type MediaType,
+	VIDEO_UPLOAD_PART_BYTES,
 	validateMedia,
+	videoUploadPart,
 } from "@wave/db/schemas/media.schemas";
 import type { VoiceShape } from "@wave/db/schemas/voice";
-import { File as LocalFile, UploadType } from "expo-file-system";
+import { requestRecordingPermissionsAsync } from "expo-audio";
+import { File as LocalFile, Paths, UploadType } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
 import { Platform } from "react-native";
 import { authHeaders } from "./auth-client";
@@ -20,6 +23,8 @@ export type PickedMedia = {
 	file?: File;
 	gifId?: string;
 	voice?: VoiceShape;
+	durationMs?: number;
+	size?: number;
 };
 
 type PickResult = { media: PickedMedia } | { error: string } | null;
@@ -33,7 +38,7 @@ const EXTENSION_TYPES: Record<string, MediaType> = Object.fromEntries(
 EXTENSION_TYPES.jpeg = "image/jpeg";
 
 // Leave space for the multipart envelope on Wave's production upload route.
-const hostedUploadTarget = 4 * 1024 * 1024;
+const hostedUploadTarget = VIDEO_UPLOAD_PART_BYTES;
 
 async function isStillPng(file: LocalFile) {
 	const handle = file.open();
@@ -80,7 +85,7 @@ async function preparePhoto(file: LocalFile, type: MediaType) {
 				});
 				const optimized = new LocalFile(result.uri);
 				if (optimized.size > 0 && optimized.size < file.size) return optimized;
-				discardOptimizedPhoto(optimized);
+				discardTemporaryFile(optimized);
 			} finally {
 				image.release();
 			}
@@ -93,7 +98,7 @@ async function preparePhoto(file: LocalFile, type: MediaType) {
 	return file;
 }
 
-function discardOptimizedPhoto(file: LocalFile) {
+function discardTemporaryFile(file: LocalFile) {
 	try {
 		file.delete();
 	} catch {
@@ -114,7 +119,7 @@ function mediaType(asset: ImagePicker.ImagePickerAsset) {
 
 /** Opens the library for one photo or video. Returns an error message when the file cannot be sent. */
 export async function pickMedia(gifOnly = false): Promise<PickResult> {
-	if (Platform.OS !== "web") {
+	if (Platform.OS === "ios") {
 		const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
 		if (!permission.granted)
 			return {
@@ -125,7 +130,7 @@ export async function pickMedia(gifOnly = false): Promise<PickResult> {
 	const result = await ImagePicker.launchImageLibraryAsync({
 		mediaTypes: gifOnly ? ["images"] : ["images", "videos"],
 		quality: 1,
-		// Asks iOS to hand over JPEG and MP4 instead of HEIC and MOV, which the server cannot accept.
+		// Ask iOS for formats that play on more devices.
 		preferredAssetRepresentationMode: gifOnly
 			? ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Current
 			: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
@@ -134,16 +139,28 @@ export async function pickMedia(gifOnly = false): Promise<PickResult> {
 	return readPickerResult(result, gifOnly);
 }
 
-export async function capturePhoto(): Promise<PickResult> {
+export async function captureMedia(
+	kind: "photo" | "video",
+): Promise<PickResult> {
+	const video = kind === "video";
 	if (Platform.OS !== "web") {
 		const permission = await ImagePicker.requestCameraPermissionsAsync();
 		if (!permission.granted)
-			return { error: "Allow camera access in Settings to take a photo." };
+			return { error: "Allow camera access in Settings to use the camera." };
+		if (video && !(await requestRecordingPermissionsAsync()).granted)
+			return {
+				error:
+					"Allow microphone access in Settings to record video with sound.",
+			};
 	}
 	const result = await ImagePicker.launchCameraAsync({
-		mediaTypes: ["images"],
+		mediaTypes: video ? ["videos"] : ["images"],
 		cameraType: ImagePicker.CameraType.back,
 		quality: 0.85,
+		...(video && {
+			videoQuality: ImagePicker.UIImagePickerControllerQualityType.Medium,
+			videoExportPreset: ImagePicker.VideoExportPreset.H264_1280x720,
+		}),
 	});
 	return readPickerResult(result);
 }
@@ -157,8 +174,11 @@ function readPickerResult(
 	const type = mediaType(asset);
 	if (gifOnly && type !== "image/gif")
 		return { error: "Choose an animated GIF from your library." };
-	// Unknown sizes pass here; the server enforces the limit either way.
-	const error = validateMedia({ type, size: asset.fileSize ?? 1 });
+	const size =
+		asset.fileSize ??
+		asset.file?.size ??
+		(Platform.OS === "web" ? undefined : new LocalFile(asset.uri).size);
+	const error = validateMedia({ type, size: size ?? 1 });
 	if (error) return { error };
 	const validType = type as MediaType;
 	return {
@@ -168,6 +188,8 @@ function readPickerResult(
 			type: validType,
 			kind: validType.startsWith("image/") ? "image" : "video",
 			file: asset.file,
+			durationMs: asset.duration ?? undefined,
+			size,
 		},
 	};
 }
@@ -218,6 +240,15 @@ export async function uploadMedia(
 	}
 	if (Platform.OS !== "web") {
 		const original = new LocalFile(media.uri);
+		if (media.kind === "video" && original.size > VIDEO_UPLOAD_PART_BYTES) {
+			return uploadVideoParts({
+				url,
+				media,
+				original,
+				parameters,
+				assertActive,
+			});
+		}
 		const file = await preparePhoto(original, media.type);
 		try {
 			assertActive();
@@ -231,21 +262,21 @@ export async function uploadMedia(
 			});
 			return readUploadResponse(response.status, response.body);
 		} finally {
-			if (file !== original) discardOptimizedPhoto(file);
+			if (file !== original) discardTemporaryFile(file);
 		}
 	}
-	const file = media.file;
+	const file = media.file ?? (await (await fetch(media.uri)).blob());
+	if (media.kind === "video" && file.size > VIDEO_UPLOAD_PART_BYTES) {
+		return uploadVideoParts({
+			url,
+			media,
+			original: file,
+			parameters,
+			assertActive,
+		});
+	}
 	const form = new FormData();
-	form.append(
-		"file",
-		file?.type === media.type
-			? file
-			: new File(
-					[file ?? (await (await fetch(media.uri)).blob())],
-					media.name,
-					{ type: media.type },
-				),
-	);
+	form.append("file", file.slice(0, file.size, media.type), media.name);
 	for (const [key, value] of Object.entries(parameters))
 		form.append(key, value);
 	assertActive();
@@ -255,6 +286,85 @@ export async function uploadMedia(
 		credentials: "include",
 	});
 	return readUploadResponse(response.status, await response.text());
+}
+
+async function uploadVideoParts({
+	url,
+	media,
+	original,
+	parameters,
+	assertActive,
+}: {
+	url: string;
+	media: PickedMedia;
+	original: LocalFile | Blob;
+	parameters: Record<string, string>;
+	assertActive: () => void;
+}) {
+	const total = original.size;
+	const error = validateMedia({ type: media.type, size: total });
+	if (error) throw new MediaUploadError(413, error);
+
+	const local = Platform.OS !== "web" && original instanceof LocalFile;
+	const temporary = local
+		? new LocalFile(Paths.cache, `video-${parameters.clientMessageId}.part`)
+		: null;
+	const handle = local ? original.open() : null;
+	try {
+		for (let index = 0; ; index++) {
+			const part = videoUploadPart(total, index);
+			if (!part) throw new Error("Invalid video upload part.");
+			const fields = {
+				...parameters,
+				totalBytes: String(total),
+				partIndex: String(index),
+			};
+			assertActive();
+			let status: number;
+			let body: string;
+			if (temporary && handle) {
+				handle.offset = part.offset;
+				temporary.write(await handle.readBytes(part.size));
+				assertActive();
+				const response = await temporary.upload(url, {
+					httpMethod: "PUT",
+					uploadType: UploadType.MULTIPART,
+					fieldName: "file",
+					mimeType: media.type,
+					parameters: fields,
+					headers: { ...authHeaders(), "x-wave-client": "native" },
+					sessionType: "foreground",
+				});
+				({ status, body } = response);
+			} else {
+				const form = new FormData();
+				form.append(
+					"file",
+					original.slice(part.offset, part.offset + part.size, media.type),
+					media.name,
+				);
+				for (const [key, value] of Object.entries(fields))
+					form.append(key, value);
+				const response = await fetch(url, {
+					method: "PUT",
+					body: form,
+					credentials: "include",
+				});
+				status = response.status;
+				body = await response.text();
+			}
+			if (status === 405) {
+				throw new MediaUploadError(
+					status,
+					"Large video uploads are temporarily unavailable. Try again later.",
+				);
+			}
+			if (status !== 204 || part.last) return readUploadResponse(status, body);
+		}
+	} finally {
+		handle?.close();
+		if (temporary) discardTemporaryFile(temporary);
+	}
 }
 
 export class MediaUploadError extends Error {

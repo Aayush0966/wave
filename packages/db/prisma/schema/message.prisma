@@ -118,3 +118,18 @@ model SavedMessage {
   @@id([userId, messageId])
   @@index([messageId])
 }
+
+/// Temporary data for uploads that exceed the request size limit.
+model VideoUploadPart {
+  senderId        String
+  sender          ChatParticipant @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  clientMessageId String
+  partIndex       Int
+  totalBytes      Int
+  mediaType       String
+  data            Bytes
+  expiresAt       DateTime
+
+  @@id([senderId, clientMessageId, partIndex])
+  @@index([expiresAt])
+}

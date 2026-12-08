@@ -30,6 +30,7 @@ model ChatParticipant {
   messageDelete MessageDelete[]
   reacts        React[]
   lastReadAt    DateTime            @default(now())
+  videoUploadParts VideoUploadPart[]
 
   @@unique([userId, chatId])
   @@index([chatId, userId])

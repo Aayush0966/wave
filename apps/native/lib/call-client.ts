@@ -24,9 +24,10 @@ import {
 import { AppState, Keyboard } from "react-native";
 import { pausePlayingVoice } from "@/components/chat/VoicePlayer";
 import { apiClient } from "./api-client";
+import { type CallAudioRoute, selectCallAudioRoute } from "./call-audio";
 import { type CallPeer, useCallStore } from "./call-store";
-import { pusherClient } from "./pusher-client";
 import { logError, logInfo, logWarn } from "./logger";
+import { pusherClient } from "./pusher-client";
 import { toast } from "./toast";
 import { callsSupported, openCallPeer } from "./webrtc-call";
 
@@ -474,19 +475,36 @@ export function endCall(decline = false) {
 	);
 }
 
-export async function toggleCallAudio(control: "muted" | "speaker") {
+export async function toggleCallMute() {
 	const session = live;
 	const call = state().current;
 	if (!session?.connection || call?.status !== "active") return;
-	const enabled = !call[control];
 	try {
 		const connection = await session.connection;
 		if (live !== session) return;
-		if (control === "muted") connection.setMuted(enabled);
-		else await connection.setSpeaker(enabled);
-		state().setAudio(call.callId, { [control]: enabled });
+		const muted = !state().current?.muted;
+		connection.setMuted(muted);
+		state().setAudio(call.callId, { muted });
 	} catch {
-		toast.error("Couldn’t change call audio.");
+		if (live === session) toast.error("Couldn’t change the microphone.");
+	}
+}
+
+export async function changeCallAudioRoute(route: CallAudioRoute) {
+	const session = live;
+	const call = state().current;
+	if (!session || call?.status !== "active") return;
+	try {
+		await selectCallAudioRoute(route, session.abort.signal);
+		if (live === session) {
+			state().setAudio(call.callId, { speaker: route.kind === "speaker" });
+		}
+	} catch (error) {
+		if (live === session) {
+			toast.error(
+				error instanceof Error ? error.message : "Couldn’t change call audio.",
+			);
+		}
 	}
 }
 

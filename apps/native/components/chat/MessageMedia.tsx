@@ -152,7 +152,7 @@ function SharedImage({
 	);
 }
 
-function SharedVideo({ url }: { url: string }) {
+function SharedVideo({ url, pending }: { url: string; pending: boolean }) {
 	const [opened, setOpened] = useState(false);
 	if (!opened)
 		return (
@@ -166,11 +166,13 @@ function SharedVideo({ url }: { url: string }) {
 				<Ionicons name="play-circle" size={38} color="#FFFFFF" />
 			</Pressable>
 		);
-	return <VideoPlayback url={url} />;
+	return <VideoPlayback url={url} pending={pending} />;
 }
 
-function VideoPlayback({ url }: { url: string }) {
-	const player = useVideoPlayer(mediaSource(url), (video) => video.play());
+function VideoPlayback({ url, pending }: { url: string; pending: boolean }) {
+	const player = useVideoPlayer(pending ? url : mediaSource(url), (video) =>
+		video.play(),
+	);
 	return (
 		<VideoView
 			player={player}
@@ -223,7 +225,11 @@ export default function MessageMedia({
 						durationMs={attachment.durationMs}
 					/>
 				) : kind === "VIDEO" ? (
-					<SharedVideo key={attachment.id} url={attachment.attachmentUrl} />
+					<SharedVideo
+						key={attachment.id}
+						url={attachment.attachmentUrl}
+						pending={pending}
+					/>
 				) : (
 					<SharedImage
 						key={
