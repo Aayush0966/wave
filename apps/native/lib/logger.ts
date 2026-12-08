@@ -15,6 +15,8 @@ export type LogEntry = {
 /** On-device ring buffer size; older entries are dropped first. */
 export const MAX_LOG_ENTRIES = 3000;
 const STORAGE_KEY = "wave:logs:v1";
+const LAST_SENT_KEY = "wave:logs-last-sent-at:v1";
+const PENDING_ERROR_REPORT_KEY = "wave:pending-error-report:v1";
 const MAX_MESSAGE_LENGTH = 500;
 const MAX_DETAILS_LENGTH = 2000;
 const SAVE_DEBOUNCE_MS = 750;
@@ -70,6 +72,61 @@ export async function clearLogs() {
 	await storage.remove(STORAGE_KEY);
 }
 
+/** When logs were last sent to the server (manual or automatic), if ever. */
+export async function getLastLogsSentAt(): Promise<number | null> {
+	const raw = await storage.get(LAST_SENT_KEY);
+	const value = raw ? Number(raw) : Number.NaN;
+	return Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
+export async function recordLogsSentAt(): Promise<void> {
+	await storage.set(LAST_SENT_KEY, String(Date.now()));
+}
+
+/**
+ * An error report waiting to be sent automatically (queued by the global
+ * error handler). The deferred sync runner picks it up after the app has
+ * loaded; a failed send stays queued for the next window.
+ */
+export type PendingErrorReport = {
+	summary: string;
+	queuedAt: number;
+};
+
+export async function queueAutoErrorReport(summary: string): Promise<void> {
+	await storage.set(
+		PENDING_ERROR_REPORT_KEY,
+		JSON.stringify({
+			summary: summary.slice(0, 200),
+			queuedAt: Date.now(),
+		} satisfies PendingErrorReport),
+	);
+}
+
+export async function readPendingErrorReport(): Promise<PendingErrorReport | null> {
+	const raw = await storage.get(PENDING_ERROR_REPORT_KEY);
+	if (!raw) return null;
+	try {
+		const parsed: unknown = JSON.parse(raw);
+		if (
+			parsed &&
+			typeof parsed === "object" &&
+			typeof (parsed as Partial<PendingErrorReport>).summary === "string" &&
+			typeof (parsed as Partial<PendingErrorReport>).queuedAt === "number"
+		) {
+			return parsed as PendingErrorReport;
+		}
+	} catch {
+		// A corrupt flag is dropped below.
+	}
+	await storage.remove(PENDING_ERROR_REPORT_KEY);
+	return null;
+}
+
+export async function clearPendingErrorReport(): Promise<void> {
+	await storage.remove(PENDING_ERROR_REPORT_KEY);
+}
+
 export function log(
 	level: LogLevel,
 	tag: string,
@@ -102,6 +159,53 @@ export const logWarn = (tag: string, message: string, details?: string) =>
 export const logError = (tag: string, message: string, details?: string) =>
 	log("error", tag, message, details);
 
+/**
+ * Secrets are never logged on purpose (see the /api/client-logs docs),
+ * but a token can still slip into a log line through an error message or
+ * a URL, so every upload scrubs entries first. This is defense in depth:
+ * call sites must still never pass message text or credentials to the
+ * logger.
+ */
+const SECRET_PATTERNS: Array<[RegExp, string]> = [
+	// Authorization headers and bearer/basic tokens.
+	[/(Bearer|Basic)\s+[A-Za-z0-9\-._~+/=]{8,}/gi, "$1 [redacted]"],
+	// Key=value secrets, quoted or bare, in text, JSON, or query strings.
+	[
+		/((?:authorization|cookie|api[_-]?key|apikey|password|passwd|secret|access[_-]?token|refresh[_-]?token|id[_-]?token|session[_-]?token|auth[_-]?token|token))\s*[:=]\s*("[^"]*"|'[^']*'|[\s"',}&]+)/gi,
+		"$1=[redacted]",
+	],
+	// JSON Web Tokens.
+	[
+		/\beyJ[A-Za-z0-9\-_]{10,}\.[A-Za-z0-9\-_.]{10,}\.[A-Za-z0-9\-_.]{10,}/g,
+		"[redacted-jwt]",
+	],
+	// Well-known provider token prefixes.
+	[
+		/\b(sk-[A-Za-z0-9]{8,}|ghp_[A-Za-z0-9]{8,}|xox[baprs]-[A-Za-z0-9-]{8,})\b/g,
+		"[redacted]",
+	],
+];
+
+export function scrubLogText(text: string): string {
+	let out = text;
+	for (const [pattern, replacement] of SECRET_PATTERNS) {
+		out = out.replace(pattern, replacement);
+	}
+	return out;
+}
+
+export function scrubEntry(entry: LogEntry): LogEntry {
+	return {
+		...entry,
+		message: scrubLogText(entry.message),
+		...(entry.details ? { details: scrubLogText(entry.details) } : {}),
+	};
+}
+
+export function scrubEntries(entries: LogEntry[]): LogEntry[] {
+	return entries.map(scrubEntry);
+}
+
 function safeText(value: unknown): string {
 	if (typeof value === "string") return value;
 	if (value instanceof Error) return `${value.name}: ${value.message}`;
@@ -124,7 +228,7 @@ function safeText(value: unknown): string {
 
 /**
  * Readable text for anything thrown or emitted as an error: Error objects, tRPC errors,
- * and plain objects like Pusher's `{ type, error: { data: { code, message } } }`, which
+ * and plain objects like Pusher’s `{ type, error: { data: { code, message } } }`, which
  * would otherwise log as "[object Object]".
  */
 export function describeError(value: unknown): string {
@@ -139,6 +243,12 @@ function errorText(error: unknown): string {
 	if (!(error instanceof Error)) return safeText(error);
 	const stackLines = error.stack?.split("\n").slice(0, 3).join("\n") ?? "";
 	return stackLines ? `${error.message}\n${stackLines}` : error.message;
+}
+
+/** First line of an error message, for the automatic error-report summary. */
+function summaryText(error: unknown): string {
+	const message = error instanceof Error ? error.message : safeText(error);
+	return message.split("\n")[0]?.slice(0, 200) ?? "Unknown error";
 }
 
 type ConsoleMethod = "log" | "info" | "warn" | "error" | "debug";
@@ -212,11 +322,12 @@ function installGlobalErrorHandler() {
 		const previous = utils.getGlobalHandler();
 		utils.setGlobalHandler((error, isFatal) => {
 			try {
-				logError(
-					"app",
-					isFatal ? "Fatal JS error" : "Uncaught JS error",
-					errorText(error),
-				);
+				const label = isFatal ? "Fatal JS error" : "Uncaught JS error";
+				logError("app", label, errorText(error));
+				// Queue an automatic error report. Sending happens later,
+				// after the app has loaded, via the deferred sync runner —
+				// never synchronously here, where the app may be dying.
+				void queueAutoErrorReport(`${label}: ${summaryText(error)}`);
 			} catch {
 				// Never break the error path.
 			}
@@ -232,7 +343,7 @@ function installGlobalErrorHandler() {
  * handler, loads the log history saved by earlier runs, and records a
  * startup entry with the build/update info that matters when an update
  * check fails. Safe to call more than once; only the first call runs.
- * Call it from the root layout's module scope so startup is captured
+ * Call it from the root layout’s module scope so startup is captured
  * from the very first app code.
  */
 export async function initLogger() {
@@ -303,7 +414,7 @@ async function getDeviceInfo() {
 
 /** Uploads the current on-device logs to POST /api/client-logs on the server. */
 export async function uploadLogs(): Promise<UploadResult> {
-	const entries = useLogStore.getState().entries;
+	const entries = scrubEntries(useLogStore.getState().entries);
 	let serverUrl = "";
 	try {
 		serverUrl = (await import("./env")).env.serverUrl;
@@ -329,6 +440,7 @@ export async function uploadLogs(): Promise<UploadResult> {
 		});
 		if (!response.ok)
 			return { ok: false, message: `Server answered ${response.status}.` };
+		await recordLogsSentAt();
 		return {
 			ok: true,
 			message: `Sent ${entries.length} log entries to the server.`,
