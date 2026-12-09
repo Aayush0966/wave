@@ -1,4 +1,5 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
+import { requireOptionalNativeModule } from "expo";
 import {
 	type CameraType,
 	CameraView,
@@ -7,7 +8,7 @@ import {
 } from "expo-camera";
 import { File } from "expo-file-system";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	ActivityIndicator,
 	AppState,
@@ -16,8 +17,14 @@ import {
 	Platform,
 	Pressable,
 	StyleSheet,
+	useWindowDimensions,
 	View,
 } from "react-native";
+import {
+	Gesture,
+	GestureDetector,
+	GestureHandlerRootView,
+} from "react-native-gesture-handler";
 import Animated, {
 	interpolate,
 	interpolateColor,
@@ -28,8 +35,10 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/ui/Text";
+import { cameraZoom, type PhotoSticker } from "@/lib/camera-capture";
 import { capturedMedia, type PickedMedia } from "@/lib/chat-media";
 import { haptics } from "@/lib/haptics";
+import CameraReview, { type CapturedPreview } from "./CameraReview";
 
 type Recording = {
 	started: boolean;
@@ -42,6 +51,14 @@ const holdDelay = 200;
 const white = "#FFFFFF";
 const glass = "rgba(13, 15, 20, 0.92)";
 const recordingRed = "#FF526B";
+
+const mediaEditor = requireOptionalNativeModule<{
+	decoratePhoto(
+		uri: string,
+		stickers: Omit<PhotoSticker, "id">[],
+	): Promise<string>;
+	removeVideoAudio(uri: string): Promise<string>;
+}>("WaveMediaEdit");
 
 function Control({
 	icon,
@@ -82,6 +99,8 @@ function Shutter({
 	onPhoto,
 	onHold,
 	onRelease,
+	onTouchStart,
+	onZoomDrag,
 }: {
 	ready: boolean;
 	taking: boolean;
@@ -89,7 +108,10 @@ function Shutter({
 	onPhoto: () => void;
 	onHold: () => void;
 	onRelease: () => void;
+	onTouchStart: (pageY: number) => void;
+	onZoomDrag: (pageY: number) => void;
 }) {
+	const { height } = useWindowDimensions();
 	const pressed = useSharedValue(0);
 	const video = useSharedValue(0);
 	useEffect(() => {
@@ -112,11 +134,19 @@ function Shutter({
 		<Pressable
 			accessibilityRole="button"
 			accessibilityLabel="Take photo"
-			accessibilityHint="Touch and hold to record video, then release to stop"
+			accessibilityHint="Hold for video, slide up or down to zoom, then release to stop"
 			accessibilityState={{ busy: taking, disabled: !ready && !taking }}
 			disabled={!ready && !taking}
 			delayLongPress={holdDelay}
-			onPressIn={() => {
+			pressRetentionOffset={{
+				top: height,
+				bottom: height,
+				left: 48,
+				right: 48,
+			}}
+			onPressMove={(event) => onZoomDrag(event.nativeEvent.pageY)}
+			onPressIn={(event) => {
+				onTouchStart(event.nativeEvent.pageY);
 				pressed.value = withTiming(1, { duration: 75 });
 			}}
 			onPressOut={() => {
@@ -149,10 +179,10 @@ function deleteCapture(uri: string) {
 
 export default function WaveCamera({
 	onClose,
-	onCapture,
+	onSend,
 }: {
 	onClose: () => void;
-	onCapture: (media: PickedMedia) => void;
+	onSend: (media: PickedMedia, caption: string) => Promise<void>;
 }) {
 	const insets = useSafeAreaInsets();
 	const [permission, requestCamera] = useCameraPermissions();
@@ -163,6 +193,15 @@ export default function WaveCamera({
 	const [muted, setMuted] = useState(false);
 	const [live, setLive] = useState(true);
 	const [ready, setReady] = useState(false);
+	const [zoom, setZoom] = useState(0);
+	const zoomRef = useRef(0);
+	const pinchStart = useRef(0);
+	const shutterStart = useRef({ zoom: 0, y: 0 });
+	const [preview, setPreview] = useState<CapturedPreview | null>(null);
+	const reviewFile = useRef<string | null>(null);
+	const [sending, setSending] = useState(false);
+	const [reviewError, setReviewError] = useState("");
+	const sendInProgress = useRef(false);
 	const [taking, setTaking] = useState(false);
 	const [recording, setRecording] = useState(false);
 	const [finishing, setFinishing] = useState(false);
@@ -176,6 +215,25 @@ export default function WaveCamera({
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 	const openPermission = useRef(requestCamera);
 	openPermission.current = requestCamera;
+
+	const changeZoom = useCallback((value: number) => {
+		const next = cameraZoom(value);
+		if (zoomRef.current === next) return;
+		zoomRef.current = next;
+		setZoom(next);
+	}, []);
+	const pinch = useMemo(
+		() =>
+			Gesture.Pinch()
+				.runOnJS(true)
+				.onBegin(() => {
+					pinchStart.current = zoomRef.current;
+				})
+				.onUpdate(({ scale }) =>
+					changeZoom(pinchStart.current + Math.log2(scale) * 0.35),
+				),
+		[changeZoom],
+	);
 
 	useEffect(() => {
 		present.current = true;
@@ -199,6 +257,8 @@ export default function WaveCamera({
 		return () => {
 			present.current = false;
 			clearTimeout(timer.current);
+			if (reviewFile.current && !sendInProgress.current)
+				deleteCapture(reviewFile.current);
 			subscription.remove();
 		};
 	}, []);
@@ -218,9 +278,24 @@ export default function WaveCamera({
 	}, [permission]);
 
 	const close = () => {
+		if (sendInProgress.current) return;
 		present.current = false;
 		camera.current?.stopRecording();
 		onClose();
+	};
+	const retake = () => {
+		if (sendInProgress.current) return;
+		if (reviewFile.current) deleteCapture(reviewFile.current);
+		reviewFile.current = null;
+		capture.current = null;
+		setReady(false);
+		setTaking(false);
+		setRecording(false);
+		setFinishing(false);
+		setVideoMode(isIOS);
+		setMessage("");
+		setReviewError("");
+		setPreview(null);
 	};
 	const resetVideo = (error?: string) => {
 		capture.current = null;
@@ -235,7 +310,12 @@ export default function WaveCamera({
 		}
 		if (error !== undefined) setMessage(error);
 	};
-	const save = (uri: string, kind: "image" | "video", durationMs?: number) => {
+	const reviewCapture = (
+		uri: string,
+		kind: "image" | "video",
+		details: Omit<CapturedPreview, "media"> = {},
+		durationMs?: number,
+	) => {
 		if (!present.current || !active.current) {
 			deleteCapture(uri);
 			return false;
@@ -243,8 +323,9 @@ export default function WaveCamera({
 		try {
 			const media = capturedMedia(uri, kind, durationMs);
 			haptics.send();
-			present.current = false;
-			onCapture(media);
+			reviewFile.current = uri;
+			setReviewError("");
+			setPreview({ media, ...details });
 			return true;
 		} catch (error) {
 			deleteCapture(uri);
@@ -271,7 +352,10 @@ export default function WaveCamera({
 				quality: 0.88,
 				exif: false,
 			});
-			if (result) save(result.uri, "image");
+			if (result)
+				reviewCapture(result.uri, "image", {
+					photoSize: { width: result.width, height: result.height },
+				});
 		} catch {
 			if (present.current) setMessage("Couldn’t take the photo. Try again.");
 		} finally {
@@ -312,7 +396,15 @@ export default function WaveCamera({
 				if (result) deleteCapture(result.uri);
 				return;
 			}
-			if (result && save(result.uri, "video", current.durationMs || undefined))
+			if (
+				result &&
+				reviewCapture(
+					result.uri,
+					"video",
+					{ hasAudio: soundOn },
+					current.durationMs || undefined,
+				)
+			)
 				return;
 			resetVideo(
 				result ? undefined : "Couldn’t record a video. Try holding longer.",
@@ -378,166 +470,269 @@ export default function WaveCamera({
 			if (present.current) setMessage("Couldn’t open microphone permissions.");
 		}
 	};
+	const sendCapture = async (
+		caption: string,
+		stickers: PhotoSticker[],
+		muted: boolean,
+	) => {
+		if (!preview || sendInProgress.current) return;
+		const original = preview.media;
+		let editedUri: string | undefined;
+		let submitted = false;
+		sendInProgress.current = true;
+		setSending(true);
+		setReviewError("");
+		try {
+			if (stickers.length || muted) {
+				if (!mediaEditor)
+					throw new Error(
+						"Install the latest Wave build to send an edited capture.",
+					);
+				editedUri = muted
+					? await mediaEditor.removeVideoAudio(original.uri)
+					: await mediaEditor.decoratePhoto(
+							original.uri,
+							stickers.map(({ emoji, x, y, size }) => ({ emoji, x, y, size })),
+						);
+			}
+			if (!present.current) return;
+			const media = editedUri
+				? capturedMedia(
+						editedUri,
+						muted ? "video" : "image",
+						original.durationMs,
+					)
+				: original;
+			await onSend(media, caption);
+			submitted = true;
+			// The optimistic image can still reference the sent cache file until upload completes.
+			reviewFile.current = null;
+			if (editedUri) deleteCapture(original.uri);
+			if (present.current) {
+				present.current = false;
+				onClose();
+			}
+		} catch (error) {
+			if (present.current)
+				setReviewError(
+					error instanceof Error
+						? error.message
+						: "Couldn’t send this capture. Try again.",
+				);
+		} finally {
+			if (!submitted && editedUri) deleteCapture(editedUri);
+			if (!submitted && !present.current) deleteCapture(original.uri);
+			sendInProgress.current = false;
+			if (present.current) setSending(false);
+		}
+	};
 	const elapsed = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 	const top = Math.max(insets.top, 12) + 10;
 	const bottom = Math.max(insets.bottom, 16) + 20;
 	const shutterHint = recording
 		? finishing
 			? "Saving video…"
-			: "Release to finish"
+			: "Slide to zoom · Release to finish"
 		: taking
 			? "Taking photo…"
 			: ready
-				? "Tap for photo · Hold for video"
+				? zoom > 0
+					? `Zoom ${Math.round(zoom * 100)}% · Pinch to adjust`
+					: "Pinch to zoom · Hold for video"
 				: "Opening camera…";
 	return (
 		<Modal
 			visible
-			onRequestClose={close}
+			onRequestClose={preview ? retake : close}
 			animationType="none"
 			presentationStyle="fullScreen"
 			statusBarTranslucent
 			navigationBarTranslucent
 		>
 			<StatusBar style="light" />
-			<View style={styles.screen}>
-				{permission?.granted && live && (
-					<CameraView
-						key={facing}
-						ref={camera}
-						facing={facing}
-						mode={videoMode ? "video" : "picture"}
-						mirror={facing === "front"}
-						mute={!soundOn}
-						animateShutter={false}
-						enableTorch={torch && facing === "back"}
-						videoQuality="720p"
-						videoBitrate={4_000_000}
-						onCameraReady={cameraReady}
-						onMountError={() => {
-							setReady(false);
-							if (capture.current)
-								resetVideo("Camera unavailable. Close it and try again.");
-							else setMessage("Camera unavailable. Close it and try again.");
-						}}
-						onRecordingProgress={({ duration }) => {
-							const current = capture.current;
-							if (!current?.started || current.stopped) return;
-							current.durationMs = Math.round(duration * 1000);
-							setSeconds(Math.floor(duration));
-							if (current.released && current.durationMs > 0) stop(current);
-						}}
-						style={styles.preview}
+			<GestureHandlerRootView style={styles.screen}>
+				{preview ? (
+					<CameraReview
+						preview={preview}
+						editingAvailable={!!mediaEditor}
+						sending={sending}
+						error={reviewError}
+						onRetake={retake}
+						onSend={(caption, stickers, muted) =>
+							void sendCapture(caption, stickers, muted)
+						}
 					/>
-				)}
-				<View pointerEvents="box-none" style={styles.overlay}>
-					<View pointerEvents="box-none" style={[styles.toolbar, { top }]}>
-						<Control icon="close" label="Close camera" onPress={close} />
-						{permission?.granted && (
-							<View style={styles.tools}>
-								{facing === "back" && (
-									<Control
-										icon={torch ? "flash" : "flash-off-outline"}
-										label={torch ? "Turn light off" : "Turn light on"}
-										selected={torch}
-										disabled={!ready || taking}
-										onPress={() => {
-											haptics.tap();
-											setTorch((value) => !value);
+				) : (
+					<>
+						{permission?.granted && live && (
+							<GestureDetector gesture={pinch}>
+								<View collapsable={false} style={styles.preview}>
+									<CameraView
+										key={facing}
+										ref={camera}
+										facing={facing}
+										zoom={zoom}
+										mode={videoMode ? "video" : "picture"}
+										mirror={facing === "front"}
+										mute={!soundOn}
+										animateShutter={false}
+										enableTorch={torch && facing === "back"}
+										videoQuality="720p"
+										videoBitrate={4_000_000}
+										onCameraReady={cameraReady}
+										onMountError={() => {
+											setReady(false);
+											if (capture.current)
+												resetVideo(
+													"Camera unavailable. Close it and try again.",
+												);
+											else
+												setMessage(
+													"Camera unavailable. Close it and try again.",
+												);
+										}}
+										onRecordingProgress={({ duration }) => {
+											const current = capture.current;
+											if (!current?.started || current.stopped) return;
+											current.durationMs = Math.round(duration * 1000);
+											setSeconds(Math.floor(duration));
+											if (current.released && current.durationMs > 0)
+												stop(current);
+										}}
+										style={styles.preview}
+									/>
+								</View>
+							</GestureDetector>
+						)}
+						<View pointerEvents="box-none" style={styles.overlay}>
+							<View pointerEvents="box-none" style={[styles.toolbar, { top }]}>
+								<Control icon="close" label="Close camera" onPress={close} />
+								{permission?.granted && (
+									<View style={styles.tools}>
+										{facing === "back" && (
+											<Control
+												icon={torch ? "flash" : "flash-off-outline"}
+												label={torch ? "Turn light off" : "Turn light on"}
+												selected={torch}
+												disabled={!ready || taking}
+												onPress={() => {
+													haptics.tap();
+													setTorch((value) => !value);
+												}}
+											/>
+										)}
+										<Control
+											icon={soundOn ? "mic-outline" : "mic-off-outline"}
+											label={
+												soundOn ? "Mute video sound" : "Enable video sound"
+											}
+											disabled={!ready || taking}
+											onPress={() => void toggleSound()}
+										/>
+										<Control
+											icon="camera-reverse-outline"
+											label="Flip camera"
+											disabled={!ready || taking}
+											onPress={() => {
+												haptics.tap();
+												setReady(false);
+												setMessage("");
+												changeZoom(0);
+												setFacing((value) =>
+													value === "back" ? "front" : "back",
+												);
+											}}
+										/>
+									</View>
+								)}
+							</View>
+							{recording && (
+								<View
+									pointerEvents="none"
+									style={[styles.recordingHeader, { top: top + 58 }]}
+								>
+									<View style={styles.timer}>
+										<View style={styles.recordingDot} />
+										<Text variant="label" style={styles.time}>
+											{elapsed}
+										</Text>
+									</View>
+								</View>
+							)}
+							{permission && !permission.granted && (
+								<View pointerEvents="box-none" style={styles.permissionArea}>
+									<View style={styles.permissionCard}>
+										<Ionicons name="camera-outline" size={30} color={white} />
+										<Text variant="title" style={styles.centeredText}>
+											Camera access
+										</Text>
+										<Text variant="caption" style={styles.centeredText}>
+											Allow camera access to take a photo or record a video in
+											Wave.
+										</Text>
+										<Pressable
+											accessibilityRole="button"
+											onPress={() =>
+												void (
+													permission.canAskAgain
+														? requestCamera()
+														: Linking.openSettings()
+												).catch(() =>
+													setMessage("Couldn’t open camera permissions."),
+												)
+											}
+											style={styles.permissionButton}
+										>
+											<Text variant="label" style={styles.darkText}>
+												{permission.canAskAgain
+													? "Allow camera"
+													: "Open Settings"}
+											</Text>
+										</Pressable>
+									</View>
+								</View>
+							)}
+							<View
+								pointerEvents="box-none"
+								style={[styles.footer, { bottom }]}
+							>
+								{permission?.granted !== false && (
+									<Shutter
+										ready={ready}
+										taking={taking}
+										recording={recording}
+										onPhoto={() => void snap()}
+										onHold={armVideo}
+										onRelease={release}
+										onTouchStart={(y) => {
+											shutterStart.current = { y, zoom: zoomRef.current };
+										}}
+										onZoomDrag={(y) => {
+											if (!capture.current || capture.current.released) return;
+											const start = shutterStart.current;
+											changeZoom(start.zoom + (start.y - y) / 320);
 										}}
 									/>
 								)}
-								<Control
-									icon={soundOn ? "mic-outline" : "mic-off-outline"}
-									label={soundOn ? "Mute video sound" : "Enable video sound"}
-									disabled={!ready || taking}
-									onPress={() => void toggleSound()}
-								/>
-								<Control
-									icon="camera-reverse-outline"
-									label="Flip camera"
-									disabled={!ready || taking}
-									onPress={() => {
-										haptics.tap();
-										setReady(false);
-										setMessage("");
-										setFacing((value) => (value === "back" ? "front" : "back"));
-									}}
-								/>
-							</View>
-						)}
-					</View>
-					{recording && (
-						<View
-							pointerEvents="none"
-							style={[styles.recordingHeader, { top: top + 58 }]}
-						>
-							<View style={styles.timer}>
-								<View style={styles.recordingDot} />
-								<Text variant="label" style={styles.time}>
-									{elapsed}
-								</Text>
-							</View>
-						</View>
-					)}
-					{permission && !permission.granted && (
-						<View pointerEvents="box-none" style={styles.permissionArea}>
-							<View style={styles.permissionCard}>
-								<Ionicons name="camera-outline" size={30} color={white} />
-								<Text variant="title" style={styles.centeredText}>
-									Camera access
-								</Text>
-								<Text variant="caption" style={styles.centeredText}>
-									Allow camera access to take a photo or record a video in Wave.
-								</Text>
-								<Pressable
-									accessibilityRole="button"
-									onPress={() =>
-										void (
-											permission.canAskAgain
-												? requestCamera()
-												: Linking.openSettings()
-										).catch(() =>
-											setMessage("Couldn’t open camera permissions."),
-										)
-									}
-									style={styles.permissionButton}
-								>
-									<Text variant="label" style={styles.darkText}>
-										{permission.canAskAgain ? "Allow camera" : "Open Settings"}
-									</Text>
-								</Pressable>
-							</View>
-						</View>
-					)}
-					<View pointerEvents="box-none" style={[styles.footer, { bottom }]}>
-						{permission?.granted !== false && (
-							<Shutter
-								ready={ready}
-								taking={taking}
-								recording={recording}
-								onPhoto={() => void snap()}
-								onHold={armVideo}
-								onRelease={release}
-							/>
-						)}
-						{(message || permission?.granted !== false) && (
-							<View pointerEvents="none" style={styles.footerLabel}>
-								{!ready && !taking && !message && (
-									<ActivityIndicator size="small" color={white} />
+								{(message || permission?.granted !== false) && (
+									<View pointerEvents="none" style={styles.footerLabel}>
+										{!ready && !taking && !message && (
+											<ActivityIndicator size="small" color={white} />
+										)}
+										<Text
+											variant="caption"
+											style={styles.centeredText}
+											accessibilityLiveRegion={message ? "polite" : "none"}
+										>
+											{message || shutterHint}
+										</Text>
+									</View>
 								)}
-								<Text
-									variant="caption"
-									style={styles.centeredText}
-									accessibilityLiveRegion={message ? "polite" : "none"}
-								>
-									{message || shutterHint}
-								</Text>
 							</View>
-						)}
-					</View>
-				</View>
-			</View>
+						</View>
+					</>
+				)}
+			</GestureHandlerRootView>
 		</Modal>
 	);
 }
