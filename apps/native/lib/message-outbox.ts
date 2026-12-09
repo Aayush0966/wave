@@ -309,10 +309,8 @@ export async function sendSubmission(item: Submission) {
 			const prepared = await prepareVideoForChat(item.file);
 			try {
 				if (active !== box) throw new Error("The active session changed");
-				// Copy on the native file worker so large gallery files don't stall the chat.
-				if (prepared.kind === "video")
-					await copyAsync({ from: prepared.uri, to: copy.uri });
-				else new File(prepared.uri).copy(copy);
+				// Copy on the native file worker so media preparation doesn't stall the chat.
+				await copyAsync({ from: prepared.uri, to: copy.uri });
 				draft = {
 					...item,
 					file: { ...prepared, uri: copy.uri, size: copy.size },

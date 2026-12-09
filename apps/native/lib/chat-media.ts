@@ -31,6 +31,7 @@ export type PickedMedia = {
 	voice?: VoiceShape;
 	durationMs?: number;
 	size?: number;
+	cameraVideo?: boolean;
 };
 
 type PickResult = { media: PickedMedia } | { error: string } | null;
@@ -166,6 +167,7 @@ export function capturedMedia(
 		type,
 		size,
 		durationMs,
+		cameraVideo: kind === "video" || undefined,
 		name: kind === "image" ? "Photo.jpg" : `Video.${MEDIA_TYPES[type]}`,
 	};
 }
@@ -183,7 +185,13 @@ function validatePickerMedia(type: string, size: number) {
 export async function prepareVideoForChat(
 	media: PickedMedia,
 ): Promise<PickedMedia> {
-	if (media.kind !== "video" || Platform.OS === "web" || isRunningInExpoGo())
+	// The camera already produces a chat-ready video profile. Avoid a second encode.
+	if (
+		media.kind !== "video" ||
+		media.cameraVideo ||
+		Platform.OS === "web" ||
+		isRunningInExpoGo()
+	)
 		return media;
 	const source = new LocalFile(media.uri);
 	if (source.size <= VIDEO_UPLOAD_PART_BYTES) return media;

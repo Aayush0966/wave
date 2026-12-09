@@ -43,6 +43,7 @@ jobs:
             .npmrc
             pnpm-workspace.yaml
             'patches/react-native-*.patch'
+            'patches/expo-camera-*.patch'
           )
 
           # Compare the whole push. A newly created branch has no previous tree.

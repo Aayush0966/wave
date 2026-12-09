@@ -3,6 +3,7 @@ packages:
   - packages/*
 
 patchedDependencies:
+  expo-camera@58.0.14: patches/expo-camera@58.0.14.patch
   react-native-css-interop@0.2.7: patches/react-native-css-interop@0.2.7.patch
 
 catalog:
