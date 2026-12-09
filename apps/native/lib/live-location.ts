@@ -3,7 +3,7 @@ import * as Crypto from "expo-crypto";
 import * as Location from "expo-location";
 import * as SecureStore from "expo-secure-store";
 import * as TaskManager from "expo-task-manager";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import { apiClient, locationUploader } from "./api-client";
 import { describeError, logInfo, logWarn } from "./logger";
 
@@ -264,7 +264,7 @@ async function startTracking() {
 /** Beyond this a background fix is cell-tower grade; try for GPS/Wi-Fi before sending it. */
 const COARSE_METERS = 100;
 /** A fix that couldn't be uploaded (offline), sent as soon as the network is back. */
-let pending: LocationSample | null = null;
+let pending: { key: string; fix: LocationSample } | null = null;
 let sharpening = false;
 
 /** Background fixes can be cell-only (±1–3 km). Ask the GPS for a few seconds for better. */
@@ -287,19 +287,31 @@ async function sharpen(fix: LocationSample): Promise<LocationSample> {
 	}
 }
 
-async function upload(fix: LocationSample) {
+async function upload(fix: LocationSample, expectedKey: string) {
 	const credential = await loadCredential();
-	const uploadKey = credential?.uploadKey;
-	if (!uploadKey) {
-		pending = null;
-		return stopTracking();
-	}
+	if (credential?.uploadKey !== expectedKey) return;
+	let active: boolean;
 	try {
-		const active = await locationUploader.location.publish.mutate({
-			uploadKey,
+		active = await locationUploader.location.publish.mutate({
+			uploadKey: expectedKey,
 			...fix,
 		});
+	} catch (error) {
+		logWarn(
+			"location",
+			"Location upload failed; will retry",
+			describeError(error),
+		);
+		if (pending?.key !== expectedKey || pending.fix.sampledAt < fix.sampledAt)
+			pending = { key: expectedKey, fix };
+		throw error;
+	}
+	if (
+		pending?.key === expectedKey &&
+		(!active || pending.fix.sampledAt <= fix.sampledAt)
+	)
 		pending = null;
+	if (active) {
 		logInfo(
 			"location",
 			"Shared location updated",
@@ -307,26 +319,23 @@ async function upload(fix: LocationSample) {
 				? "accuracy unknown"
 				: `±${Math.round(fix.accuracy)} m`,
 		);
-		if (!active) {
-			logInfo("location", "Sharing ended; stopping background tracking");
-			await stopTracking();
-		}
-	} catch (error) {
-		logWarn(
-			"location",
-			"Location upload failed; will retry",
-			describeError(error),
-		);
-		// Keep the newest unsent fix; flushPendingLocation sends it on reconnect.
-		if (!pending || pending.sampledAt < fix.sampledAt) pending = fix;
-		throw error;
+	} else {
+		logInfo("location", "Sharing ended; stopping background tracking");
+		await stopTracking();
+		await SecureStore.deleteItemAsync(storageKey);
 	}
 }
 
 /** Sends the fix that failed while offline. Safe to call in the background. */
 export const flushPendingLocation = () =>
 	serialize(async () => {
-		if (pending) await upload(pending);
+		const queued = pending;
+		if (!queued) return;
+		if ((await loadCredential())?.uploadKey !== queued.key) {
+			pending = null;
+			return;
+		}
+		await upload(queued.fix, queued.key);
 	});
 
 if (Platform.OS !== "web") {
@@ -337,8 +346,10 @@ if (Platform.OS !== "web") {
 			if (error)
 				logWarn("location", "Background location error", describeError(error));
 			if (error || !latest) return;
+			const credential = await loadCredential().catch(() => null);
+			if (!credential) return;
 			const fix = await sharpen(sample(latest));
-			await serialize(() => upload(fix)).catch(() => {
+			await serialize(() => upload(fix, credential.uploadKey)).catch(() => {
 				/* Kept as pending; the next fix or reconnect will retry. */
 			});
 		},
@@ -349,26 +360,54 @@ async function reconcile(userId: string, refresh: boolean) {
 	const credential = await loadCredential();
 	if (!credential || credential.userId !== userId) return stopTracking();
 	const { uploadKey } = credential;
-	if (!(await apiClient.location.deviceActive.mutate({ uploadKey })))
-		return stopTracking();
-	if (!(await Location.getBackgroundPermissionsAsync()).granted)
-		return stopTracking();
-	await startTracking();
-	if (refresh) {
-		const fix = await getAccurateCurrentPosition({ timeoutMs: 8_000 });
-		await locationUploader.location.publish.mutate({ uploadKey, ...fix });
+	if (!(await apiClient.location.deviceActive.mutate({ uploadKey }))) {
+		pending = null;
+		await stopTracking();
+		await SecureStore.deleteItemAsync(storageKey);
+		return;
+	}
+	try {
+		if ((await Location.getBackgroundPermissionsAsync()).granted)
+			await startTracking();
+		else await stopTracking();
+	} catch (error) {
+		logWarn(
+			"location",
+			"Background tracking is unavailable",
+			describeError(error),
+		);
+	}
+	// An existing share can still report while Wave is open with foreground access.
+	if (
+		refresh &&
+		AppState.currentState === "active" &&
+		(await Location.getForegroundPermissionsAsync()).granted
+	) {
+		const fix = await getAccurateCurrentPosition({
+			timeoutMs: 5_000,
+			target: 30,
+		});
+		await upload(fix, uploadKey);
 	}
 }
 
-export const refreshLiveLocation = (userId: string) =>
-	serialize(() => reconcile(userId, true));
+let foregroundRefresh: { userId: string; work: Promise<void> } | undefined;
+
+export function refreshLiveLocation(userId: string) {
+	if (foregroundRefresh?.userId === userId) return foregroundRefresh.work;
+	const work = serialize(() => reconcile(userId, true)).finally(() => {
+		if (foregroundRefresh?.work === work) foregroundRefresh = undefined;
+	});
+	foregroundRefresh = { userId, work };
+	return work;
+}
 
 /** Publishes the fix the map already acquired to this device’s existing shares. */
 export function publishLiveLocationFix(userId: string, fix: LocationSample) {
 	return serialize(async () => {
 		const credential = await loadCredential();
 		if (credential?.userId !== userId) return;
-		await upload(fix);
+		await upload(fix, credential.uploadKey);
 	});
 }
 

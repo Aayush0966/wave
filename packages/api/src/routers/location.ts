@@ -229,6 +229,8 @@ export const location = router({
 					where: {
 						chatId: share.chatId,
 						ownerId: share.ownerId,
+						deviceKeyHash: uploadKey,
+						...active(),
 						sampledAt: { lt: sample.sampledAt },
 					},
 					data: { ...sample, accuracy: sample.accuracy ?? null, placeId },
