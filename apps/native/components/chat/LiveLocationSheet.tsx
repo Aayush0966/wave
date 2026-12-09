@@ -22,6 +22,7 @@ import {
 	hasPreciseLocationPermission,
 	type LocationSample,
 	publishLiveLocationFix,
+	resumeLiveLocation,
 	shareLiveLocation,
 	stopSharingLocation,
 } from "@/lib/live-location";
@@ -98,6 +99,10 @@ export default function LiveLocationSheet({
 	);
 	const [busy, setBusy] = useState(false);
 	const [locating, setLocating] = useState(false);
+	const [fixToShare, setFixToShare] = useState<LocationSample | null>(null);
+	const [sync, setSync] = useState<
+		"sending" | "shared" | "needs-device" | "failed" | null
+	>(null);
 	const [error, setError] = useState("");
 	const [precisePermission, setPrecisePermission] = useState<boolean | null>(
 		null,
@@ -124,7 +129,6 @@ export default function LiveLocationSheet({
 		onError: (cause) => setError(cause.message),
 	});
 	const refreshing = useRef(false);
-	const sharingHere = useRef(false);
 	const previousGap = useRef<number | null>(null);
 	const [trend, setTrend] = useState<"closer" | "apart" | null>(null);
 	const geocodeCache = useRef(new Map<string, string>());
@@ -138,7 +142,10 @@ export default function LiveLocationSheet({
 			: null;
 	const own = active(status.data?.own);
 	const peer = active(status.data?.peer);
-	sharingHere.current = !!own;
+	const sharingHere = !!own;
+	const ownStale = !!own && now - Date.parse(own.sampledAt) > STALE_AFTER_MS;
+	const localOnly =
+		!own || ownStale || sync === "needs-device" || sync === "failed";
 	const myPoint: LocationSample | null =
 		own?.sampledAt &&
 		(!localPosition ||
@@ -204,57 +211,68 @@ export default function LiveLocationSheet({
 			: motionLabel(peer?.speed);
 	const formattedDistance = distance !== null ? formatDistance(distance) : null;
 
-	const refreshMyFix = useCallback(
-		async (askPermission: boolean) => {
-			if (refreshing.current) return;
-			refreshing.current = true;
-			setLocating(true);
-			if (askPermission) setError("");
-			try {
-				const permission = askPermission
-					? await Location.requestForegroundPermissionsAsync()
-					: await Location.getForegroundPermissionsAsync();
-				if (!permission.granted) {
-					setPrecisePermission(null);
-					if (askPermission) {
-						setError(
-							"Allow location access in device settings to show your position.",
-						);
-					}
-					return;
-				}
-				const precise = hasPreciseLocationPermission(permission);
-				setPrecisePermission(precise);
-				const fix = await getAccurateCurrentPosition({
-					fresh: askPermission && precise,
-					allowSettingsPrompt: askPermission && precise,
-					timeoutMs: precise ? 12_000 : 3000,
-					onProgress: setLocalPosition,
-				});
-				setLocalPosition(fix);
-				if (sharingHere.current && canShare) {
-					await publishLiveLocationFix(userId, fix);
-					await status.refetch();
-				}
-			} catch (cause) {
-				if (askPermission) {
-					setError(
-						cause instanceof Error ? cause.message : "Couldn’t find GPS fix.",
-					);
-				}
-			} finally {
-				refreshing.current = false;
-				setLocating(false);
+	const refreshMyFix = useCallback(async (askPermission: boolean) => {
+		if (refreshing.current) return;
+		refreshing.current = true;
+		setLocating(true);
+		if (askPermission) setError("");
+		try {
+			const permission = askPermission
+				? await Location.requestForegroundPermissionsAsync()
+				: await Location.getForegroundPermissionsAsync();
+			if (!permission.granted) {
+				setPrecisePermission(null);
+				setError(
+					"Allow location access in device settings to refresh your GPS pin.",
+				);
+				return;
 			}
-		},
-		[canShare, status.refetch, userId],
-	);
+			const precise = hasPreciseLocationPermission(permission);
+			setPrecisePermission(precise);
+			const fix = await getAccurateCurrentPosition({
+				fresh: askPermission && precise,
+				allowSettingsPrompt: askPermission && precise,
+				target: askPermission && precise ? 15 : 30,
+				timeoutMs: askPermission && precise ? 12_000 : 5_000,
+				onProgress: setLocalPosition,
+			});
+			setLocalPosition(fix);
+			setFixToShare(fix);
+		} catch (cause) {
+			setError(
+				cause instanceof Error ? cause.message : "Couldn’t find GPS fix.",
+			);
+		} finally {
+			refreshing.current = false;
+			setLocating(false);
+		}
+	}, []);
 
 	// Automatically fetch a fresh GPS position when opening the map.
 	useEffect(() => {
 		if (!viewing) return;
 		void refreshMyFix(false);
 	}, [viewing, refreshMyFix]);
+
+	// The GPS and the server's share status can arrive in either order.
+	const { refetch } = status;
+	useEffect(() => {
+		if (!canShare || !sharingHere || !fixToShare) return;
+		let cancelled = false;
+		setSync("sending");
+		void publishLiveLocationFix(userId, chatId, fixToShare)
+			.then((shared) => {
+				if (cancelled) return;
+				setSync(shared ? "shared" : "needs-device");
+				if (shared) void refetch();
+			})
+			.catch(() => {
+				if (!cancelled) setSync("failed");
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [canShare, chatId, fixToShare, refetch, sharingHere, userId]);
 
 	// Reverse-geocode coordinates on device so users see real street/area names.
 	const ownLat = isPreciseFix(myPoint?.accuracy)
@@ -319,6 +337,19 @@ export default function LiveLocationSheet({
 		void run(async () => {
 			await work();
 			await status.refetch();
+		});
+	const resumeSharing = () =>
+		updateSharing(async () => {
+			setFixToShare(null);
+			setSync("sending");
+			try {
+				const fix = await resumeLiveLocation(userId, chatId);
+				setLocalPosition(fix);
+				setSync("shared");
+			} catch (error) {
+				setSync("needs-device");
+				throw error;
+			}
 		});
 	const openMaps = (point: Coordinates, label: string) => {
 		const coordinates = `${point.latitude},${point.longitude}`;
@@ -489,7 +520,7 @@ export default function LiveLocationSheet({
 												<Text variant="label" numberOfLines={1}>
 													{displayName}
 												</Text>
-												{person === "own" && own && (
+												{person === "own" && own && !localOnly && (
 													<View className="rounded-full bg-accent-soft px-2 py-0.5">
 														<Text
 															variant="meta"
@@ -523,6 +554,12 @@ export default function LiveLocationSheet({
 															</Text>
 														</View>
 													)}
+													{person === "own" && own && ownStale && (
+														<Text variant="meta" tone="muted">
+															Last shared{" "}
+															{formatRelativeTime(own.sampledAt, now)}
+														</Text>
+													)}
 													{person === "peer" && peerStale && (
 														<Text
 															variant="meta"
@@ -541,8 +578,10 @@ export default function LiveLocationSheet({
 															</Text>
 														)}
 													<Text variant="meta" tone="muted" numberOfLines={1}>
-														{person === "own" && !own?.sampledAt
-															? "Only visible to you · "
+														{person === "own" &&
+														point === localPosition &&
+														localOnly
+															? "Only on this phone · "
 															: ""}
 														{formatRelativeTime(point.sampledAt, now)}
 														{accuracyText}
@@ -583,12 +622,34 @@ export default function LiveLocationSheet({
 							})}
 						</View>
 
+						{own && sync === "needs-device" && (
+							<View className="gap-2 rounded-xl bg-raised p-3">
+								<Text variant="caption" tone="muted">
+									Your live share isn’t linked to this phone.
+								</Text>
+								<Button
+									label="Resume sharing on this phone"
+									pending={busy}
+									onPress={resumeSharing}
+								/>
+							</View>
+						)}
+						{own && sync === "failed" && (
+							<Text variant="caption" tone="danger" accessibilityRole="alert">
+								Couldn’t sync your pin. Tap Refresh GPS to try again.
+							</Text>
+						)}
+						{own && sync === "sending" && (
+							<Text variant="caption" tone="muted">
+								Syncing your live location…
+							</Text>
+						)}
 						<View className="flex-row gap-2">
 							<View className="flex-1">
 								<Button
 									label={myPoint ? "Refresh GPS" : "Show my position"}
-									pending={locating}
-									pendingLabel="Locating…"
+									pending={locating || (sync === "sending" && !!own)}
+									pendingLabel={locating ? "Locating…" : "Syncing…"}
 									variant="secondary"
 									onPress={() => void refreshMyFix(true)}
 								/>
