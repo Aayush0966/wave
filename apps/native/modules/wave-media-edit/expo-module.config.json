@@ -1,0 +1,5 @@
+{
+	"platforms": ["apple", "android"],
+	"apple": { "modules": ["WaveMediaEditModule"] },
+	"android": { "modules": ["com.aayush.wave.mediaedit.WaveMediaEditModule"] }
+}
