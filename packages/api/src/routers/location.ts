@@ -24,9 +24,15 @@ const device = z.object({
 		.uuid()
 		.transform((key) => createHash("sha256").update(key).digest("hex")),
 });
-const point = z.object({
+const coordinates = z.object({
 	latitude: z.number().min(-90).max(90),
 	longitude: z.number().min(-180).max(180),
+	// Older app versions send no accuracy; it stays unknown rather than guessed.
+	accuracy: z.number().min(0).max(100_000).nullable().optional(),
+	speed: z.number().min(0).max(150).nullable().optional(),
+	heading: z.number().min(0).max(360).nullable().optional(),
+});
+const point = coordinates.extend({
 	sampledAt: z.iso
 		.datetime()
 		.transform((value) => new Date(value))
@@ -34,11 +40,18 @@ const point = z.object({
 			(date) => date.getTime() <= Date.now() + 60_000,
 			"Invalid sample time",
 		),
-	// Older app versions send no accuracy; it stays unknown rather than guessed.
-	accuracy: z.number().min(0).max(100_000).nullable().optional(),
-	speed: z.number().min(0).max(150).nullable().optional(),
-	heading: z.number().min(0).max(360).nullable().optional(),
 });
+const foregroundPoint = coordinates.extend({
+	// Use the fix's age so a skewed phone clock can't block foreground sharing.
+	sampleAgeMs: z.number().int().min(0).max(120_000),
+});
+function foregroundSample({
+	sampleAgeMs,
+	...fix
+}: z.infer<typeof foregroundPoint>) {
+	return { ...fix, sampledAt: new Date(Date.now() - sampleAgeMs) };
+}
+
 /**
  * A precise fix is kept over a much blurrier one for this long, unless the blurry one
  * proves they moved. Background phones often fall back to cell-tower fixes (±2 km)
@@ -89,6 +102,97 @@ export function oneMonthFrom(now: Date) {
 	end.setUTCMonth(end.getUTCMonth() + 2, 0);
 	end.setUTCDate(Math.min(now.getUTCDate(), end.getUTCDate()));
 	return end;
+}
+
+async function publishLocation(
+	uploadKey: string,
+	sample: z.infer<typeof point>,
+	scope: { ownerId?: string; chatId?: string } = {},
+) {
+	const shares = await prisma.liveLocation.findMany({
+		where: { deviceKeyHash: uploadKey, ...scope, ...active() },
+		select: {
+			chatId: true,
+			ownerId: true,
+			recipientId: true,
+			accuracy: true,
+			sampledAt: true,
+			placeId: true,
+			latitude: true,
+			longitude: true,
+		},
+	});
+	if (!shares.length) return [];
+	const changes: (() => Promise<unknown>)[] = [];
+	for (const share of shares) {
+		if (share.sampledAt >= sample.sampledAt) continue;
+		// GPS can briefly fall back to a coarse network fix; don't let it replace a precise one.
+		// The blurry fix only wins once it shows they've left the precise spot.
+		if (
+			blurrier(sample.accuracy, share.accuracy) &&
+			sample.sampledAt.getTime() - share.sampledAt.getTime() <
+				KEEP_PRECISE_MS &&
+			(share.latitude == null ||
+				share.longitude == null ||
+				metersBetween(
+					{ latitude: share.latitude, longitude: share.longitude },
+					sample,
+				) <=
+					(sample.accuracy ?? 0) + (share.accuracy ?? 0))
+		)
+			continue;
+		const places = await prisma.chatPlace.findMany({
+			where: { chatId: share.chatId },
+		});
+		const placeId = placeForFix(
+			places,
+			{ ...sample, accuracy: sample.accuracy ?? null },
+			share.placeId,
+		);
+		const updated = await prisma.liveLocation.updateMany({
+			where: {
+				chatId: share.chatId,
+				ownerId: share.ownerId,
+				deviceKeyHash: uploadKey,
+				...active(),
+				sampledAt: { lt: sample.sampledAt },
+			},
+			data: { ...sample, accuracy: sample.accuracy ?? null, placeId },
+		});
+		if (!updated.count) continue;
+		const arrived = placeId && placeId !== share.placeId ? placeId : null;
+		const left =
+			share.placeId && share.placeId !== placeId ? share.placeId : null;
+		changes.push(() =>
+			broadcast(chatChannel(share.chatId), "location-updated", {
+				ownerId: share.ownerId,
+				placeId,
+				arrived,
+				left,
+			}),
+		);
+		for (const [id, kind] of [
+			[left, "left"],
+			[arrived, "arrived"],
+		] as const) {
+			const place = id ? places.find((item) => item.id === id) : undefined;
+			if (place?.alerts)
+				changes.push(() =>
+					sendLocationAlert({
+						chatId: share.chatId,
+						ownerId: share.ownerId,
+						recipientId: share.recipientId,
+						body:
+							kind === "arrived"
+								? `${place.emoji} Arrived at ${place.name}`
+								: `Left ${place.name}`,
+					}),
+				);
+		}
+	}
+	if (changes.length)
+		after(() => Promise.allSettled(changes.map((change) => change())));
+	return shares.map(({ chatId }) => chatId);
 }
 
 export const location = router({
@@ -180,93 +284,49 @@ export const location = router({
 				where: { deviceKeyHash: input.uploadKey, ownerId: ctx.session.user.id },
 			});
 		}),
-	// This capability can only publish a newer fix on an existing, unexpired grant.
+	// Background access is limited to existing grants for this device key.
 	publish: publicProcedure
 		.input(device.extend(point.shape))
-		.mutation(async ({ input }) => {
-			const { uploadKey, ...sample } = input;
-			const shares = await prisma.liveLocation.findMany({
-				where: { deviceKeyHash: uploadKey, ...active() },
-				select: {
-					chatId: true,
-					ownerId: true,
-					recipientId: true,
-					accuracy: true,
-					sampledAt: true,
-					placeId: true,
-					latitude: true,
-					longitude: true,
+		.mutation(
+			async ({ input: { uploadKey, ...sample } }) =>
+				(await publishLocation(uploadKey, sample)).length > 0,
+		),
+	refresh: protectedProcedure
+		.input(
+			device
+				.extend(foregroundPoint.shape)
+				.extend({ chatId: chat.shape.chatId.optional() }),
+		)
+		.mutation(async ({ ctx, input: { chatId, uploadKey, ...sample } }) =>
+			publishLocation(uploadKey, foregroundSample(sample), {
+				ownerId: ctx.session.user.id,
+				chatId,
+			}),
+		),
+	resume: protectedProcedure
+		.input(chat.extend(device.shape).extend(foregroundPoint.shape))
+		.mutation(async ({ ctx, input: { chatId, uploadKey, ...fix } }) => {
+			const ownerId = ctx.session.user.id;
+			const recipientId = await recipient(prisma, chatId, ownerId);
+			const sample = foregroundSample(fix);
+			const updated = await prisma.liveLocation.updateMany({
+				where: { chatId, ownerId, recipientId, ...active() },
+				data: {
+					deviceKeyHash: uploadKey,
+					...sample,
+					accuracy: sample.accuracy ?? null,
+					placeId: null,
 				},
 			});
-			if (!shares.length) return false;
-			const changes: (() => Promise<unknown>)[] = [];
-			for (const share of shares) {
-				if (share.sampledAt >= sample.sampledAt) continue;
-				// GPS can briefly fall back to a coarse network fix; don't let it replace a precise one.
-				// The blurry fix only wins once it shows they've left the precise spot.
-				if (
-					blurrier(sample.accuracy, share.accuracy) &&
-					sample.sampledAt.getTime() - share.sampledAt.getTime() <
-						KEEP_PRECISE_MS &&
-					(share.latitude == null ||
-						share.longitude == null ||
-						metersBetween(
-							{ latitude: share.latitude, longitude: share.longitude },
-							sample,
-						) <=
-							(sample.accuracy ?? 0) + (share.accuracy ?? 0))
-				)
-					continue;
-				const places = await prisma.chatPlace.findMany({
-					where: { chatId: share.chatId },
-				});
-				const placeId = placeForFix(
-					places,
-					{ ...sample, accuracy: sample.accuracy ?? null },
-					share.placeId,
-				);
-				const updated = await prisma.liveLocation.updateMany({
-					where: {
-						chatId: share.chatId,
-						ownerId: share.ownerId,
-						deviceKeyHash: uploadKey,
-						...active(),
-						sampledAt: { lt: sample.sampledAt },
-					},
-					data: { ...sample, accuracy: sample.accuracy ?? null, placeId },
-				});
-				if (!updated.count) continue;
-				const arrived = placeId && placeId !== share.placeId ? placeId : null;
-				const left =
-					share.placeId && share.placeId !== placeId ? share.placeId : null;
-				changes.push(() =>
-					broadcast(chatChannel(share.chatId), "location-updated", {
-						ownerId: share.ownerId,
-						placeId,
-						arrived,
-						left,
-					}),
-				);
-				for (const [id, kind] of [
-					[left, "left"],
-					[arrived, "arrived"],
-				] as const) {
-					const place = id ? places.find((item) => item.id === id) : undefined;
-					if (place?.alerts)
-						changes.push(() =>
-							sendLocationAlert({
-								chatId: share.chatId,
-								ownerId: share.ownerId,
-								recipientId: share.recipientId,
-								body:
-									kind === "arrived"
-										? `${place.emoji} Arrived at ${place.name}`
-										: `Left ${place.name}`,
-							}),
-						);
-				}
-			}
-			after(() => Promise.allSettled(changes.map((change) => change())));
+			if (!updated.count) return false;
+			after(() =>
+				broadcast(chatChannel(chatId), "location-updated", {
+					ownerId,
+					placeId: null,
+					arrived: null,
+					left: null,
+				}),
+			);
 			return true;
 		}),
 	places: protectedProcedure.input(chat).query(async ({ input, ctx }) => {

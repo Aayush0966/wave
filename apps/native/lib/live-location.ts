@@ -1,3 +1,4 @@
+import { TRPCClientError } from "@trpc/client";
 import { isRunningInExpoGo } from "expo";
 import * as Crypto from "expo-crypto";
 import * as Location from "expo-location";
@@ -121,6 +122,29 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string) {
 			},
 		);
 	});
+}
+
+/** Bound requests so a stuck upload can't block later fixes on this phone. */
+async function locationRequest<T>(
+	request: (signal: AbortSignal) => Promise<T>,
+) {
+	const controller = new AbortController();
+	try {
+		return await withTimeout(
+			request(controller.signal),
+			8000,
+			"Location sync timed out.",
+		);
+	} finally {
+		controller.abort();
+	}
+}
+
+function foregroundPayload({ sampledAt, ...coordinates }: LocationSample) {
+	return {
+		...coordinates,
+		sampleAgeMs: Math.max(0, Date.now() - Date.parse(sampledAt)),
+	};
 }
 
 /** Android can turn on Google's improved accuracy (Wi-Fi and cell assisted GPS) with one tap. */
@@ -289,13 +313,15 @@ async function sharpen(fix: LocationSample): Promise<LocationSample> {
 
 async function upload(fix: LocationSample, expectedKey: string) {
 	const credential = await loadCredential();
-	if (credential?.uploadKey !== expectedKey) return;
+	if (credential?.uploadKey !== expectedKey) return false;
 	let active: boolean;
 	try {
-		active = await locationUploader.location.publish.mutate({
-			uploadKey: expectedKey,
-			...fix,
-		});
+		active = await locationRequest((signal) =>
+			locationUploader.location.publish.mutate(
+				{ uploadKey: expectedKey, ...fix },
+				{ signal },
+			),
+		);
 	} catch (error) {
 		logWarn(
 			"location",
@@ -324,6 +350,7 @@ async function upload(fix: LocationSample, expectedKey: string) {
 		await stopTracking();
 		await SecureStore.deleteItemAsync(storageKey);
 	}
+	return active;
 }
 
 /** Sends the fix that failed while offline. Safe to call in the background. */
@@ -356,16 +383,7 @@ if (Platform.OS !== "web") {
 	);
 }
 
-async function reconcile(userId: string, refresh: boolean) {
-	const credential = await loadCredential();
-	if (!credential || credential.userId !== userId) return stopTracking();
-	const { uploadKey } = credential;
-	if (!(await apiClient.location.deviceActive.mutate({ uploadKey }))) {
-		pending = null;
-		await stopTracking();
-		await SecureStore.deleteItemAsync(storageKey);
-		return;
-	}
+async function restoreBackgroundTracking() {
 	try {
 		if ((await Location.getBackgroundPermissionsAsync()).granted)
 			await startTracking();
@@ -377,38 +395,150 @@ async function reconcile(userId: string, refresh: boolean) {
 			describeError(error),
 		);
 	}
-	// An existing share can still report while Wave is open with foreground access.
+}
+
+async function reconcile(userId: string) {
+	const credential = await loadCredential();
+	if (!credential || credential.userId !== userId) return stopTracking();
+	const uploadKey = credential.uploadKey;
 	if (
-		refresh &&
-		AppState.currentState === "active" &&
-		(await Location.getForegroundPermissionsAsync()).granted
+		!(await locationRequest((signal) =>
+			apiClient.location.deviceActive.mutate({ uploadKey }, { signal }),
+		))
 	) {
-		const fix = await getAccurateCurrentPosition({
-			timeoutMs: 5_000,
-			target: 30,
-		});
-		await upload(fix, uploadKey);
+		if (pending?.key === uploadKey) pending = null;
+		await stopTracking();
+		return;
 	}
+	await restoreBackgroundTracking();
+}
+
+async function publishForeground(
+	userId: string,
+	fix: LocationSample,
+	chatId?: string,
+	expectedKey?: string,
+) {
+	const credential = await loadCredential();
+	if (
+		credential?.userId !== userId ||
+		(expectedKey && credential.uploadKey !== expectedKey)
+	)
+		return false;
+	const { uploadKey } = credential;
+	try {
+		const chats = await locationRequest((signal) =>
+			apiClient.location.refresh.mutate(
+				{ uploadKey, chatId, ...foregroundPayload(fix) },
+				{ signal },
+			),
+		);
+		return chatId ? chats.includes(chatId) : chats.length > 0;
+	} catch (error) {
+		// An OTA can arrive before the API deploy. Keep the existing device upload working.
+		if (!(error instanceof TRPCClientError) || error.data?.code !== "NOT_FOUND")
+			throw error;
+		const active = await upload(fix, uploadKey);
+		if (!active || !chatId) return active;
+		const { own } = await locationRequest((signal) =>
+			apiClient.location.status.query({ chatId }, { signal }),
+		);
+		if (!own || Date.parse(own.sampledAt) < Date.parse(fix.sampledAt))
+			throw new Error(
+				"The server hasn’t confirmed this chat’s location update.",
+			);
+		return true;
+	}
+}
+
+async function refreshForeground(userId: string) {
+	const credential = await loadCredential();
+	if (credential?.userId !== userId) {
+		await serialize(async () => {
+			if ((await loadCredential())?.userId !== userId) await stopTracking();
+		});
+		return;
+	}
+	if (
+		AppState.currentState !== "active" ||
+		!(await Location.getForegroundPermissionsAsync()).granted
+	)
+		return;
+	// Acquire the fix outside the write queue so opening the map can publish independently.
+	const fix = await getAccurateCurrentPosition({
+		timeoutMs: 5_000,
+		target: 30,
+	});
+	await serialize(async () => {
+		const synced = await publishForeground(
+			userId,
+			fix,
+			undefined,
+			credential.uploadKey,
+		);
+		if (synced) await restoreBackgroundTracking();
+		else if ((await loadCredential())?.uploadKey === credential.uploadKey) {
+			if (pending?.key === credential.uploadKey) pending = null;
+			await stopTracking();
+			await SecureStore.deleteItemAsync(storageKey);
+		}
+	});
 }
 
 let foregroundRefresh: { userId: string; work: Promise<void> } | undefined;
 
 export function refreshLiveLocation(userId: string) {
 	if (foregroundRefresh?.userId === userId) return foregroundRefresh.work;
-	const work = serialize(() => reconcile(userId, true)).finally(() => {
+	const work = refreshForeground(userId).finally(() => {
 		if (foregroundRefresh?.work === work) foregroundRefresh = undefined;
 	});
 	foregroundRefresh = { userId, work };
 	return work;
 }
 
-/** Publishes the fix the map already acquired to this device’s existing shares. */
-export function publishLiveLocationFix(userId: string, fix: LocationSample) {
-	return serialize(async () => {
-		const credential = await loadCredential();
-		if (credential?.userId !== userId) return;
-		await upload(fix, credential.uploadKey);
+/** The map needs acknowledgement for its own conversation, beyond a local GPS fix. */
+export function publishLiveLocationFix(
+	userId: string,
+	chatId: string,
+	fix: LocationSample,
+) {
+	return serialize(() => publishForeground(userId, fix, chatId));
+}
+
+/** Rebind an existing share only when the owner asks to resume on this phone. */
+export async function resumeLiveLocation(userId: string, chatId: string) {
+	const permission = await Location.requestForegroundPermissionsAsync();
+	if (!permission.granted)
+		throw new Error("Allow location access to resume sharing on this phone.");
+	const fix = await getAccurateCurrentPosition({
+		timeoutMs: 5_000,
+		target: 30,
 	});
+	await serialize(async () => {
+		const credential = await loadCredential();
+		const uploadKey =
+			credential?.userId === userId
+				? credential.uploadKey
+				: Crypto.randomUUID();
+		if (uploadKey !== credential?.uploadKey)
+			await SecureStore.setItemAsync(
+				storageKey,
+				JSON.stringify({ userId, uploadKey }),
+				keyOptions,
+			);
+		const resumed = await locationRequest((signal) =>
+			apiClient.location.resume.mutate(
+				{ chatId, uploadKey, ...foregroundPayload(fix) },
+				{ signal },
+			),
+		);
+		if (!resumed)
+			throw new Error(
+				"This live share has ended. Start sharing again if you want to.",
+			);
+		await restoreBackgroundTracking();
+	});
+	return fix;
 }
 
 export const releaseLocationDevice = () =>
@@ -470,7 +600,7 @@ export function shareLiveLocation(
 				...fix,
 			});
 		} catch (error) {
-			await reconcile(userId, false).catch(() => {});
+			await reconcile(userId).catch(() => {});
 			throw error;
 		}
 	});
@@ -479,5 +609,5 @@ export function shareLiveLocation(
 export async function stopSharingLocation(userId: string, chatId: string) {
 	// Revocation must not wait for a slow GPS fix.
 	await apiClient.location.stop.mutate({ chatId });
-	await serialize(() => reconcile(userId, false));
+	await serialize(() => reconcile(userId));
 }
