@@ -18,6 +18,14 @@ import {
 	StyleSheet,
 	View,
 } from "react-native";
+import Animated, {
+	interpolate,
+	interpolateColor,
+	useAnimatedStyle,
+	useSharedValue,
+	withSpring,
+	withTiming,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/ui/Text";
 import { capturedMedia, type PickedMedia } from "@/lib/chat-media";
@@ -32,36 +40,103 @@ type Recording = {
 const isIOS = Platform.OS === "ios";
 const holdDelay = 200;
 const white = "#FFFFFF";
-const glass = "rgba(0,0,0,0.6)";
+const glass = "rgba(13, 15, 20, 0.92)";
+const recordingRed = "#FF526B";
 
 function Control({
 	icon,
 	label,
 	onPress,
 	disabled,
+	selected,
 }: {
 	icon: keyof typeof Ionicons.glyphMap;
 	label: string;
 	onPress: () => void;
 	disabled?: boolean;
+	selected?: boolean;
 }) {
 	return (
 		<Pressable
 			accessibilityRole="button"
 			accessibilityLabel={label}
+			accessibilityState={{ disabled, selected }}
 			disabled={disabled}
 			onPress={onPress}
-			style={({ pressed }) => ({
-				width: 46,
-				height: 46,
-				borderRadius: 23,
-				backgroundColor: glass,
-				alignItems: "center",
-				justifyContent: "center",
-				opacity: disabled ? 0.45 : pressed ? 0.75 : 1,
-			})}
+			android_ripple={{ color: "#FFFFFF26", borderless: false }}
+			style={[styles.control, selected && styles.controlSelected]}
 		>
-			<Ionicons name={icon} color={white} size={22} />
+			<Ionicons
+				name={icon}
+				color={selected ? "#151820" : disabled ? "#ADB2BF" : white}
+				size={21}
+			/>
+		</Pressable>
+	);
+}
+
+function Shutter({
+	ready,
+	taking,
+	recording,
+	onPhoto,
+	onHold,
+	onRelease,
+}: {
+	ready: boolean;
+	taking: boolean;
+	recording: boolean;
+	onPhoto: () => void;
+	onHold: () => void;
+	onRelease: () => void;
+}) {
+	const pressed = useSharedValue(0);
+	const video = useSharedValue(0);
+	useEffect(() => {
+		video.value = withTiming(recording ? 1 : 0, { duration: 160 });
+	}, [recording, video]);
+	const ring = useAnimatedStyle(() => ({
+		borderColor: interpolateColor(video.value, [0, 1], [white, recordingRed]),
+		transform: [{ scale: 1 - pressed.value * 0.07 + video.value * 0.05 }],
+	}));
+	const disc = useAnimatedStyle(() => ({
+		backgroundColor: interpolateColor(
+			video.value,
+			[0, 1],
+			[white, recordingRed],
+		),
+		borderRadius: interpolate(video.value, [0, 1], [31, 13]),
+		transform: [{ scale: interpolate(video.value, [0, 1], [1, 0.57]) }],
+	}));
+	return (
+		<Pressable
+			accessibilityRole="button"
+			accessibilityLabel="Take photo"
+			accessibilityHint="Touch and hold to record video, then release to stop"
+			accessibilityState={{ busy: taking, disabled: !ready && !taking }}
+			disabled={!ready && !taking}
+			delayLongPress={holdDelay}
+			onPressIn={() => {
+				pressed.value = withTiming(1, { duration: 75 });
+			}}
+			onPressOut={() => {
+				pressed.value = withSpring(0, { damping: 16, stiffness: 260 });
+				onRelease();
+			}}
+			onPress={onPhoto}
+			onLongPress={onHold}
+			style={styles.shutterTouch}
+		>
+			<Animated.View
+				pointerEvents="none"
+				style={[
+					styles.shutterRing,
+					!ready && !taking && styles.shutterWaiting,
+					ring,
+				]}
+			>
+				<Animated.View style={[styles.shutterDisc, disc]} />
+			</Animated.View>
 		</Pressable>
 	);
 }
@@ -90,6 +165,7 @@ export default function WaveCamera({
 	const [ready, setReady] = useState(false);
 	const [taking, setTaking] = useState(false);
 	const [recording, setRecording] = useState(false);
+	const [finishing, setFinishing] = useState(false);
 	const [seconds, setSeconds] = useState(0);
 	const [message, setMessage] = useState("");
 	const camera = useRef<CameraView>(null);
@@ -115,6 +191,7 @@ export default function WaveCamera({
 				setReady(false);
 				setTaking(false);
 				setRecording(false);
+				setFinishing(false);
 				setVideoMode(isIOS);
 				setLive(false);
 			}
@@ -151,6 +228,7 @@ export default function WaveCamera({
 		if (!present.current || !active.current) return;
 		setTaking(false);
 		setRecording(false);
+		setFinishing(false);
 		if (!isIOS) {
 			setReady(false);
 			setVideoMode(false);
@@ -274,6 +352,7 @@ export default function WaveCamera({
 		const current = capture.current;
 		if (!current || current.released) return;
 		current.released = true;
+		setFinishing(true);
 		if (current.started) finishOnFirstFrame(current);
 	};
 	const cameraReady = () => {
@@ -300,6 +379,17 @@ export default function WaveCamera({
 		}
 	};
 	const elapsed = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+	const top = Math.max(insets.top, 12) + 10;
+	const bottom = Math.max(insets.bottom, 16) + 20;
+	const shutterHint = recording
+		? finishing
+			? "Saving video…"
+			: "Release to finish"
+		: taking
+			? "Taking photo…"
+			: ready
+				? "Tap for photo · Hold for video"
+				: "Opening camera…";
 	return (
 		<Modal
 			visible
@@ -310,7 +400,7 @@ export default function WaveCamera({
 			navigationBarTranslucent
 		>
 			<StatusBar style="light" />
-			<View style={{ flex: 1, backgroundColor: "#08090C" }}>
+			<View style={styles.screen}>
 				{permission?.granted && live && (
 					<CameraView
 						key={facing}
@@ -337,38 +427,24 @@ export default function WaveCamera({
 							setSeconds(Math.floor(duration));
 							if (current.released && current.durationMs > 0) stop(current);
 						}}
-						style={StyleSheet.absoluteFill}
+						style={styles.preview}
 					/>
 				)}
-				<View
-					pointerEvents="box-none"
-					style={{
-						flex: 1,
-						paddingTop: insets.top + 10,
-						paddingBottom: insets.bottom + 18,
-						paddingHorizontal: 20,
-					}}
-				>
-					<View className="flex-row items-center justify-between">
+				<View pointerEvents="box-none" style={styles.overlay}>
+					<View pointerEvents="box-none" style={[styles.toolbar, { top }]}>
 						<Control icon="close" label="Close camera" onPress={close} />
-						{recording && (
-							<View className="rounded-full bg-black/70 px-4 py-2">
-								<Text
-									variant="label"
-									style={{ color: white, fontVariant: ["tabular-nums"] }}
-								>
-									● {elapsed}
-								</Text>
-							</View>
-						)}
-						{permission?.granted ? (
-							<View className="flex-row gap-2">
+						{permission?.granted && (
+							<View style={styles.tools}>
 								{facing === "back" && (
 									<Control
 										icon={torch ? "flash" : "flash-off-outline"}
 										label={torch ? "Turn light off" : "Turn light on"}
+										selected={torch}
 										disabled={!ready || taking}
-										onPress={() => setTorch((value) => !value)}
+										onPress={() => {
+											haptics.tap();
+											setTorch((value) => !value);
+										}}
 									/>
 								)}
 								<Control
@@ -382,112 +458,192 @@ export default function WaveCamera({
 									label="Flip camera"
 									disabled={!ready || taking}
 									onPress={() => {
+										haptics.tap();
 										setReady(false);
 										setMessage("");
 										setFacing((value) => (value === "back" ? "front" : "back"));
 									}}
 								/>
 							</View>
-						) : (
-							<View />
 						)}
 					</View>
-
-					{permission && !permission.granted ? (
-						<View className="flex-1 items-center justify-center gap-4 px-7">
-							<Ionicons name="camera-outline" size={34} color={white} />
-							<Text
-								variant="title"
-								style={{ color: white, textAlign: "center" }}
-							>
-								Camera access
-							</Text>
-							<Text
-								variant="caption"
-								style={{ color: "#C8CED8", textAlign: "center" }}
-							>
-								Allow camera access to take a photo or record a video in Wave.
-							</Text>
-							<Pressable
-								accessibilityRole="button"
-								onPress={() =>
-									void (
-										permission.canAskAgain
-											? requestCamera()
-											: Linking.openSettings()
-									).catch(() => setMessage("Couldn’t open camera permissions."))
-								}
-								style={{
-									backgroundColor: white,
-									borderRadius: 24,
-									paddingVertical: 12,
-									paddingHorizontal: 20,
-								}}
-							>
-								<Text variant="label" style={{ color: "#13171D" }}>
-									{permission.canAskAgain ? "Allow camera" : "Open Settings"}
-								</Text>
-							</Pressable>
-						</View>
-					) : (
-						<View pointerEvents="none" className="flex-1 justify-center">
-							{!ready && !taking && !message && (
-								<ActivityIndicator color={white} />
-							)}
-						</View>
-					)}
-
-					{!!message && (
-						<Text
-							variant="caption"
-							accessibilityLiveRegion="polite"
-							style={{
-								color: white,
-								backgroundColor: glass,
-								borderRadius: 12,
-								textAlign: "center",
-								padding: 8,
-								marginBottom: 10,
-							}}
+					{recording && (
+						<View
+							pointerEvents="none"
+							style={[styles.recordingHeader, { top: top + 58 }]}
 						>
-							{message}
-						</Text>
-					)}
-					{permission?.granted && (
-						<View className="items-center">
-							<Pressable
-								accessibilityRole="button"
-								accessibilityLabel="Take photo"
-								accessibilityHint="Touch and hold to record a video"
-								disabled={!ready && !taking}
-								delayLongPress={holdDelay}
-								onPress={() => void snap()}
-								onLongPress={armVideo}
-								onPressOut={release}
-								style={({ pressed }) => ({
-									width: 78,
-									height: 78,
-									padding: 5,
-									borderRadius: 39,
-									borderWidth: 3,
-									borderColor: recording ? "#FF596E" : white,
-									backgroundColor: glass,
-									opacity: !ready && !taking ? 0.5 : 1,
-									transform: [{ scale: pressed && !recording ? 0.94 : 1 }],
-								})}
-							>
-								<View
-									style={{
-										flex: 1,
-										borderRadius: 40,
-										backgroundColor: recording ? "#FF596E" : white,
-									}}
-								/>
-							</Pressable>
+							<View style={styles.timer}>
+								<View style={styles.recordingDot} />
+								<Text variant="label" style={styles.time}>
+									{elapsed}
+								</Text>
+							</View>
 						</View>
 					)}
+					{permission && !permission.granted && (
+						<View pointerEvents="box-none" style={styles.permissionArea}>
+							<View style={styles.permissionCard}>
+								<Ionicons name="camera-outline" size={30} color={white} />
+								<Text variant="title" style={styles.centeredText}>
+									Camera access
+								</Text>
+								<Text variant="caption" style={styles.centeredText}>
+									Allow camera access to take a photo or record a video in Wave.
+								</Text>
+								<Pressable
+									accessibilityRole="button"
+									onPress={() =>
+										void (
+											permission.canAskAgain
+												? requestCamera()
+												: Linking.openSettings()
+										).catch(() =>
+											setMessage("Couldn’t open camera permissions."),
+										)
+									}
+									style={styles.permissionButton}
+								>
+									<Text variant="label" style={styles.darkText}>
+										{permission.canAskAgain ? "Allow camera" : "Open Settings"}
+									</Text>
+								</Pressable>
+							</View>
+						</View>
+					)}
+					<View pointerEvents="box-none" style={[styles.footer, { bottom }]}>
+						{permission?.granted !== false && (
+							<Shutter
+								ready={ready}
+								taking={taking}
+								recording={recording}
+								onPhoto={() => void snap()}
+								onHold={armVideo}
+								onRelease={release}
+							/>
+						)}
+						{(message || permission?.granted !== false) && (
+							<View pointerEvents="none" style={styles.footerLabel}>
+								{!ready && !taking && !message && (
+									<ActivityIndicator size="small" color={white} />
+								)}
+								<Text
+									variant="caption"
+									style={styles.centeredText}
+									accessibilityLiveRegion={message ? "polite" : "none"}
+								>
+									{message || shutterHint}
+								</Text>
+							</View>
+						)}
+					</View>
 				</View>
 			</View>
 		</Modal>
 	);
 }
+
+const styles = StyleSheet.create({
+	screen: { flex: 1, backgroundColor: "#08090C" },
+	preview: StyleSheet.absoluteFill,
+	overlay: { ...StyleSheet.absoluteFill, zIndex: 1 },
+	toolbar: {
+		position: "absolute",
+		left: 16,
+		right: 16,
+		flexDirection: "row",
+		alignItems: "center",
+		justifyContent: "space-between",
+	},
+	tools: { flexDirection: "row", gap: 8 },
+	control: {
+		width: 44,
+		height: 44,
+		borderRadius: 22,
+		borderWidth: 1,
+		borderColor: "#FFFFFF40",
+		backgroundColor: glass,
+		alignItems: "center",
+		justifyContent: "center",
+		overflow: "hidden",
+	},
+	controlSelected: { backgroundColor: white, borderColor: white },
+	recordingHeader: {
+		position: "absolute",
+		left: 0,
+		right: 0,
+		alignItems: "center",
+	},
+	timer: {
+		flexDirection: "row",
+		alignItems: "center",
+		gap: 7,
+		backgroundColor: glass,
+		borderColor: "#FFFFFF33",
+		borderWidth: 1,
+		borderRadius: 20,
+		paddingHorizontal: 12,
+		paddingVertical: 6,
+	},
+	recordingDot: {
+		width: 8,
+		height: 8,
+		borderRadius: 4,
+		backgroundColor: recordingRed,
+	},
+	time: { color: white, fontVariant: ["tabular-nums"] },
+	permissionArea: {
+		...StyleSheet.absoluteFill,
+		justifyContent: "center",
+		paddingHorizontal: 26,
+	},
+	permissionCard: {
+		alignItems: "center",
+		gap: 12,
+		padding: 20,
+		borderRadius: 22,
+		backgroundColor: glass,
+	},
+	permissionButton: {
+		backgroundColor: white,
+		borderRadius: 24,
+		paddingVertical: 12,
+		paddingHorizontal: 20,
+	},
+	footer: { position: "absolute", left: 16, right: 16, alignItems: "center" },
+	shutterTouch: {
+		width: 96,
+		height: 96,
+		alignItems: "center",
+		justifyContent: "center",
+	},
+	shutterRing: {
+		width: 84,
+		height: 84,
+		borderRadius: 42,
+		borderWidth: 3,
+		borderColor: white,
+		backgroundColor: glass,
+		alignItems: "center",
+		justifyContent: "center",
+	},
+	shutterWaiting: { opacity: 0.75 },
+	shutterDisc: {
+		width: 62,
+		height: 62,
+		borderRadius: 31,
+		backgroundColor: white,
+	},
+	footerLabel: {
+		flexDirection: "row",
+		alignItems: "center",
+		gap: 6,
+		maxWidth: "100%",
+		marginTop: 4,
+		borderRadius: 16,
+		backgroundColor: glass,
+		paddingHorizontal: 11,
+		paddingVertical: 5,
+	},
+	centeredText: { color: white, textAlign: "center", flexShrink: 1 },
+	darkText: { color: "#151820" },
+});
