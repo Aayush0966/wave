@@ -22,20 +22,15 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/ui/Text";
 import { capturedMedia, type PickedMedia } from "@/lib/chat-media";
 import { haptics } from "@/lib/haptics";
-import { useTheme } from "@/lib/theme";
 
-const presets = [
-	{ id: "standard", label: "Standard", video: "1080p", bitrate: 8_000_000 },
-	{ id: "night", label: "Low light", video: "1080p", bitrate: 8_000_000 },
-	{ id: "data", label: "Data saver", video: "720p", bitrate: 4_000_000 },
-] as const;
-
-type Capture = {
-	kind: "preparing" | "recording";
-	hold: boolean;
+type Recording = {
+	started: boolean;
 	released: boolean;
+	stopped: boolean;
 	durationMs: number;
 };
+const isIOS = Platform.OS === "ios";
+const holdDelay = 200;
 const white = "#FFFFFF";
 const glass = "rgba(0,0,0,0.6)";
 
@@ -84,50 +79,49 @@ export default function WaveCamera({
 	onClose: () => void;
 	onCapture: (media: PickedMedia) => void;
 }) {
-	const { colors } = useTheme();
 	const insets = useSafeAreaInsets();
 	const [permission, requestCamera] = useCameraPermissions();
-	const [, requestMicrophone, readMicrophone] = useMicrophonePermissions();
+	const [microphone, requestMicrophone] = useMicrophonePermissions();
 	const [facing, setFacing] = useState<CameraType>("back");
-	const [preset, setPreset] = useState<(typeof presets)[number]>(presets[0]);
-	const [mode, setMode] = useState<"picture" | "video">("picture");
+	const [videoMode, setVideoMode] = useState(isIOS);
+	const [torch, setTorch] = useState(false);
 	const [muted, setMuted] = useState(false);
 	const [live, setLive] = useState(true);
 	const [ready, setReady] = useState(false);
 	const [taking, setTaking] = useState(false);
-	const [duration, setDuration] = useState(0);
+	const [recording, setRecording] = useState(false);
+	const [seconds, setSeconds] = useState(0);
 	const [message, setMessage] = useState("");
 	const camera = useRef<CameraView>(null);
-	const capture = useRef<Capture | null>(null);
+	const capture = useRef<Recording | null>(null);
 	const photo = useRef(false);
 	const present = useRef(true);
 	const active = useRef(true);
-	const stopFallback = useRef<ReturnType<typeof setTimeout> | undefined>(
-		undefined,
-	);
+	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 	const openPermission = useRef(requestCamera);
 	openPermission.current = requestCamera;
 
 	useEffect(() => {
 		present.current = true;
 		const subscription = AppState.addEventListener("change", (state) => {
-			active.current = state === "active";
 			if (state === "active") {
+				active.current = true;
 				setLive(true);
-				return;
-			}
-			camera.current?.stopRecording();
-			// Keep Expo's camera mounted while a system permission dialog is on screen.
-			if (state === "background") {
+			} else if (state === "background") {
+				active.current = false;
+				clearTimeout(timer.current);
+				capture.current = null;
+				camera.current?.stopRecording();
 				setReady(false);
+				setTaking(false);
+				setRecording(false);
+				setVideoMode(isIOS);
 				setLive(false);
 			}
 		});
-		const mountedCamera = () => camera.current;
 		return () => {
 			present.current = false;
-			clearTimeout(stopFallback.current);
-			mountedCamera()?.stopRecording();
+			clearTimeout(timer.current);
 			subscription.remove();
 		};
 	}, []);
@@ -151,14 +145,17 @@ export default function WaveCamera({
 		camera.current?.stopRecording();
 		onClose();
 	};
-	const reset = (error?: string) => {
+	const resetVideo = (error?: string) => {
 		capture.current = null;
-		clearTimeout(stopFallback.current);
-		if (!present.current) return;
+		clearTimeout(timer.current);
+		if (!present.current || !active.current) return;
 		setTaking(false);
-		setReady(false);
-		setMode("picture");
-		setMessage(error ?? "");
+		setRecording(false);
+		if (!isIOS) {
+			setReady(false);
+			setVideoMode(false);
+		}
+		if (error !== undefined) setMessage(error);
 	};
 	const save = (uri: string, kind: "image" | "video", durationMs?: number) => {
 		if (!present.current || !active.current) {
@@ -180,7 +177,14 @@ export default function WaveCamera({
 		}
 	};
 	const snap = async () => {
-		if (!ready || photo.current || capture.current || !camera.current) return;
+		if (
+			!ready ||
+			!active.current ||
+			photo.current ||
+			capture.current ||
+			!camera.current
+		)
+			return;
 		photo.current = true;
 		setTaking(true);
 		setMessage("");
@@ -194,101 +198,113 @@ export default function WaveCamera({
 			if (present.current) setMessage("Couldn’t take the photo. Try again.");
 		} finally {
 			photo.current = false;
-			if (present.current) setTaking(false);
+			if (present.current && active.current) setTaking(false);
 		}
 	};
-	const armVideo = async (hold: boolean) => {
-		if (!ready || photo.current || capture.current) return;
-		const current: Capture = {
-			kind: "preparing",
-			hold,
+	const stop = (current: Recording) => {
+		if (capture.current !== current || current.stopped) return;
+		current.stopped = true;
+		clearTimeout(timer.current);
+		camera.current?.stopRecording();
+	};
+	const finishOnFirstFrame = (current: Recording) => {
+		if (current.durationMs > 0) stop(current);
+		else {
+			// Give the recorder time to produce a frame if the shutter was released
+			// during setup. On normal holds, recording stops on release.
+			clearTimeout(timer.current);
+			timer.current = setTimeout(() => stop(current), 350);
+		}
+	};
+	const startVideo = async (current: Recording) => {
+		const view = camera.current;
+		if (!view || current.started || !present.current || !active.current) return;
+		clearTimeout(timer.current);
+		current.started = true;
+		try {
+			const promise = view.recordAsync({
+				maxDuration: 5 * 60,
+				maxFileSize: 500 * 1024 * 1024,
+				progressUpdateInterval: 0.1,
+				...(isIOS && { codec: "avc1" as const }),
+			});
+			if (current.released) finishOnFirstFrame(current);
+			const result = await promise;
+			if (capture.current !== current) {
+				if (result) deleteCapture(result.uri);
+				return;
+			}
+			if (result && save(result.uri, "video", current.durationMs || undefined))
+				return;
+			resetVideo(
+				result ? undefined : "Couldn’t record a video. Try holding longer.",
+			);
+		} catch {
+			if (capture.current === current)
+				resetVideo("Couldn’t record a video. Try again.");
+		}
+	};
+	const armVideo = () => {
+		if (!ready || !active.current || photo.current || capture.current) return;
+		const current: Recording = {
+			started: false,
 			released: false,
+			stopped: false,
 			durationMs: 0,
 		};
 		capture.current = current;
 		setTaking(true);
+		setRecording(true);
+		setSeconds(0);
 		setMessage("");
 		haptics.lift();
-		try {
-			if (!muted && !(await readMicrophone()).granted) {
-				const granted = (await requestMicrophone()).granted;
-				if (!present.current) return;
-				if (!granted) {
-					setMuted(true);
-					reset("Microphone off. You can record without sound.");
-				} else
-					reset(
-						hold
-							? "Hold again to record with sound."
-							: "Tap Record video again to start.",
-					);
-				setReady(true);
-				return;
-			}
-			if (!present.current || !active.current || current.released) {
-				capture.current = null;
-				if (present.current) setTaking(false);
-				return;
-			}
-			setDuration(0);
+		if (isIOS) {
+			void startVideo(current);
+		} else {
+			// CameraX switches its capture output in place, preserving the preview view.
 			setReady(false);
-			setMode("video");
-		} catch {
-			reset("Couldn’t start recording. Try again.");
-			setReady(true);
+			setVideoMode(true);
+			timer.current = setTimeout(() => {
+				if (capture.current === current && !current.started)
+					resetVideo("Couldn’t start recording. Try again.");
+			}, 4000);
 		}
 	};
 	const release = () => {
 		const current = capture.current;
-		if (!current) return;
+		if (!current || current.released) return;
 		current.released = true;
-		if (current.kind !== "recording") return;
-		if (current.durationMs > 0) camera.current?.stopRecording();
-		else {
-			clearTimeout(stopFallback.current);
-			stopFallback.current = setTimeout(
-				() => camera.current?.stopRecording(),
-				850,
-			);
-		}
+		if (current.started) finishOnFirstFrame(current);
 	};
-	const readyForCapture = async () => {
-		if (!present.current) return;
+	const cameraReady = () => {
+		if (!present.current || !active.current) return;
 		setReady(true);
 		const current = capture.current;
-		if (mode !== "video" || !current || current.kind !== "preparing") return;
-		if (current.released || !active.current || !camera.current) {
-			reset();
+		if (videoMode && current) void startVideo(current);
+	};
+	const soundOn = microphone?.granted === true && !muted;
+	const toggleSound = async () => {
+		if (microphone?.granted) {
+			setMuted((value) => !value);
 			return;
 		}
-		current.kind = "recording";
 		try {
-			const result = await camera.current.recordAsync({
-				maxDuration: 5 * 60,
-				maxFileSize: 500 * 1024 * 1024,
-				progressUpdateInterval: 0.2,
-				...(Platform.OS === "ios" && { codec: "avc1" as const }),
-			});
-			if (result && save(result.uri, "video", current.durationMs || undefined))
-				return;
-			reset(
-				result
-					? undefined
-					: "Couldn’t record a video. Try holding a little longer.",
-			);
+			if (microphone?.canAskAgain === false) await Linking.openSettings();
+			else if ((await requestMicrophone()).granted) setMuted(false);
+			else if (present.current)
+				setMessage(
+					"Recording without sound. Enable microphone access for sound.",
+				);
 		} catch {
-			reset("Couldn’t record a video. Try again.");
+			if (present.current) setMessage("Couldn’t open microphone permissions.");
 		}
 	};
-
-	const recording = mode === "video";
-	const seconds = Math.floor(duration / 1000);
 	const elapsed = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 	return (
 		<Modal
 			visible
 			onRequestClose={close}
-			animationType="fade"
+			animationType="none"
 			presentationStyle="fullScreen"
 			statusBarTranslucent
 			navigationBarTranslucent
@@ -297,28 +313,29 @@ export default function WaveCamera({
 			<View style={{ flex: 1, backgroundColor: "#08090C" }}>
 				{permission?.granted && live && (
 					<CameraView
-						key={`${facing}:${mode}`}
+						key={facing}
 						ref={camera}
 						facing={facing}
-						mode={mode}
+						mode={videoMode ? "video" : "picture"}
 						mirror={facing === "front"}
-						mute={muted}
-						enableTorch={preset.id === "night" && facing === "back"}
-						videoQuality={preset.video}
-						videoBitrate={preset.bitrate}
-						onCameraReady={() => void readyForCapture()}
-						onMountError={() =>
-							reset("Camera unavailable. Close it and try again.")
-						}
+						mute={!soundOn}
+						animateShutter={false}
+						enableTorch={torch && facing === "back"}
+						videoQuality="720p"
+						videoBitrate={4_000_000}
+						onCameraReady={cameraReady}
+						onMountError={() => {
+							setReady(false);
+							if (capture.current)
+								resetVideo("Camera unavailable. Close it and try again.");
+							else setMessage("Camera unavailable. Close it and try again.");
+						}}
 						onRecordingProgress={({ duration }) => {
 							const current = capture.current;
-							if (!current || current.kind !== "recording") return;
+							if (!current?.started || current.stopped) return;
 							current.durationMs = Math.round(duration * 1000);
-							setDuration(current.durationMs);
-							if (current.released && current.durationMs > 0) {
-								clearTimeout(stopFallback.current);
-								camera.current?.stopRecording();
-							}
+							setSeconds(Math.floor(duration));
+							if (current.released && current.durationMs > 0) stop(current);
 						}}
 						style={StyleSheet.absoluteFill}
 					/>
@@ -334,30 +351,46 @@ export default function WaveCamera({
 				>
 					<View className="flex-row items-center justify-between">
 						<Control icon="close" label="Close camera" onPress={close} />
-						<View
-							style={{
-								backgroundColor: glass,
-								borderRadius: 18,
-								paddingHorizontal: 14,
-								paddingVertical: 7,
-							}}
-						>
-							<Text
-								variant="label"
-								style={{ color: white, fontVariant: ["tabular-nums"] }}
-							>
-								{recording ? `●  ${elapsed}` : "Camera"}
-							</Text>
-						</View>
-						<Control
-							icon={muted ? "mic-off-outline" : "mic-outline"}
-							label={muted ? "Enable video sound" : "Mute video sound"}
-							disabled={taking}
-							onPress={() => {
-								haptics.tap();
-								setMuted(!muted);
-							}}
-						/>
+						{recording && (
+							<View className="rounded-full bg-black/70 px-4 py-2">
+								<Text
+									variant="label"
+									style={{ color: white, fontVariant: ["tabular-nums"] }}
+								>
+									● {elapsed}
+								</Text>
+							</View>
+						)}
+						{permission?.granted ? (
+							<View className="flex-row gap-2">
+								{facing === "back" && (
+									<Control
+										icon={torch ? "flash" : "flash-off-outline"}
+										label={torch ? "Turn light off" : "Turn light on"}
+										disabled={!ready || taking}
+										onPress={() => setTorch((value) => !value)}
+									/>
+								)}
+								<Control
+									icon={soundOn ? "mic-outline" : "mic-off-outline"}
+									label={soundOn ? "Mute video sound" : "Enable video sound"}
+									disabled={!ready || taking}
+									onPress={() => void toggleSound()}
+								/>
+								<Control
+									icon="camera-reverse-outline"
+									label="Flip camera"
+									disabled={!ready || taking}
+									onPress={() => {
+										setReady(false);
+										setMessage("");
+										setFacing((value) => (value === "back" ? "front" : "back"));
+									}}
+								/>
+							</View>
+						) : (
+							<View />
+						)}
 					</View>
 
 					{permission && !permission.granted ? (
@@ -398,7 +431,9 @@ export default function WaveCamera({
 						</View>
 					) : (
 						<View pointerEvents="none" className="flex-1 justify-center">
-							{!ready && !message && <ActivityIndicator color={white} />}
+							{!ready && !taking && !message && (
+								<ActivityIndicator color={white} />
+							)}
 						</View>
 					)}
 
@@ -419,108 +454,36 @@ export default function WaveCamera({
 						</Text>
 					)}
 					{permission?.granted && (
-						<View className="items-center gap-3">
-							<View accessibilityRole="radiogroup" className="flex-row gap-2">
-								{presets.map((choice) => (
-									<Pressable
-										key={choice.id}
-										accessibilityRole="radio"
-										accessibilityState={{
-											checked: choice.id === preset.id,
-											disabled: taking,
-										}}
-										disabled={taking}
-										onPress={() => {
-											haptics.tap();
-											setPreset(choice);
-										}}
-										style={{
-											backgroundColor: choice.id === preset.id ? white : glass,
-											borderRadius: 18,
-											minHeight: 36,
-											justifyContent: "center",
-											paddingHorizontal: 12,
-										}}
-									>
-										<Text
-											variant="meta"
-											style={{
-												color: choice.id === preset.id ? "#171A22" : white,
-											}}
-										>
-											{choice.label}
-										</Text>
-									</Pressable>
-								))}
-							</View>
-							<View className="w-full flex-row items-center justify-evenly">
-								<Control
-									icon={recording ? "stop" : "videocam-outline"}
-									label={recording ? "Stop video" : "Record video"}
-									disabled={!recording && (!ready || taking)}
-									onPress={() => (recording ? release() : void armVideo(false))}
-								/>
-								<Pressable
-									accessibilityRole="button"
-									accessibilityLabel="Take photo"
-									accessibilityHint="Touch and hold to record a video"
-									disabled={!ready && !taking}
-									delayLongPress={230}
-									onPress={() => {
-										if (!recording) void snap();
-									}}
-									onLongPress={() => void armVideo(true)}
-									onPressOut={release}
-									style={({ pressed }) => ({
-										width: 78,
-										height: 78,
-										padding: 5,
-										borderRadius: 39,
-										borderWidth: 3,
-										borderColor: recording ? "#FF596E" : white,
-										backgroundColor: glass,
-										transform: [{ scale: pressed && !recording ? 0.94 : 1 }],
-									})}
-								>
-									<View
-										style={{
-											flex: 1,
-											borderRadius: recording ? 18 : 40,
-											backgroundColor: recording
-												? "#FF596E"
-												: ready
-													? white
-													: colors.accent,
-										}}
-									/>
-								</Pressable>
-								<Control
-									icon="camera-reverse-outline"
-									label="Flip camera"
-									disabled={!ready || taking}
-									onPress={() => {
-										haptics.tap();
-										setReady(false);
-										setFacing((value) => (value === "back" ? "front" : "back"));
-									}}
-								/>
-							</View>
-							<Text
-								variant="caption"
-								style={{
-									color: white,
+						<View className="items-center">
+							<Pressable
+								accessibilityRole="button"
+								accessibilityLabel="Take photo"
+								accessibilityHint="Touch and hold to record a video"
+								disabled={!ready && !taking}
+								delayLongPress={holdDelay}
+								onPress={() => void snap()}
+								onLongPress={armVideo}
+								onPressOut={release}
+								style={({ pressed }) => ({
+									width: 78,
+									height: 78,
+									padding: 5,
+									borderRadius: 39,
+									borderWidth: 3,
+									borderColor: recording ? "#FF596E" : white,
 									backgroundColor: glass,
-									borderRadius: 16,
-									paddingHorizontal: 10,
-									paddingVertical: 5,
-								}}
+									opacity: !ready && !taking ? 0.5 : 1,
+									transform: [{ scale: pressed && !recording ? 0.94 : 1 }],
+								})}
 							>
-								{recording
-									? capture.current?.hold
-										? "Release to finish"
-										: "Tap Stop to finish"
-									: "Tap for photo · Hold for video"}
-							</Text>
+								<View
+									style={{
+										flex: 1,
+										borderRadius: 40,
+										backgroundColor: recording ? "#FF596E" : white,
+									}}
+								/>
+							</Pressable>
 						</View>
 					)}
 				</View>

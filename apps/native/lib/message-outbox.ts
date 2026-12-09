@@ -268,7 +268,7 @@ function showPendingMessage(item: Submission) {
 		reacts: [],
 		deletedBy: [],
 		MessageAttachment:
-			file?.kind === "image"
+			file && file.kind !== "audio"
 				? [
 						{
 							id: tempId,
@@ -292,8 +292,8 @@ function showPendingMessage(item: Submission) {
 export async function sendSubmission(item: Submission) {
 	const box = active;
 	if (!box) throw new Error("Wave is still preparing the outbox");
-	const pendingShown = online && !item.file && !item.editId;
-	// Text can appear immediately. Persist it before starting network delivery.
+	const pendingShown = online && !item.editId;
+	// Preview the message while the outbox prepares the attachment for delivery.
 	if (pendingShown) showPendingMessage(item);
 	const discardPreview = () => {
 		if (pendingShown)

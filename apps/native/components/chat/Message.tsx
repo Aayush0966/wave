@@ -98,7 +98,8 @@ export function MessageBubble({
 	const isSending = message.id.startsWith("temp-");
 	const emojiOnly = !hasMedia && !unsent && isEmojiMessage(message.content);
 	const unframed = isPhoto || emojiOnly || isSticker;
-	const ownBubble = own && !unframed;
+	const photoCaption = isPhoto && !!message.content?.trim();
+	const ownBubble = own && (!unframed || photoCaption);
 	const metaColor = ownBubble ? colors.bubbleOwnForeground : colors.muted;
 
 	if (unsent)
@@ -213,6 +214,7 @@ export function MessageBubble({
 						kind={message.messageType}
 						pending={isSending}
 						clientMessageId={message.clientMessageId}
+						alignEnd={own}
 						onImageLongPress={onImageLongPress}
 						alt={message.content || "Shared image"}
 						foreground={own ? colors.bubbleOwnForeground : colors.foreground}
@@ -220,9 +222,21 @@ export function MessageBubble({
 				)}
 			<View
 				style={{
-					paddingHorizontal: hasMedia ? 10 : 14,
-					paddingTop: message.content && !isLocation ? (hasMedia ? 6 : 9) : 4,
-					paddingBottom: hasMedia ? 4 : 8,
+					paddingHorizontal: hasMedia && !photoCaption ? 10 : 14,
+					paddingTop:
+						message.content && !isLocation
+							? photoCaption || !hasMedia
+								? 9
+								: 6
+							: 4,
+					paddingBottom: hasMedia && !photoCaption ? 4 : 8,
+					...(photoCaption && {
+						alignSelf: own ? "flex-end" : "flex-start",
+						marginTop: 3,
+						borderRadius: big,
+						backgroundColor: own ? colors.bubbleOwn : colors.raised,
+						...corners,
+					}),
 				}}
 			>
 				{message.messageType === "CALL" ? (
