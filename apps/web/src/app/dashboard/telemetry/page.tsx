@@ -1,7 +1,8 @@
+import { prisma } from "@wave/db";
 import { redirect } from "next/navigation";
+import ErrorReportList from "@/components/dashboard/ErrorReportList";
 import PageContent from "@/components/dashboard/PageContent";
 import { getServerSession } from "@/lib/trpc-server";
-import { prisma } from "@wave/db";
 
 /**
  * Telemetry dashboard: which build every user is on, and recent app
@@ -92,8 +93,7 @@ export default async function TelemetryPage() {
 					<ul className="divide-y divide-gray-100 dark:divide-gray-700/60">
 						{versions.map((version) => {
 							const behind =
-								manifest !== null &&
-								version.versionCode < manifest.versionCode;
+								manifest !== null && version.versionCode < manifest.versionCode;
 							return (
 								<li
 									key={`${version.userId}-${version.platform}`}
@@ -116,21 +116,21 @@ export default async function TelemetryPage() {
 									{behind ? (
 										<span className="shrink-0 rounded-full bg-amber-500/10 px-2 py-0.5 text-amber-600 text-xs dark:text-amber-400">
 											Behind
-											</span>
+										</span>
 									) : (
 										<span className="shrink-0 rounded-full bg-emerald-500/10 px-2 py-0.5 text-emerald-600 text-xs dark:text-emerald-400">
 											Latest
 										</span>
 									)}
 								</li>
-								);
-							})}
+							);
+						})}
 					</ul>
 				) : (
 					<div className="rounded-xl border border-gray-200 px-5 py-10 text-center dark:border-gray-700">
 						<p className="text-gray-500 text-sm dark:text-text-secondary">
-							No heartbeats yet. Builds appear here once users open the
-							new app version.
+							No heartbeats yet. Builds appear here once users open the new app
+							version.
 						</p>
 					</div>
 				)}
@@ -151,35 +151,12 @@ export default async function TelemetryPage() {
 								</span>
 							</li>
 						))}
-				</ul>
-			</section>
+					</ul>
+				</section>
 			)}
 			<section className="mt-8">
 				<h2 className="mb-3 font-medium text-sm">Recent error reports</h2>
-				{reports.length ? (
-					<ul className="divide-y divide-gray-100 dark:divide-gray-700/60">
-						{reports.map((report) => (
-							<li key={report.id} className="px-2 py-3">
-								<span className="block truncate font-medium text-sm">
-									{report.summary}
-								</span>
-								<span className="mt-1 block truncate text-gray-500 text-xs dark:text-text-secondary">
-									{report.user?.name || report.user?.username || "Signed out"}
-									{report.appVersion
-										? ` \u00b7 ${report.appVersion}${report.versionCode ? ` (${report.versionCode})` : ""}`
-										: ""}
-									{` \u00b7 ${report.entryCount} log entries \u00b7 ${formatTime(report.receivedAt)}`}
-								</span>
-							</li>
-						))}
-					</ul>
-				) : (
-					<div className="rounded-xl border border-gray-200 px-5 py-10 text-center dark:border-gray-700">
-						<p className="text-gray-500 text-sm dark:text-text-secondary">
-							No error reports yet.
-						</p>
-					</div>
-				)}
+				<ErrorReportList reports={reports} />
 			</section>
 		</PageContent>
 	);
