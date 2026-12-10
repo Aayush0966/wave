@@ -635,7 +635,15 @@ export default function WaveCamera({
 									<View style={isAndroid ? framing : styles.preview}>
 										{(!isAndroid || framing.width > 0) && (
 											<CameraView
-												key={facing}
+												// No key={facing} here on purpose: expo-camera
+												// switches lenses in place via the facing prop
+												// (the native view re-binds the camera when the
+												// prop changes). Forcing a remount with a key
+												// destroys the native view while its CameraX
+												// session is still tearing down, and the new
+												// session can stall without ever firing
+												// onCameraReady — the front camera then sticks
+												// on "Opening camera..." forever.
 												ref={camera}
 												facing={facing}
 												zoom={zoom}
