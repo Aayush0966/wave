@@ -11,16 +11,27 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
+import android.os.SystemClock
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
+import com.google.android.gms.common.moduleinstall.ModuleAvailabilityResponse
+import com.google.android.gms.common.moduleinstall.ModuleInstall
+import com.google.android.gms.common.moduleinstall.ModuleInstallRequest
 import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.common.MlKitException
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
+import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
 import java.io.File
 import java.nio.ByteBuffer
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 internal class PhotoSticker : Record {
   @Field val emoji: String = ""
@@ -30,18 +41,40 @@ internal class PhotoSticker : Record {
 }
 
 class WaveMediaEditModule : Module() {
+  private val cutoutInstallLock = Any()
+  private var cutoutInstallStartedAt: Long? = null
+
   override fun definition() = ModuleDefinition {
     Name("WaveMediaEdit")
 
     // Expo AsyncFunction runs on a background queue, not on the UI thread.
+    AsyncFunction("prepareStickerCutout") {
+      prepareStickerCutout()
+    }
+
     AsyncFunction("cutoutSticker") { uri: String ->
-      val photo = readPhoto(localFile(uri), 1280)
+      val photo = try {
+        readPhoto(localFile(uri), 1280)
+      } catch (error: Exception) {
+        throw CodedException("ERR_STICKER_PHOTO_UNREADABLE", "Couldn’t open the photo.", error)
+      }
       try {
-        val options = SubjectSegmenterOptions.Builder().enableForegroundBitmap().build()
-        val segmenter = SubjectSegmentation.getClient(options)
+        val segmenter = stickerSegmenter()
         try {
-          val result = Tasks.await(segmenter.process(InputImage.fromBitmap(photo, 0)))
-          val foreground = requireNotNull(result.foregroundBitmap) { "No foreground was found." }
+          val result = try {
+            Tasks.await(segmenter.process(InputImage.fromBitmap(photo, 0)))
+          } catch (error: ExecutionException) {
+            val cause = error.cause as? MlKitException ?: throw error
+            throw when (cause.errorCode) {
+              MlKitException.UNAVAILABLE ->
+                CodedException("ERR_STICKER_MODEL_LOADING", "The cutout model isn’t ready.", cause)
+              MlKitException.UNSUPPORTED, MlKitException.UNIMPLEMENTED ->
+                CodedException("ERR_STICKER_UNSUPPORTED", "Cutouts aren’t supported on this device.", cause)
+              else -> cause
+            }
+          }
+          val foreground = result.foregroundBitmap
+            ?: throw CodedException("ERR_STICKER_NO_SUBJECT", "No distinct subject found.", null)
           try {
             saveForeground(foreground)
           } finally {
@@ -101,6 +134,63 @@ class WaveMediaEditModule : Module() {
     }
   }
 
+  private fun stickerSegmenter() = SubjectSegmentation.getClient(
+    SubjectSegmenterOptions.Builder().enableForegroundBitmap().build()
+  )
+
+  private fun prepareStickerCutout(): String {
+    val context = requireNotNull(appContext.reactContext)
+    when (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context)) {
+      ConnectionResult.SUCCESS -> Unit
+      ConnectionResult.SERVICE_UPDATING -> return "updating_services"
+      ConnectionResult.SERVICE_MISSING,
+      ConnectionResult.SERVICE_VERSION_UPDATE_REQUIRED,
+      ConnectionResult.SERVICE_DISABLED -> return "needs_services"
+      ConnectionResult.SERVICE_INVALID -> return "unsupported"
+      else -> return "setup_failed"
+    }
+    val client = ModuleInstall.getClient(context)
+    val segmenter = stickerSegmenter()
+    try {
+      val availability = Tasks.await(client.areModulesAvailable(segmenter), 4, TimeUnit.SECONDS)
+      if (availability.areModulesAvailable()) {
+        synchronized(cutoutInstallLock) { cutoutInstallStartedAt = null }
+        return "ready"
+      }
+      if (availability.availabilityStatus == ModuleAvailabilityResponse.AvailabilityStatus.STATUS_UNKNOWN_MODULE) {
+        return "unsupported"
+      }
+      val start = SystemClock.elapsedRealtime()
+      synchronized(cutoutInstallLock) {
+        // The install request itself completes before the download finishes.
+        // Keep one request in flight even if the user closes/reopens the editor.
+        if (cutoutInstallStartedAt?.let { start - it < 30_000 } == true) return "installing"
+        cutoutInstallStartedAt = start
+      }
+      try {
+        val request = ModuleInstallRequest.newBuilder().addApi(segmenter).build()
+        val install = Tasks.await(client.installModules(request), 4, TimeUnit.SECONDS)
+        if (install.areModulesAlreadyInstalled()) {
+          synchronized(cutoutInstallLock) { cutoutInstallStartedAt = null }
+          return "ready"
+        }
+      } catch (error: ExecutionException) {
+        synchronized(cutoutInstallLock) {
+          if (cutoutInstallStartedAt == start) cutoutInstallStartedAt = null
+        }
+        return "setup_failed"
+      }
+      return "installing"
+    } catch (error: TimeoutException) {
+      // The model or Play services may still become available on the next poll.
+      return "installing"
+    } catch (error: ExecutionException) {
+      return "setup_failed"
+    } finally {
+      segmenter.close()
+    }
+  }
+
   private fun temporaryFile(suffix: String): File {
     val context = requireNotNull(appContext.reactContext)
     return File.createTempFile("wave-edit-", suffix, context.cacheDir)
@@ -133,7 +223,9 @@ class WaveMediaEditModule : Module() {
         }
       }
     }
-    check(hasBackground && right >= left && bottom >= top) { "No distinct subject found." }
+    if (!hasBackground || right < left || bottom < top) {
+      throw CodedException("ERR_STICKER_NO_SUBJECT", "No distinct subject found.", null)
+    }
     val cropped = Bitmap.createBitmap(image, left, top, right - left + 1, bottom - top + 1)
     val output = temporaryFile(".png")
     try {

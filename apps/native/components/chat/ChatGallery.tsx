@@ -33,10 +33,12 @@ import { Text } from "@/components/ui/Text";
 import { useVideoThumbnail } from "@/hooks/useVideoThumbnail";
 import { type PickedMedia, readSelectedMedia } from "@/lib/chat-media";
 import {
+	createGalleryPager,
 	type GalleryAlbum,
 	type GalleryLocation,
 	galleryBack,
-	readGalleryPage,
+	groupGalleryAlbums,
+	matchesGalleryMode,
 } from "@/lib/gallery-albums";
 import { useTheme } from "@/lib/theme";
 
@@ -44,45 +46,103 @@ const pageSize = 48;
 const filters = ["All", "Photos", "Videos"] as const;
 type Filter = (typeof filters)[number];
 
+const gridGap = 5;
+const albumGap = 12;
+let coverQueue = Promise.resolve();
+
+function galleryQuery(
+	types: MediaType[],
+	albumId: string | null,
+	offset: number,
+	limit: number,
+) {
+	const query = new Query()
+		.within(AssetField.MEDIA_TYPE, types)
+		.orderBy({ key: AssetField.CREATION_TIME, ascending: false })
+		.limit(limit)
+		.offset(offset);
+	if (albumId !== null) query.album(new Album(albumId));
+	return query.exeForMetadata();
+}
+
+function GalleryThumbnail({
+	item,
+	enabled,
+	album = false,
+}: {
+	item?: AssetMetadata | null;
+	enabled: boolean;
+	album?: boolean;
+}) {
+	const { colors } = useTheme();
+	const video = item?.mediaType === MediaType.VIDEO;
+	const [failedId, setFailedId] = useState<string>();
+	const poster = useVideoThumbnail(item?.id ?? "", true, enabled && video);
+	const source = video ? poster : item ? { uri: item.id } : undefined;
+	return (
+		<View
+			pointerEvents="none"
+			className="absolute inset-0 items-center justify-center bg-raised"
+		>
+			<Ionicons
+				name={
+					album
+						? "images-outline"
+						: video
+							? "videocam-outline"
+							: "image-outline"
+				}
+				size={album ? 28 : 22}
+				color={colors.muted}
+			/>
+			{source && item && failedId !== item.id && (
+				<Image
+					source={source}
+					contentFit="cover"
+					recyclingKey={item.id}
+					cachePolicy="memory"
+					autoplay={false}
+					transition={120}
+					accessible={false}
+					onError={() => setFailedId(item.id)}
+					style={{ position: "absolute", inset: 0 }}
+				/>
+			)}
+		</View>
+	);
+}
+
 function GalleryTile({
 	item,
 	size,
+	preview,
 	disabled,
 	onPress,
 }: {
 	item: AssetMetadata;
 	size: number;
+	preview: boolean;
 	disabled: boolean;
 	onPress: () => void;
 }) {
-	const { colors } = useTheme();
 	const video = item.mediaType === MediaType.VIDEO;
-	const useNativeFrame = video && Platform.OS === "android";
-	const thumbnail = useVideoThumbnail(item.id, true, useNativeFrame);
 	return (
 		<Pressable
 			accessibilityRole="button"
 			accessibilityLabel={item.filename ?? (video ? "Video" : "Photo")}
+			accessibilityHint={video ? "Selects this video" : "Selects this photo"}
+			accessibilityState={{ disabled }}
 			disabled={disabled}
 			onPress={onPress}
-			style={{ width: size, height: size, margin: 2 }}
+			style={{ width: size, height: size }}
 			className="items-center justify-center overflow-hidden rounded-lg bg-raised active:opacity-70"
 		>
-			<Ionicons
-				name={video ? "videocam-outline" : "image-outline"}
-				size={22}
-				color={colors.muted}
-			/>
-			{(!useNativeFrame || thumbnail) && (
-				<Image
-					source={thumbnail ?? { uri: item.id }}
-					contentFit="cover"
-					recyclingKey={item.id}
-					style={{ position: "absolute", inset: 0 }}
-				/>
-			)}
+			<GalleryThumbnail item={item} enabled={preview} />
 			{video && (
-				<View className="absolute right-1 bottom-1 flex-row items-center gap-1 rounded-full bg-black/75 px-2 py-1">
+				<View
+					pointerEvents="none"
+					className="absolute right-1.5 bottom-1.5 flex-row items-center gap-1 rounded-md bg-black/70 px-1.5 py-1"
+				>
 					<Ionicons name="play" size={10} color="white" />
 					{item.duration != null && (
 						<Text variant="meta" style={{ color: "white" }}>
@@ -95,28 +155,125 @@ function GalleryTile({
 	);
 }
 
+function AlbumCard({
+	album,
+	width,
+	preview,
+	gifOnly,
+	photoOnly,
+	covers,
+	onPress,
+}: {
+	album: GalleryAlbum;
+	width: number;
+	preview: boolean;
+	gifOnly: boolean;
+	photoOnly: boolean;
+	covers: Map<string, AssetMetadata | null>;
+	onPress: () => void;
+}) {
+	const { colors } = useTheme();
+	const [cover, setCover] = useState(() => covers.get(album.id));
+	useEffect(() => {
+		if (!preview) return;
+		let active = true;
+		coverQueue = coverQueue
+			.then(async () => {
+				if (!active) return;
+				if (covers.has(album.id)) {
+					setCover(covers.get(album.id));
+					return;
+				}
+				let candidate: AssetMetadata | null = null;
+				for (const id of album.sourceIds) {
+					if (!active) return;
+					try {
+						const types =
+							gifOnly || photoOnly
+								? [MediaType.IMAGE]
+								: [MediaType.IMAGE, MediaType.VIDEO];
+						const assets = await galleryQuery(
+							types,
+							id,
+							0,
+							gifOnly || photoOnly ? 12 : 1,
+						);
+						candidate =
+							assets.find((asset) =>
+								matchesGalleryMode(asset.filename, { gifOnly, photoOnly }),
+							) ?? null;
+						if (candidate) break;
+					} catch {
+						// A read-only cover should not prevent opening any other bucket in this album.
+					}
+				}
+				if (active) {
+					covers.set(album.id, candidate);
+					setCover(candidate);
+				}
+			})
+			.catch(() => {});
+		return () => {
+			active = false;
+		};
+	}, [album, covers, gifOnly, photoOnly, preview]);
+	return (
+		<Pressable
+			accessibilityRole="button"
+			accessibilityLabel={album.title}
+			accessibilityHint="Opens this album"
+			onPress={onPress}
+			style={{ width }}
+			className="overflow-hidden rounded-md border border-border bg-raised active:opacity-70"
+		>
+			<View style={{ aspectRatio: 1.5 }} className="overflow-hidden bg-raised">
+				<GalleryThumbnail item={cover} enabled={preview} album />
+			</View>
+			<View className="min-h-12 flex-row items-center gap-2 bg-surface px-3 py-2">
+				<Text variant="label" className="flex-1" numberOfLines={2}>
+					{album.title}
+				</Text>
+				<Ionicons name="chevron-forward" size={15} color={colors.muted} />
+			</View>
+		</Pressable>
+	);
+}
+
+const previewArea = { itemVisiblePercentThreshold: 10, minimumViewTime: 80 };
+
+function useVisibleTiles<T>(id: (item: T) => string) {
+	const [shown, setShown] = useState<ReadonlySet<string>>(() => new Set());
+	const identity = useRef(id).current;
+	const viewable = useRef(
+		({ viewableItems }: { viewableItems: { item: T }[] }) => {
+			setShown(new Set(viewableItems.map(({ item }) => identity(item))));
+		},
+	).current;
+	return { shown, viewable };
+}
+
 function GalleryAlbums({
+	gifOnly,
+	photoOnly,
 	onOpen,
 	onRetry,
 }: {
+	gifOnly: boolean;
+	photoOnly: boolean;
 	onOpen: (album: GalleryAlbum) => void;
 	onRetry: () => void;
 }) {
-	const { height } = useWindowDimensions();
+	const { width, height } = useWindowDimensions();
 	const { colors } = useTheme();
 	const [albums, setAlbums] = useState<GalleryAlbum[]>();
 	const [failed, setFailed] = useState(false);
+	const covers = useRef(new Map<string, AssetMetadata | null>()).current;
+	const { shown, viewable } = useVisibleTiles<GalleryAlbum>((item) => item.id);
 	useEffect(() => {
 		let active = true;
 		void Album.getAlbumsMetadata()
 			.then((items) => {
-				if (!active) return;
-				setAlbums(
-					items.map(({ id, title }) => ({
-						id,
-						title: title || "Untitled album",
-					})),
-				);
+				if (active) setAlbums(groupGalleryAlbums(items));
 			})
 			.catch(() => {
 				if (active) setFailed(true);
@@ -128,23 +285,28 @@ function GalleryAlbums({
 	return (
 		<FlatList
 			data={albums ?? []}
+			numColumns={2}
 			keyExtractor={(item) => item.id}
+			initialNumToRender={6}
+			maxToRenderPerBatch={4}
+			windowSize={5}
+			viewabilityConfig={previewArea}
+			onViewableItemsChanged={viewable}
 			keyboardShouldPersistTaps="always"
-			style={{ height: height * 0.53 }}
+			showsVerticalScrollIndicator={false}
+			style={{ height: height * 0.55 }}
+			contentContainerStyle={{ paddingBottom: 8 }}
+			columnWrapperStyle={{ gap: albumGap, marginBottom: albumGap }}
 			renderItem={({ item }) => (
-				<Pressable
-					accessibilityRole="button"
-					accessibilityLabel={item.title}
-					accessibilityHint="Opens this album"
+				<AlbumCard
+					album={item}
+					width={Math.floor((width - 32 - albumGap) / 2)}
+					preview={shown.has(item.id)}
+					gifOnly={gifOnly}
+					photoOnly={photoOnly}
+					covers={covers}
 					onPress={() => onOpen(item)}
-					className="min-h-14 flex-row items-center gap-3 border-border border-b-hairline px-3 py-2 active:bg-raised"
-				>
-					<Ionicons name="folder-outline" size={23} color={colors.accent} />
-					<Text className="flex-1" numberOfLines={2}>
-						{item.title}
-					</Text>
-					<Ionicons name="chevron-forward" size={18} color={colors.muted} />
-				</Pressable>
+				/>
 			)}
 			ListEmptyComponent={
 				<View className="items-center gap-3 px-5 py-12">
@@ -159,7 +321,10 @@ function GalleryAlbums({
 							/>
 						</>
 					) : albums ? (
-						<Text variant="label">No albums found</Text>
+						<>
+							<Ionicons name="albums-outline" size={28} color={colors.muted} />
+							<Text variant="label">No albums found</Text>
+						</>
 					) : (
 						<ActivityIndicator
 							color={colors.accent}
@@ -174,14 +339,14 @@ function GalleryAlbums({
 
 function GalleryGrid({
 	filter,
-	albumId,
+	albumIds,
 	gifOnly,
 	photoOnly,
 	busy,
 	onPick,
 }: {
 	filter: Filter;
-	albumId: string | null;
+	albumIds: readonly string[] | null;
 	gifOnly: boolean;
 	photoOnly: boolean;
 	busy: boolean;
@@ -192,68 +357,66 @@ function GalleryGrid({
 	const [items, setItems] = useState<AssetMetadata[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [failed, setFailed] = useState(false);
-	const page = useRef({ offset: 0, more: true, loading: false, active: true });
+	const { shown, viewable } = useVisibleTiles<AssetMetadata>((item) => item.id);
+	const page = useRef<{
+		more: boolean;
+		loading: boolean;
+		active: boolean;
+		next: () => Promise<{ items: AssetMetadata[]; more: boolean }>;
+	}>(null);
 	const load = useCallback(async () => {
 		const state = page.current;
-		if (state.loading || !state.more) return;
+		if (!state || state.loading || !state.more) return;
 		state.loading = true;
 		setLoading(true);
 		setFailed(false);
 		try {
-			const types =
-				photoOnly || gifOnly || filter === "Photos"
-					? [MediaType.IMAGE]
-					: filter === "Videos"
-						? [MediaType.VIDEO]
-						: [MediaType.IMAGE, MediaType.VIDEO];
-			const result = await readGalleryPage(
-				(id, offset, limit) => {
-					const query = new Query()
-						.within(AssetField.MEDIA_TYPE, types)
-						.orderBy({ key: AssetField.CREATION_TIME, ascending: false })
-						.limit(limit)
-						.offset(offset);
-					if (id !== null) query.album(new Album(id));
-					return query.exeForMetadata();
-				},
-				{
-					albumId,
-					offset: state.offset,
-					limit: pageSize,
-					gifOnly,
-					photoOnly,
-					active: () => state.active,
-				},
-			);
+			const result = await state.next();
 			if (!state.active) return;
-			state.offset = result.offset;
 			state.more = result.more;
-			setItems((existing) => {
-				const seen = new Set(existing.map((asset) => asset.id));
-				return [
-					...existing,
-					...result.items.filter((asset) => !seen.has(asset.id)),
-				];
-			});
+			setItems((existing) => [...existing, ...result.items]);
 		} catch {
 			if (state.active) setFailed(true);
 		} finally {
 			state.loading = false;
 			if (state.active) setLoading(false);
 		}
-	}, [albumId, filter, gifOnly, photoOnly]);
+	}, []);
 
 	useEffect(() => {
-		page.current = { offset: 0, more: true, loading: false, active: true };
-		const state = page.current;
+		const types =
+			photoOnly || gifOnly || filter === "Photos"
+				? [MediaType.IMAGE]
+				: filter === "Videos"
+					? [MediaType.VIDEO]
+					: [MediaType.IMAGE, MediaType.VIDEO];
+		const next = createGalleryPager(
+			(id, offset, limit) => galleryQuery(types, id, offset, limit),
+			albumIds,
+			{ gifOnly, photoOnly },
+			pageSize,
+		);
+		const state = {
+			more: true,
+			loading: false,
+			active: true,
+			next: () => next(() => state.active),
+		};
+		page.current = state;
 		void load();
 		return () => {
 			state.active = false;
 		};
-	}, [load]);
+	}, [albumIds, filter, gifOnly, load, photoOnly]);
 
-	const size = Math.floor((width - 32) / 3) - 4;
-	const spinner = <ActivityIndicator color={colors.accent} className="py-4" />;
+	const size = Math.floor((width - 32 - gridGap * 2) / 3);
+	const spinner = (
+		<ActivityIndicator
+			color={colors.accent}
+			className="py-4"
+			accessibilityLabel="Loading media"
+		/>
+	);
 	const retry = (
 		<Button
 			label="Retry"
@@ -267,10 +430,16 @@ function GalleryGrid({
 			data={items}
 			numColumns={3}
 			keyExtractor={(item) => item.id}
+			initialNumToRender={12}
+			maxToRenderPerBatch={9}
+			windowSize={5}
+			viewabilityConfig={previewArea}
+			onViewableItemsChanged={viewable}
 			renderItem={({ item }) => (
 				<GalleryTile
 					item={item}
 					size={size}
+					preview={shown.has(item.id)}
 					disabled={busy}
 					onPress={() => onPick(item)}
 				/>
@@ -280,7 +449,10 @@ function GalleryGrid({
 			}}
 			onEndReachedThreshold={0.5}
 			keyboardShouldPersistTaps="handled"
-			style={{ height: height * 0.53 }}
+			showsVerticalScrollIndicator={false}
+			style={{ height: height * 0.55 }}
+			contentContainerStyle={{ paddingBottom: 8 }}
+			columnWrapperStyle={{ gap: gridGap, marginBottom: gridGap }}
 			ListEmptyComponent={
 				<View className="items-center gap-3 px-5 py-12">
 					{loading ? (
@@ -293,9 +465,11 @@ function GalleryGrid({
 									? "Couldn’t load your gallery"
 									: gifOnly
 										? "No GIFs found"
-										: photoOnly
+										: photoOnly || filter === "Photos"
 											? "No photos found"
-											: "No media found"}
+											: filter === "Videos"
+												? "No videos found"
+												: "No media found"}
 							</Text>
 							{failed && retry}
 						</>
@@ -456,64 +630,80 @@ export default function ChatGallery({
 			onClosed={onClosed}
 			onRequestClose={back}
 		>
-			<View className="flex-row items-center gap-2 pb-2">
-				{location.view !== "recent" && (
+			<View className="mb-3 flex-row items-center gap-2">
+				{selectedAlbum && (
 					<IconButton
 						icon="chevron-back"
-						label={selectedAlbum ? "Back to albums" : "Back to recent media"}
+						label="Back to albums"
 						onPress={back}
 					/>
 				)}
-				<Text
-					className="flex-1"
-					variant="heading"
-					accessibilityRole="header"
-					numberOfLines={1}
-				>
-					{selectedAlbum?.title ??
-						(location.view === "albums"
-							? "Albums"
-							: gifOnly
-								? "Choose a GIF"
-								: photoOnly
-									? "Choose a photo"
-									: "Choose a photo or video")}
-				</Text>
+				<View className="flex-1">
+					<Text variant="meta" tone="muted" className="tracking-wider">
+						ON THIS DEVICE
+					</Text>
+					<Text variant="title" accessibilityRole="header" numberOfLines={1}>
+						{selectedAlbum?.title ??
+							(gifOnly ? "GIFs" : photoOnly ? "Choose a photo" : "Gallery")}
+					</Text>
+				</View>
 				<IconButton icon="close" label="Close gallery" onPress={close} />
 			</View>
 			{permission?.granted ? (
 				<>
-					{location.view === "recent" && (
-						<Button
-							label="Albums"
-							disabled={opening}
-							compact
-							variant="secondary"
-							onPress={() => setLocation({ view: "albums" })}
-						/>
+					{!selectedAlbum && (
+						<View
+							className="mb-2 flex-row gap-1 rounded-md border border-border bg-raised p-1"
+							accessibilityRole="tablist"
+						>
+							{(["recent", "albums"] as const).map((view) => {
+								const selected = view === location.view;
+								return (
+									<Pressable
+										key={view}
+										accessibilityRole="tab"
+										accessibilityState={{ selected, disabled: opening }}
+										disabled={opening}
+										onPress={() => setLocation({ view })}
+										className={`min-h-11 flex-1 flex-row items-center justify-center gap-2 rounded-lg ${selected ? "bg-surface" : "active:opacity-70"}`}
+									>
+										<Ionicons
+											name={
+												view === "recent" ? "time-outline" : "albums-outline"
+											}
+											size={17}
+											color={selected ? colors.foreground : colors.muted}
+										/>
+										<Text variant="label" tone={selected ? "default" : "muted"}>
+											{view === "recent" ? "Recents" : "Albums"}
+										</Text>
+									</Pressable>
+								);
+							})}
+						</View>
 					)}
 					{location.view !== "albums" && !gifOnly && !photoOnly && (
-						<View className="flex-row gap-2 pb-3" accessibilityRole="tablist">
-							{filters.map((choice) => (
-								<Pressable
-									key={choice}
-									accessibilityRole="tab"
-									accessibilityState={{
-										selected: filter === choice,
-										disabled: opening,
-									}}
-									disabled={opening}
-									onPress={() => setFilter(choice)}
-									className={`min-h-10 justify-center rounded-full px-4 ${filter === choice ? "bg-accent-soft" : "bg-raised"}`}
-								>
-									<Text
-										variant="label"
-										tone={filter === choice ? "accent" : "muted"}
+						<View
+							className="mb-2 flex-row border-border border-b-hairline"
+							accessibilityRole="tablist"
+						>
+							{filters.map((choice) => {
+								const selected = filter === choice;
+								return (
+									<Pressable
+										key={choice}
+										accessibilityRole="tab"
+										accessibilityState={{ selected, disabled: opening }}
+										disabled={opening}
+										onPress={() => setFilter(choice)}
+										className={`min-h-11 flex-1 items-center justify-center border-b-2 ${selected ? "border-accent" : "border-transparent"}`}
 									>
-										{choice}
-									</Text>
-								</Pressable>
-							))}
+										<Text variant="label" tone={selected ? "accent" : "muted"}>
+											{choice}
+										</Text>
+									</Pressable>
+								);
+							})}
 						</View>
 					)}
 					{permission.accessPrivileges === "limited" && (
@@ -534,6 +724,8 @@ export default function ChatGallery({
 					{location.view === "albums" ? (
 						<GalleryAlbums
 							key={revision}
+							gifOnly={gifOnly}
+							photoOnly={photoOnly}
 							onRetry={() => setRevision((value) => value + 1)}
 							onOpen={(album) => {
 								setFilter("All");
@@ -544,7 +736,7 @@ export default function ChatGallery({
 						<GalleryGrid
 							key={JSON.stringify([selectedAlbum?.id, filter, revision])}
 							filter={filter}
-							albumId={selectedAlbum?.id ?? null}
+							albumIds={selectedAlbum?.sourceIds ?? null}
 							gifOnly={gifOnly}
 							photoOnly={photoOnly}
 							busy={opening}
