@@ -114,6 +114,10 @@ test("GIPHY search validates config, endpoints, host safety, and size limits", a
 							id: "Loki123",
 							title: "Loki Mischief",
 							images: {
+								fixed_width: {
+									url: "https://media.giphy.com/media/Loki123/200w.gif",
+									size: "4096",
+								},
 								fixed_width_small: {
 									url: "https://media.giphy.com/media/Loki123/200w_s.gif",
 									size: "1024",
@@ -124,11 +128,11 @@ test("GIPHY search validates config, endpoints, host safety, and size limits", a
 							id: "OversizedFallback",
 							title: "Marvel",
 							images: {
-								fixed_width_small: {
+								fixed_width: {
 									url: "https://media0.giphy.com/media/OversizedFallback/huge.gif",
 									size: String(MAX_MEDIA_BYTES + 1),
 								},
-								fixed_width: {
+								fixed_width_small: {
 									url: "https://media1.giphy.com/media/OversizedFallback/ok.gif",
 									size: "5000",
 								},
@@ -189,7 +193,7 @@ test("GIPHY search validates config, endpoints, host safety, and size limits", a
 		symbol: "giphy-Loki123",
 		name: "Loki Mischief",
 		group: "GIPHY",
-		preview: "https://media.giphy.com/media/Loki123/200w_s.gif",
+		preview: "https://media.giphy.com/media/Loki123/200w.gif",
 	});
 	assert.equal(
 		searched.items[1]?.preview,

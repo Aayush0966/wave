@@ -5,6 +5,7 @@ import { File, Paths } from "expo-file-system";
 import { Image } from "expo-image";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import {
+	Album,
 	Asset,
 	AssetField,
 	type AssetMetadata,
@@ -31,6 +32,12 @@ import { Sheet } from "@/components/ui/Sheet";
 import { Text } from "@/components/ui/Text";
 import { useVideoThumbnail } from "@/hooks/useVideoThumbnail";
 import { type PickedMedia, readSelectedMedia } from "@/lib/chat-media";
+import {
+	type GalleryAlbum,
+	type GalleryLocation,
+	galleryBack,
+	readGalleryPage,
+} from "@/lib/gallery-albums";
 import { useTheme } from "@/lib/theme";
 
 const pageSize = 48;
@@ -88,14 +95,95 @@ function GalleryTile({
 	);
 }
 
+function GalleryAlbums({
+	onOpen,
+	onRetry,
+}: {
+	onOpen: (album: GalleryAlbum) => void;
+	onRetry: () => void;
+}) {
+	const { height } = useWindowDimensions();
+	const { colors } = useTheme();
+	const [albums, setAlbums] = useState<GalleryAlbum[]>();
+	const [failed, setFailed] = useState(false);
+	useEffect(() => {
+		let active = true;
+		void Album.getAlbumsMetadata()
+			.then((items) => {
+				if (!active) return;
+				setAlbums(
+					items.map(({ id, title }) => ({
+						id,
+						title: title || "Untitled album",
+					})),
+				);
+			})
+			.catch(() => {
+				if (active) setFailed(true);
+			});
+		return () => {
+			active = false;
+		};
+	}, []);
+	return (
+		<FlatList
+			data={albums ?? []}
+			keyExtractor={(item) => item.id}
+			keyboardShouldPersistTaps="always"
+			style={{ height: height * 0.53 }}
+			renderItem={({ item }) => (
+				<Pressable
+					accessibilityRole="button"
+					accessibilityLabel={item.title}
+					accessibilityHint="Opens this album"
+					onPress={() => onOpen(item)}
+					className="min-h-14 flex-row items-center gap-3 border-border border-b-hairline px-3 py-2 active:bg-raised"
+				>
+					<Ionicons name="folder-outline" size={23} color={colors.accent} />
+					<Text className="flex-1" numberOfLines={2}>
+						{item.title}
+					</Text>
+					<Ionicons name="chevron-forward" size={18} color={colors.muted} />
+				</Pressable>
+			)}
+			ListEmptyComponent={
+				<View className="items-center gap-3 px-5 py-12">
+					{failed ? (
+						<>
+							<Text variant="label">Couldn’t load your albums</Text>
+							<Button
+								label="Retry"
+								compact
+								variant="secondary"
+								onPress={onRetry}
+							/>
+						</>
+					) : albums ? (
+						<Text variant="label">No albums found</Text>
+					) : (
+						<ActivityIndicator
+							color={colors.accent}
+							accessibilityLabel="Loading albums"
+						/>
+					)}
+				</View>
+			}
+		/>
+	);
+}
+
 function GalleryGrid({
 	filter,
+	albumId,
 	gifOnly,
+	photoOnly,
 	busy,
 	onPick,
 }: {
 	filter: Filter;
+	albumId: string | null;
 	gifOnly: boolean;
+	photoOnly: boolean;
 	busy: boolean;
 	onPick: (item: AssetMetadata) => void;
 }) {
@@ -113,29 +201,39 @@ function GalleryGrid({
 		setFailed(false);
 		try {
 			const types =
-				gifOnly || filter === "Photos"
+				photoOnly || gifOnly || filter === "Photos"
 					? [MediaType.IMAGE]
 					: filter === "Videos"
 						? [MediaType.VIDEO]
 						: [MediaType.IMAGE, MediaType.VIDEO];
-			let matches: AssetMetadata[] = [];
-			do {
-				const assets = await new Query()
-					.within(AssetField.MEDIA_TYPE, types)
-					.orderBy({ key: AssetField.CREATION_TIME, ascending: false })
-					.limit(pageSize)
-					.offset(state.offset)
-					.exeForMetadata();
-				if (!state.active) return;
-				state.more = assets.length === pageSize;
-				state.offset += assets.length;
-				matches = gifOnly
-					? assets.filter((asset) => /\.gif$/i.test(asset.filename ?? ""))
-					: assets;
-			} while (matches.length === 0 && state.more);
+			const result = await readGalleryPage(
+				(id, offset, limit) => {
+					const query = new Query()
+						.within(AssetField.MEDIA_TYPE, types)
+						.orderBy({ key: AssetField.CREATION_TIME, ascending: false })
+						.limit(limit)
+						.offset(offset);
+					if (id !== null) query.album(new Album(id));
+					return query.exeForMetadata();
+				},
+				{
+					albumId,
+					offset: state.offset,
+					limit: pageSize,
+					gifOnly,
+					photoOnly,
+					active: () => state.active,
+				},
+			);
+			if (!state.active) return;
+			state.offset = result.offset;
+			state.more = result.more;
 			setItems((existing) => {
 				const seen = new Set(existing.map((asset) => asset.id));
-				return [...existing, ...matches.filter((asset) => !seen.has(asset.id))];
+				return [
+					...existing,
+					...result.items.filter((asset) => !seen.has(asset.id)),
+				];
 			});
 		} catch {
 			if (state.active) setFailed(true);
@@ -143,7 +241,7 @@ function GalleryGrid({
 			state.loading = false;
 			if (state.active) setLoading(false);
 		}
-	}, [filter, gifOnly]);
+	}, [albumId, filter, gifOnly, photoOnly]);
 
 	useEffect(() => {
 		page.current = { offset: 0, more: true, loading: false, active: true };
@@ -195,7 +293,9 @@ function GalleryGrid({
 									? "Couldn’t load your gallery"
 									: gifOnly
 										? "No GIFs found"
-										: "No media found"}
+										: photoOnly
+											? "No photos found"
+											: "No media found"}
 							</Text>
 							{failed && retry}
 						</>
@@ -217,26 +317,44 @@ function GalleryGrid({
 
 export default function ChatGallery({
 	gifOnly,
+	photoOnly = false,
+	visible = true,
 	onClose,
+	onClosed,
 	onPick,
 }: {
 	gifOnly: boolean;
+	photoOnly?: boolean;
+	visible?: boolean;
 	onClose: () => void;
-	onPick: (media: PickedMedia) => void;
+	onClosed?: () => void;
+	onPick: (media: PickedMedia, cacheUri?: string) => void;
 }) {
 	const { colors } = useTheme();
 	const [permission, setPermission] = useState<PermissionResponse>();
 	const [filter, setFilter] = useState<Filter>("All");
+	const [location, setLocation] = useState<GalleryLocation>({ view: "recent" });
+	const selectedAlbum = location.view === "album" ? location.album : null;
 	const [opening, setOpening] = useState(false);
 	const [revision, setRevision] = useState(0);
 	const [error, setError] = useState("");
 	const choosing = useRef(false);
-	const active = useRef(true);
+	const active = useRef(visible);
+	const close = () => {
+		// The parent can keep this sheet mounted during its exit animation.
+		active.current = false;
+		onClose();
+	};
+	const back = () => {
+		const previous = galleryBack(location);
+		if (previous && !choosing.current) setLocation(previous);
+		else close();
+	};
+	const access = photoOnly || gifOnly ? "photos" : "media";
 	const loadPermission = useCallback(
 		async (ask: boolean) => {
-			const types: ("photo" | "video")[] = gifOnly
-				? ["photo"]
-				: ["photo", "video"];
+			const types: ("photo" | "video")[] =
+				access === "photos" ? ["photo"] : ["photo", "video"];
 			try {
 				let result = await getPermissionsAsync(false, types);
 				if (ask && !result.granted && result.canAskAgain)
@@ -246,19 +364,19 @@ export default function ChatGallery({
 				if (active.current) setError("Couldn’t access your photo library.");
 			}
 		},
-		[gifOnly],
+		[access],
 	);
 
 	useEffect(() => {
-		active.current = true;
-		void loadPermission(true);
+		active.current = visible;
+		if (visible) void loadPermission(true);
 		return () => {
 			active.current = false;
 		};
-	}, [loadPermission]);
+	}, [loadPermission, visible]);
 
 	const choose = async (item: AssetMetadata) => {
-		if (choosing.current) return;
+		if (!active.current || choosing.current) return;
 		choosing.current = true;
 		setOpening(true);
 		setError("");
@@ -268,6 +386,11 @@ export default function ChatGallery({
 			const asset = new Asset(item.id);
 			let uri = Platform.OS === "android" ? item.id : await asset.getUri();
 			let name = item.filename ?? (await asset.getFilename());
+			if (!active.current) return;
+			if (photoOnly && /\.gif$/i.test(name)) {
+				if (active.current) setError("Choose a still photo for your sticker.");
+				return;
+			}
 			if (
 				/\.(heic|heif)$/i.test(name) &&
 				item.mediaType === MediaType.IMAGE &&
@@ -289,6 +412,7 @@ export default function ChatGallery({
 					context.release();
 				}
 			}
+			if (!active.current) return;
 			const result = readSelectedMedia(
 				{
 					uri,
@@ -314,7 +438,7 @@ export default function ChatGallery({
 			}
 			if (active.current) {
 				retained = true;
-				onPick(result.media);
+				onPick(result.media, cached?.uri);
 			}
 		} catch {
 			if (active.current)
@@ -326,22 +450,59 @@ export default function ChatGallery({
 		}
 	};
 	return (
-		<Sheet visible onClose={onClose}>
-			<View className="flex-row items-center justify-between pb-2">
-				<Text variant="heading" accessibilityRole="header">
-					{gifOnly ? "Choose a GIF" : "Choose a photo or video"}
+		<Sheet
+			visible={visible}
+			onClose={close}
+			onClosed={onClosed}
+			onRequestClose={back}
+		>
+			<View className="flex-row items-center gap-2 pb-2">
+				{location.view !== "recent" && (
+					<IconButton
+						icon="chevron-back"
+						label={selectedAlbum ? "Back to albums" : "Back to recent media"}
+						onPress={back}
+					/>
+				)}
+				<Text
+					className="flex-1"
+					variant="heading"
+					accessibilityRole="header"
+					numberOfLines={1}
+				>
+					{selectedAlbum?.title ??
+						(location.view === "albums"
+							? "Albums"
+							: gifOnly
+								? "Choose a GIF"
+								: photoOnly
+									? "Choose a photo"
+									: "Choose a photo or video")}
 				</Text>
-				<IconButton icon="close" label="Close gallery" onPress={onClose} />
+				<IconButton icon="close" label="Close gallery" onPress={close} />
 			</View>
 			{permission?.granted ? (
 				<>
-					{!gifOnly && (
+					{location.view === "recent" && (
+						<Button
+							label="Albums"
+							disabled={opening}
+							compact
+							variant="secondary"
+							onPress={() => setLocation({ view: "albums" })}
+						/>
+					)}
+					{location.view !== "albums" && !gifOnly && !photoOnly && (
 						<View className="flex-row gap-2 pb-3" accessibilityRole="tablist">
 							{filters.map((choice) => (
 								<Pressable
 									key={choice}
 									accessibilityRole="tab"
-									accessibilityState={{ selected: filter === choice }}
+									accessibilityState={{
+										selected: filter === choice,
+										disabled: opening,
+									}}
+									disabled={opening}
 									onPress={() => setFilter(choice)}
 									className={`min-h-10 justify-center rounded-full px-4 ${filter === choice ? "bg-accent-soft" : "bg-raised"}`}
 								>
@@ -362,7 +523,7 @@ export default function ChatGallery({
 							variant="secondary"
 							onPress={() => {
 								void presentPermissionsPicker(
-									gifOnly ? ["photo"] : ["photo", "video"],
+									access === "photos" ? ["photo"] : ["photo", "video"],
 								)
 									.then(() => loadPermission(false))
 									.then(() => setRevision((previous) => previous + 1))
@@ -370,13 +531,26 @@ export default function ChatGallery({
 							}}
 						/>
 					)}
-					<GalleryGrid
-						key={`${filter}:${revision}`}
-						filter={filter}
-						gifOnly={gifOnly}
-						busy={opening}
-						onPick={(item) => void choose(item)}
-					/>
+					{location.view === "albums" ? (
+						<GalleryAlbums
+							key={revision}
+							onRetry={() => setRevision((value) => value + 1)}
+							onOpen={(album) => {
+								setFilter("All");
+								setLocation({ view: "album", album });
+							}}
+						/>
+					) : (
+						<GalleryGrid
+							key={JSON.stringify([selectedAlbum?.id, filter, revision])}
+							filter={filter}
+							albumId={selectedAlbum?.id ?? null}
+							gifOnly={gifOnly}
+							photoOnly={photoOnly}
+							busy={opening}
+							onPick={(item) => void choose(item)}
+						/>
+					)}
 				</>
 			) : (
 				<View className="items-center gap-3 py-8">

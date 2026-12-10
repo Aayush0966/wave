@@ -2,17 +2,17 @@ import { MAX_MESSAGE_LENGTH } from "@wave/db/schemas/message.schemas";
 import { useChatStore } from "@wave/state";
 import { useEvent } from "expo";
 import { randomUUID } from "expo-crypto";
-import { File, Paths } from "expo-file-system";
+import { File, FileMode, Paths } from "expo-file-system";
 import { Image } from "expo-image";
 import {
 	Asset,
 	getPermissionsAsync,
 	requestPermissionsAsync,
 } from "expo-media-library";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useVideoPlayer, type VideoSource, VideoView } from "expo-video";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
 	ActivityIndicator,
 	Keyboard,
@@ -38,6 +38,11 @@ import { authClient } from "@/lib/auth-client";
 import { mediaSource, videoPlaybackUri } from "@/lib/chat-media";
 import { chatRoomCache } from "@/lib/chat-prefetch";
 import { haptics } from "@/lib/haptics";
+import {
+	imageSaveExtension,
+	videoSaveExtension,
+} from "@/lib/media-save-extension";
+import { isUnsent } from "@/lib/message-format";
 import { sendSubmission } from "@/lib/message-outbox";
 import { motion } from "@/lib/theme";
 import { toast } from "@/lib/toast";
@@ -100,12 +105,14 @@ function PlayingVideo({
 	);
 }
 
-function VideoReply({
+function MediaReply({
+	kind,
 	chatId,
 	messageId,
 }: {
 	chatId: string;
 	messageId: string;
+	kind: "image" | "video";
 }) {
 	const userId = authClient.useSession().data?.user.id;
 	const inbox = useChatStore((state) =>
@@ -157,8 +164,8 @@ function VideoReply({
 	return (
 		<View className="mx-3 mt-2 min-h-12 flex-row items-center rounded-3xl bg-[#25252A] pr-1 pl-4">
 			<TextInput
-				accessibilityLabel="Reply to video"
-				placeholder={blocked ? "Messaging unavailable" : "Reply to video…"}
+				accessibilityLabel={`Reply to ${kind}`}
+				placeholder={blocked ? "Messaging unavailable" : `Reply to ${kind}…`}
 				placeholderTextColor="#B6B6BE"
 				value={draft}
 				onChangeText={setDraft}
@@ -179,7 +186,8 @@ function VideoReply({
 	);
 }
 
-function VideoViewer({
+function MediaViewer({
+	kind,
 	url,
 	startAt,
 	chatId,
@@ -190,6 +198,7 @@ function VideoViewer({
 	startAt: number;
 	chatId?: string;
 	messageId?: string;
+	kind: "video" | "image";
 	onClose: () => void;
 }) {
 	const insets = useSafeAreaInsets();
@@ -205,30 +214,53 @@ function VideoViewer({
 		setSaving(true);
 		const controller = new AbortController();
 		download.current = controller;
-		const ext = /\.(mp4|mov|webm)$/i.exec(url)?.[1] ?? "mp4";
-		const file = new File(Paths.cache, `Wave-${randomUUID()}.${ext}`);
+		const name = `Wave-${randomUUID()}`;
+		const ext = kind === "video" ? videoSaveExtension(url) : "download";
+		const permissionKind = kind === "video" ? "video" : "photo";
+		const file = new File(Paths.cache, `${name}.${ext}`);
 		try {
 			if (
 				Platform.OS === "ios" ||
 				(Platform.OS === "android" && Number(Platform.Version) < 30)
 			) {
-				let permission = await getPermissionsAsync(true, ["video"]);
+				let permission = await getPermissionsAsync(true, [permissionKind]);
 				if (!permission.granted && permission.canAskAgain)
-					permission = await requestPermissionsAsync(true, ["video"]);
+					permission = await requestPermissionsAsync(true, [permissionKind]);
 				if (!permission.granted) throw new Error("Library permission denied");
 			}
-			const source = await videoPlaybackUri(url, controller.signal);
+			const source: { uri: string; headers?: Record<string, string> } =
+				kind === "video"
+					? await videoPlaybackUri(url, controller.signal)
+					: mediaSource(url);
+			if (controller.signal.aborted) return;
 			await File.downloadFileAsync(source.uri, file, {
-				headers: "headers" in source ? source.headers : undefined,
+				headers: source.headers,
 				signal: controller.signal,
 			});
 			if (controller.signal.aborted) return;
+			if (kind === "image") {
+				const handle = file.open(FileMode.ReadOnly);
+				let extension: ReturnType<typeof imageSaveExtension>;
+				try {
+					extension = imageSaveExtension(await handle.readBytes(12));
+				} finally {
+					handle.close();
+				}
+				if (!extension) throw new Error("Unrecognized image format");
+				file.rename(`${name}.${extension}`);
+			}
+			if (controller.signal.aborted) return;
 			await Asset.create(file.uri);
+			if (controller.signal.aborted) return;
 			setSaved(true);
-			toast.success("Video saved to your gallery");
+			toast.success(
+				kind === "video"
+					? "Video saved to your gallery"
+					: "Image saved to your gallery",
+			);
 		} catch {
 			if (!controller.signal.aborted)
-				toast.error("Couldn’t save the video. Try again.");
+				toast.error(`Couldn’t save the ${kind}. Try again.`);
 		} finally {
 			if (file.exists) file.delete();
 			if (!controller.signal.aborted) setSaving(false);
@@ -258,13 +290,19 @@ function VideoViewer({
 					<View className="min-h-11 min-w-11 items-center justify-center">
 						{saving ? (
 							<ActivityIndicator
-								accessibilityLabel="Saving video"
+								accessibilityLabel={`Saving ${kind}`}
 								color="white"
 							/>
 						) : (
 							<IconButton
 								icon={saved ? "checkmark" : "download-outline"}
-								label={saved ? "Video saved" : "Save video"}
+								label={
+									saved
+										? kind === "video"
+											? "Video saved"
+											: "Image saved"
+										: `Save ${kind}`
+								}
 								tone="onMedia"
 								disabled={saved}
 								onPress={() => void save()}
@@ -273,29 +311,25 @@ function VideoViewer({
 					</View>
 				)}
 			</View>
-			<Video
-				key={attempt}
-				url={url}
-				startAt={startAt}
-				onRetry={() => setAttempt((prev) => prev + 1)}
-			/>
+			{kind === "video" ? (
+				<Video
+					key={attempt}
+					url={url}
+					startAt={startAt}
+					onRetry={() => setAttempt((prev) => prev + 1)}
+				/>
+			) : (
+				<ZoomableImage url={url} onClose={onClose} />
+			)}
 			{chatId && messageId && (
-				<VideoReply chatId={chatId} messageId={messageId} />
+				<MediaReply kind={kind} chatId={chatId} messageId={messageId} />
 			)}
 		</KeyboardAvoidingView>
 	);
 }
 
 /** Full-screen viewer: pinch or double-tap to zoom, drag down to close. */
-export default function MediaScreen() {
-	const { url, kind, chatId, messageId, startAt } = useLocalSearchParams<{
-		url: string;
-		kind: string;
-		chatId?: string;
-		messageId?: string;
-		startAt?: string;
-	}>();
-	const insets = useSafeAreaInsets();
+function ZoomableImage({ url, onClose }: { url: string; onClose: () => void }) {
 	const { height } = useWindowDimensions();
 	const scale = useSharedValue(1);
 	const savedScale = useSharedValue(1);
@@ -309,8 +343,6 @@ export default function MediaScreen() {
 		setFailed(false);
 		setAttempt((value) => value + 1);
 	};
-	const close = () =>
-		router.canGoBack() ? router.back() : router.replace("/");
 	const pinch = Gesture.Pinch()
 		.onUpdate((event) => {
 			scale.value = Math.max(1, Math.min(4, savedScale.value * event.scale));
@@ -342,7 +374,7 @@ export default function MediaScreen() {
 					Math.sign(y.value || 1) * height,
 					{ duration: 180 },
 					(done) => {
-						if (done) runOnJS(close)();
+						if (done) runOnJS(onClose)();
 					},
 				);
 				return;
@@ -375,37 +407,16 @@ export default function MediaScreen() {
 		],
 	}));
 
-	if (typeof url !== "string" || !url || failed)
+	if (failed)
 		return (
 			<View className="flex-1 justify-center bg-background">
-				<EmptyState
-					icon="image-outline"
-					title={
-						failed
-							? "Couldn’t load this image."
-							: "This attachment is unavailable."
-					}
-				>
-					<View className="flex-row gap-2">
-						{failed && <Button label="Retry" onPress={retry} />}
-						<Button label="Close" variant="secondary" onPress={close} />
-					</View>
+				<EmptyState icon="image-outline" title="Couldn’t load this image.">
+					<Button label="Retry" onPress={retry} />
 				</EmptyState>
 			</View>
 		);
-	if (kind === "video")
-		return (
-			<VideoViewer
-				key={url}
-				url={url}
-				startAt={Number(startAt) || 0}
-				chatId={chatId}
-				messageId={messageId}
-				onClose={close}
-			/>
-		);
 	return (
-		<View className="flex-1">
+		<View className="flex-1 overflow-hidden">
 			<Animated.View
 				style={[
 					{ position: "absolute", inset: 0, backgroundColor: "#000" },
@@ -424,16 +435,57 @@ export default function MediaScreen() {
 					/>
 				</Animated.View>
 			</GestureDetector>
-			<View style={{ position: "absolute", top: insets.top + 8, right: 12 }}>
-				<View className="rounded-full bg-black/50">
-					<IconButton
-						icon="close"
-						label="Close"
-						tone="onMedia"
-						onPress={close}
-					/>
-				</View>
-			</View>
 		</View>
+	);
+}
+
+export default function MediaScreen() {
+	const { url, kind, chatId, messageId, startAt } = useLocalSearchParams<{
+		url: string;
+		kind: string;
+		chatId?: string;
+		messageId?: string;
+		startAt?: string;
+	}>();
+	const removed = useChatStore((state) => {
+		const message = messageId ? state.messagesById[messageId] : undefined;
+		return !!message && isUnsent(message);
+	});
+	const close = useCallback(() => {
+		if (router.canGoBack()) router.back();
+		else router.replace("/");
+	}, []);
+	useFocusEffect(
+		useCallback(() => {
+			if (removed) close();
+		}, [close, removed]),
+	);
+
+	if (
+		typeof url !== "string" ||
+		!(url.startsWith("/api/chat/media/") || url.startsWith("/gifs/")) ||
+		removed
+	) {
+		return (
+			<View className="flex-1 justify-center bg-background">
+				<EmptyState
+					icon="image-outline"
+					title="This attachment is unavailable."
+				>
+					<Button label="Close" variant="secondary" onPress={close} />
+				</EmptyState>
+			</View>
+		);
+	}
+	return (
+		<MediaViewer
+			key={url}
+			url={url}
+			kind={kind === "video" ? "video" : "image"}
+			startAt={Number(startAt) || 0}
+			chatId={chatId}
+			messageId={messageId}
+			onClose={close}
+		/>
 	);
 }

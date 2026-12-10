@@ -1,4 +1,7 @@
 import AVFoundation
+import CoreImage
+import ImageIO
+import Vision
 import ExpoModulesCore
 import UIKit
 
@@ -12,6 +15,37 @@ internal struct PhotoSticker: Record {
 public final class WaveMediaEditModule: Module {
   public func definition() -> ModuleDefinition {
     Name("WaveMediaEdit")
+
+    AsyncFunction("cutoutSticker") { (uri: String) -> String in
+      guard #available(iOS 17.0, *) else { throw MediaEditError("Cutouts require iOS 17 or later.") }
+      let url = try localURL(uri)
+      let options: [CFString: Any] = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceThumbnailMaxPixelSize: 1280
+      ]
+      guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+            let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+        throw MediaEditError("Couldn’t open the photo.")
+      }
+      let handler = VNImageRequestHandler(cgImage: image, options: [:])
+      let request = VNGenerateForegroundInstanceMaskRequest()
+      try handler.perform([request])
+      guard let observation = request.results?.first, !observation.allInstances.isEmpty else {
+        throw MediaEditError("No distinct subject found.")
+      }
+      let masked = try observation.generateMaskedImage(
+        ofInstances: observation.allInstances, from: handler, croppedToInstancesExtent: true
+      )
+      let result = CIImage(cvPixelBuffer: masked)
+      guard let bitmap = CIContext().createCGImage(result, from: result.extent),
+            let png = UIImage(cgImage: bitmap).pngData() else {
+        throw MediaEditError("Couldn’t save the cutout.")
+      }
+      let output = temporaryURL("png")
+      try png.write(to: output, options: .atomic)
+      return output.absoluteString
+    }
 
     AsyncFunction("decoratePhoto") { (uri: String, stickers: [PhotoSticker]) -> String in
       let source = try localURL(uri)

@@ -49,7 +49,9 @@ export async function POST(request: Request) {
 		return Response.json({ error: "Invalid upload" }, { status: 400 });
 	}
 	const file = form.get("file");
-	const shape = z.enum(STICKER_SHAPES).safeParse(form.get("shape"));
+	const shape = z
+		.enum([...STICKER_SHAPES, "cutout"] as const)
+		.safeParse(form.get("shape"));
 	if (!shape.success)
 		return Response.json({ error: "Choose a sticker shape" }, { status: 400 });
 	if (

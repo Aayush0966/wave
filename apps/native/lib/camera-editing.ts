@@ -8,6 +8,7 @@ export const cameraEditor = requireOptionalNativeModule<{
 		uri: string,
 		stickers: Omit<PhotoSticker, "id">[],
 	): Promise<string>;
+	cutoutSticker?(uri: string): Promise<string>;
 	removeVideoAudio(uri: string): Promise<string>;
 }>("WaveMediaEdit");
 

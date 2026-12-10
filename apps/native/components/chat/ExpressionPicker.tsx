@@ -147,6 +147,8 @@ export default function ExpressionPicker({
 }) {
 	const { colors } = useTheme();
 	const [gifs, setGifs] = useState(false);
+	const [heldGif, setHeldGif] = useState<PickerEntry | null>(null);
+	const heldGesture = useRef(false);
 	const [stickers, setStickers] = useState(false);
 	const showStickers = stickers && !!onSticker && !!onNewSticker;
 	const [query, setQuery] = useState("");
@@ -164,8 +166,10 @@ export default function ExpressionPicker({
 		? ["GIPHY", "", ...pickerGroups]
 		: ["", ...pickerGroups];
 	const list = useRef<FlatList<PickerEntry>>(null);
-	const reset = () =>
+	const reset = () => {
+		setHeldGif(null);
 		list.current?.scrollToOffset({ offset: 0, animated: false });
+	};
 	const { height } = useWindowDimensions();
 	return (
 		<View className="mx-2.5 mt-1 rounded-2xl bg-raised p-2">
@@ -264,7 +268,18 @@ export default function ExpressionPicker({
 							))}
 						</ScrollView>
 					</View>
-					<View style={{ height: Math.min(196, height * 0.21) }}>
+					{showGifs && (
+						<Text variant="meta" tone="muted" className="px-2 py-0.5">
+							Hold a GIF to preview it
+						</Text>
+					)}
+					<View
+						style={{
+							height: showGifs
+								? Math.min(268, height * 0.31)
+								: Math.min(196, height * 0.21),
+						}}
+					>
 						<FlatList
 							key={showGifs ? "gif" : "emoji"}
 							ref={list}
@@ -272,7 +287,7 @@ export default function ExpressionPicker({
 							nestedScrollEnabled
 							data={results}
 							keyExtractor={(item) => item.symbol}
-							numColumns={showGifs ? 4 : 8}
+							numColumns={showGifs ? 2 : 8}
 							initialNumToRender={4}
 							windowSize={3}
 							ListEmptyComponent={
@@ -307,14 +322,34 @@ export default function ExpressionPicker({
 									accessibilityRole="button"
 									accessibilityLabel={`Insert ${item.name}${showGifs ? " GIF" : ""}`}
 									style={{
-										width: showGifs ? "25%" : "12.5%",
-										height: showGifs ? 64 : 42,
+										width: showGifs ? "50%" : "12.5%",
+										padding: showGifs ? 3 : 0,
+										height: showGifs ? 116 : 42,
 										alignItems: "center",
 										justifyContent: "center",
 									}}
-									onPress={() =>
-										showGifs ? onGif?.(item) : onEmoji(item.symbol)
+									accessibilityHint={
+										showGifs
+											? "Tap to select. Hold to preview; release to close."
+											: undefined
 									}
+									onPressIn={() => {
+										heldGesture.current = false;
+									}}
+									onLongPress={
+										showGifs
+											? () => {
+													heldGesture.current = true;
+													setHeldGif(item);
+													haptics.lift();
+												}
+											: undefined
+									}
+									onPressOut={() => setHeldGif(null)}
+									onPress={() => {
+										if (!showGifs) onEmoji(item.symbol);
+										else if (!heldGesture.current) onGif?.(item);
+									}}
 								>
 									{showGifs && item.gifId ? (
 										<Image
@@ -322,8 +357,13 @@ export default function ExpressionPicker({
 											source={{
 												uri: item.preview ?? gifOriginUrl(item.gifId, true),
 											}}
-											style={{ width: 55, height: 55 }}
-											contentFit="contain"
+											style={{
+												width: "100%",
+												height: "100%",
+												borderRadius: 10,
+											}}
+											autoplay={false}
+											contentFit={library ? "cover" : "contain"}
 										/>
 									) : (
 										<Text style={{ fontSize: 24, lineHeight: 34 }}>
@@ -333,6 +373,22 @@ export default function ExpressionPicker({
 								</Pressable>
 							)}
 						/>
+						{showGifs && heldGif?.gifId && (
+							<View
+								pointerEvents="none"
+								className="absolute inset-0 items-center justify-center rounded-xl bg-surface p-1"
+							>
+								<Image
+									accessibilityLabel={heldGif.name}
+									source={{
+										uri: heldGif.preview ?? gifOriginUrl(heldGif.gifId),
+									}}
+									style={{ height: "100%", width: "100%" }}
+									contentFit="contain"
+									autoplay
+								/>
+							</View>
+						)}
 					</View>
 					{showGifs && library && (
 						<View className="flex-row items-center justify-end">

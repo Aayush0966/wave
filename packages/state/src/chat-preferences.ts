@@ -51,6 +51,8 @@ export type ChatPreference = {
 	sendOnEnter?: boolean;
 	/** A photo saved on this device, used when the wallpaper is "photo". */
 	wallpaperImage?: string;
+	/** Compact preview of this conversation's exact local photo. */
+	wallpaperThumbhash?: string;
 	/** How much the photo is darkened behind messages, 0 to WALLPAPER_DIM_MAX. */
 	wallpaperDim?: number;
 };
@@ -84,6 +86,12 @@ export function parseChatPreferences(raw: string | null): ChatPreferences {
 						value.wallpaperImage.length < 2048
 							? value.wallpaperImage
 							: undefined;
+					const wallpaperThumbhash =
+						wallpaperImage &&
+						typeof value.wallpaperThumbhash === "string" &&
+						/^[A-Za-z0-9+/]{8,96}={0,2}$/.test(value.wallpaperThumbhash)
+							? value.wallpaperThumbhash
+							: undefined;
 					const wallpaperDim =
 						typeof value.wallpaperDim === "number" &&
 						Number.isFinite(value.wallpaperDim)
@@ -97,6 +105,7 @@ export function parseChatPreferences(raw: string | null): ChatPreferences {
 							...(theme && { theme }),
 							...(wallpaper && { wallpaper }),
 							...(wallpaperImage && { wallpaperImage }),
+							...(wallpaperThumbhash && { wallpaperThumbhash }),
 							...(wallpaperDim !== undefined && { wallpaperDim }),
 							...(quickEmoji && { quickEmoji }),
 							...(value.hideQuickEmoji === true && { hideQuickEmoji: true }),

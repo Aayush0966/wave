@@ -25,8 +25,8 @@ function isGiphyMediaUrl(url: string | undefined): url is string {
 function pickPreview(images: GiphyGif["images"]): string | undefined {
 	if (!images) return undefined;
 	for (const name of [
-		"fixed_width_small",
 		"fixed_width",
+		"fixed_width_small",
 		"preview_gif",
 		"fixed_height_small",
 		"downsized",

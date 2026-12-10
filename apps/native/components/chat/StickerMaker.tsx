@@ -7,8 +7,8 @@ import {
 	STICKER_SHAPES,
 	type StickerShape,
 } from "@wave/db/schemas/together.schemas";
-import { useState } from "react";
-import { View } from "react-native";
+import { useEffect, useState } from "react";
+import { ActivityIndicator, Image, Platform, View } from "react-native";
 import Animated, { Easing, ZoomIn } from "react-native-reanimated";
 import Svg, {
 	ClipPath,
@@ -21,16 +21,27 @@ import { Button } from "@/components/ui/Button";
 import { PressableScale } from "@/components/ui/PressableScale";
 import { Sheet } from "@/components/ui/Sheet";
 import { Text } from "@/components/ui/Text";
+import { cameraEditor, deleteCapture } from "@/lib/camera-editing";
 import { haptics } from "@/lib/haptics";
 import {
 	createSticker,
+	isStickerPhotoType,
 	type LibrarySticker,
-	pickStickerPhoto,
+	pickWebStickerPhoto,
 	type StickerSource,
 } from "@/lib/stickers";
 import { useTheme } from "@/lib/theme";
 import { toast } from "@/lib/toast";
 import { trpc } from "@/lib/trpc-client";
+import ChatGallery from "./ChatGallery";
+
+const supportsCutout =
+	typeof cameraEditor?.cutoutSticker === "function" &&
+	(Platform.OS !== "ios" ||
+		Number.parseInt(String(Platform.Version), 10) >= 17);
+type StickerMode = StickerShape | "cutout";
+type GalleryStage = "closed" | "opening" | "open" | "closing";
+const defaultMode: StickerMode = supportsCutout ? "cutout" : "heart";
 
 const SHAPE_LABELS: Record<StickerShape, string> = {
 	heart: "Heart",
@@ -113,27 +124,84 @@ export default function StickerMaker({
 	const { colors } = useTheme();
 	const utils = trpc.useUtils();
 	const [source, setSource] = useState<StickerSource | null>(null);
-	const [shape, setShape] = useState<StickerShape>("heart");
+	const [gallery, setGallery] = useState<GalleryStage>("closed");
+	const sourceCache = source?.cacheUri;
+	useEffect(
+		() => () => {
+			// Only remove Wave's cached copy, never an original from the library.
+			if (sourceCache) deleteCapture(sourceCache);
+		},
+		[sourceCache],
+	);
+	const [shape, setShape] = useState<StickerMode>(defaultMode);
+	const [attempt, setAttempt] = useState(0);
+	const [result, setResult] = useState<{
+		source: StickerSource;
+		attempt: number;
+		uri: string | null;
+	} | null>(null);
+	// Don't reuse a cutout if the photo changes during processing or a retry.
+	const cutout =
+		result?.source === source && result?.attempt === attempt ? result : null;
+	useEffect(() => {
+		if (!visible || !source || !supportsCutout || !cameraEditor?.cutoutSticker)
+			return;
+		let active = true;
+		let temporary: string | undefined;
+		void cameraEditor
+			.cutoutSticker(source.uri)
+			.then((uri) => {
+				if (!active) {
+					deleteCapture(uri);
+					return;
+				}
+				temporary = uri;
+				setResult({ source, attempt, uri });
+			})
+			.catch(() => {
+				if (active) setResult({ source, attempt, uri: null });
+			});
+		return () => {
+			active = false;
+			if (temporary) deleteCapture(temporary);
+		};
+	}, [visible, source, attempt]);
 	const [creating, setCreating] = useState(false);
 
+	const selectPhoto = (picked: StickerSource) => {
+		setResult(null);
+		setShape(defaultMode);
+		setSource(picked);
+	};
+	const reset = () => {
+		setSource(null);
+		setResult(null);
+		setShape(defaultMode);
+	};
 	const choose = async () => {
+		if (Platform.OS !== "web") {
+			if (gallery === "closed") setGallery("opening");
+			return;
+		}
 		try {
-			const picked = await pickStickerPhoto();
-			if (!picked) return;
-			if ("error" in picked) {
-				toast.error(picked.error);
-				return;
-			}
-			setSource(picked);
+			const picked = await pickWebStickerPhoto();
+			if (picked) selectPhoto(picked);
 		} catch {
 			toast.error("Could not open the photo library.");
 		}
 	};
 	const create = async () => {
 		if (!source || creating) return;
+		const upload =
+			shape === "cutout"
+				? cutout?.uri
+					? { uri: cutout.uri, type: "image/png" }
+					: null
+				: source;
+		if (!upload) return;
 		setCreating(true);
 		try {
-			const sticker = await createSticker(source, shape);
+			const sticker = await createSticker(upload, shape);
 			haptics.send();
 			void utils.sticker.list.invalidate();
 			toast.success("Sticker added");
@@ -148,13 +216,43 @@ export default function StickerMaker({
 		}
 	};
 
+	if (gallery === "open" || gallery === "closing") {
+		return (
+			<ChatGallery
+				gifOnly={false}
+				photoOnly
+				visible={visible && gallery === "open"}
+				onClose={() => setGallery("closing")}
+				onClosed={() => {
+					setGallery("closed");
+					if (!visible) reset();
+				}}
+				onPick={(media, cacheUri) => {
+					if (media.kind !== "image" || !isStickerPhotoType(media.type)) {
+						if (cacheUri) deleteCapture(cacheUri);
+						toast.error("Choose a JPEG, PNG or WebP photo.");
+						return;
+					}
+					selectPhoto({ uri: media.uri, type: media.type, cacheUri });
+					setGallery("closing");
+				}}
+			/>
+		);
+	}
+
 	return (
 		<Sheet
-			visible={visible}
-			onClose={creating ? () => {} : onClose}
+			visible={visible && gallery === "closed"}
+			onClose={() => {
+				if (!creating && gallery === "closed") onClose();
+			}}
 			onClosed={() => {
-				setSource(null);
-				setShape("heart");
+				// Hand off after the close animation so native modals never overlap.
+				if (visible && gallery === "opening") setGallery("open");
+				else {
+					setGallery("closed");
+					reset();
+				}
 			}}
 			title="New sticker"
 		>
@@ -164,7 +262,53 @@ export default function StickerMaker({
 						key={shape}
 						entering={ZoomIn.duration(220).easing(Easing.out(Easing.back(1.6)))}
 					>
-						<StickerPreview uri={source.uri} shape={shape} size={220} />
+						{shape === "cutout" ? (
+							<View
+								accessibilityLiveRegion="polite"
+								style={{
+									width: 220,
+									height: 220,
+									backgroundColor: colors.accentSoft,
+									borderRadius: 20,
+									alignItems: "center",
+									justifyContent: "center",
+									gap: 8,
+									padding: 8,
+								}}
+							>
+								{cutout?.uri ? (
+									<Image
+										source={{ uri: cutout.uri }}
+										resizeMode="contain"
+										accessibilityLabel="Sticker preview without its background"
+										style={{ width: "100%", height: "100%" }}
+									/>
+								) : cutout ? (
+									<>
+										<Text variant="caption" className="text-center">
+											{Platform.OS === "android"
+												? "Couldn’t make the cutout. On first use, connect to the internet for the Play services model and retry. Or choose a shape below."
+												: "Couldn’t separate the subject. Try a clearer photo or choose a shape below."}
+										</Text>
+										<Button
+											label="Retry cutout"
+											compact
+											variant="secondary"
+											onPress={() => setAttempt((count) => count + 1)}
+										/>
+									</>
+								) : (
+									<>
+										<ActivityIndicator color={colors.accent} />
+										<Text variant="caption" className="text-center">
+											Removing the background on your device…
+										</Text>
+									</>
+								)}
+							</View>
+						) : (
+							<StickerPreview uri={source.uri} shape={shape} size={220} />
+						)}
 					</Animated.View>
 				) : (
 					<PressableScale
@@ -186,10 +330,31 @@ export default function StickerMaker({
 						<Ionicons name="images-outline" size={34} color={colors.muted} />
 						<Text variant="label">Choose a photo</Text>
 						<Text variant="caption" tone="muted" className="px-6 text-center">
-							A face or a pet works best. You can crop it next.
+							{supportsCutout
+								? "Choose a clear subject. Its background will be removed on your device."
+								: "Pick a photo, then choose its sticker shape."}
 						</Text>
 					</PressableScale>
 				)}
+				{source &&
+					(supportsCutout ? (
+						<Button
+							variant={shape === "cutout" ? "primary" : "secondary"}
+							compact
+							label={
+								shape === "cutout"
+									? "Subject cutout selected"
+									: "Use subject cutout"
+							}
+							disabled={creating}
+							onPress={() => setShape("cutout")}
+						/>
+					) : (
+						<Text variant="caption" tone="muted" className="text-center">
+							Background removal needs a current Wave Android build with Google
+							Play services, or iOS 17+. You can still use a shape.
+						</Text>
+					))}
 				<View
 					accessibilityRole="radiogroup"
 					className="w-full flex-row justify-between gap-1"
@@ -201,7 +366,8 @@ export default function StickerMaker({
 								key={item}
 								accessibilityRole="radio"
 								accessibilityLabel={SHAPE_LABELS[item]}
-								accessibilityState={{ selected }}
+								accessibilityState={{ selected, disabled: creating }}
+								disabled={creating}
 								onPress={() => {
 									haptics.tap();
 									setShape(item);
@@ -243,7 +409,8 @@ export default function StickerMaker({
 					<View className="flex-1">
 						<Button
 							label={source ? "Add sticker" : "Choose photo"}
-							pendingLabel="Cutting…"
+							disabled={!!source && shape === "cutout" && !cutout?.uri}
+							pendingLabel="Saving…"
 							pending={creating}
 							onPress={() => void (source ? create() : choose())}
 						/>

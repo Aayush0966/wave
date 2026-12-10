@@ -38,12 +38,16 @@ function rememberImageRatio(url: string, width: number, height: number) {
 
 function SharedImage({
 	url,
+	chatId,
+	messageId,
 	alt,
 	pending,
 	onLongPress,
 }: {
 	url: string;
 	alt: string;
+	chatId?: string;
+	messageId?: string;
 	pending: boolean;
 	onLongPress?: () => void;
 }) {
@@ -51,7 +55,8 @@ function SharedImage({
 	const window = useWindowDimensions();
 	// Fit the actual image, including tall screenshots, within the chat viewport.
 	const [ratio, setRatio] = useState(() => imageRatios.get(url) ?? 4 / 3);
-	const maxWidth = Math.min(MAX_WIDTH, window.width * 0.8 - 24);
+	const isGif = !!gifCredit(url) || /\.gif(?:$|[?#])/i.test(url);
+	const maxWidth = Math.min(isGif ? 310 : MAX_WIDTH, window.width * 0.8 - 24);
 	const maxHeight = Math.min(344, window.height * 0.48);
 	const width = Math.min(maxWidth, maxHeight * ratio);
 	const height = width / ratio;
@@ -99,7 +104,10 @@ function SharedImage({
 						return;
 					}
 					pushOnce(`media:${url}`, () =>
-						router.push({ pathname: "/media", params: { url, kind: "image" } }),
+						router.push({
+							pathname: "/media",
+							params: { url, kind: "image", chatId, messageId },
+						}),
 					);
 				}}
 			>
@@ -366,6 +374,8 @@ export default function MessageMedia({
 						}
 						url={attachment.attachmentUrl}
 						alt={alt}
+						chatId={chatId}
+						messageId={messageId}
 						pending={pending}
 						onLongPress={onImageLongPress}
 					/>
