@@ -24,6 +24,12 @@ import { Text } from "@/components/ui/Text";
 import { cameraEditor, deleteCapture } from "@/lib/camera-editing";
 import { haptics } from "@/lib/haptics";
 import {
+	runStickerCutout,
+	type StickerCutoutResult,
+	type StickerModelState,
+	waitForStickerModel,
+} from "@/lib/sticker-cutout-model";
+import {
 	createSticker,
 	isStickerPhotoType,
 	type LibrarySticker,
@@ -42,6 +48,45 @@ const supportsCutout =
 type StickerMode = StickerShape | "cutout";
 type GalleryStage = "closed" | "opening" | "open" | "closing";
 const defaultMode: StickerMode = supportsCutout ? "cutout" : "heart";
+const modelSetupAvailable =
+	Platform.OS === "android" &&
+	typeof cameraEditor?.prepareStickerCutout === "function";
+
+function modelMessage(model: StickerModelState): string | undefined {
+	switch (model) {
+		case "checking":
+			return "Checking the on-device cutout model…";
+		case "installing":
+			return "Downloading the cutout model. Photos are processed on this device.";
+		case "updating_services":
+			return "Waiting for Google Play services to finish updating…";
+		case "needs_services":
+			return "Install, enable or update Google Play services to use cutouts. You can also choose a shape below.";
+		case "unsupported":
+			return "Automatic cutout isn’t supported on this device. Choose a shape below.";
+		case "setup_failed":
+			return "Couldn’t set up the cutout model. Check your connection and try again, or choose a shape below.";
+		case "setup_timeout":
+			return "The cutout model isn’t ready yet. Stay online and try again in a moment, or choose a shape below.";
+		case "ready":
+			return undefined;
+	}
+}
+
+const cutoutErrors: Record<
+	Extract<StickerCutoutResult, { uri: null }>["error"],
+	string
+> = {
+	no_subject:
+		"No clear subject found. Try a photo with one distinct person, pet, or object, or choose a shape below.",
+	unreadable: "Couldn’t open this photo. Choose another photo.",
+	unsupported:
+		"Automatic cutout isn’t supported on this device. Choose a shape below.",
+	model_timeout:
+		"The cutout model is still starting. Try again in a moment, or choose a shape below.",
+	failed:
+		"Couldn’t cut out this photo. Try a clearer photo or choose a shape below.",
+};
 
 const SHAPE_LABELS: Record<StickerShape, string> = {
 	heart: "Heart",
@@ -135,37 +180,79 @@ export default function StickerMaker({
 	);
 	const [shape, setShape] = useState<StickerMode>(defaultMode);
 	const [attempt, setAttempt] = useState(0);
+	const [modelAttempt, setModelAttempt] = useState(0);
+	const [modelResult, setModel] = useState<{
+		attempt: number;
+		value: StickerModelState;
+	} | null>(null);
+	const model = modelSetupAvailable
+		? modelResult?.attempt === modelAttempt
+			? modelResult.value
+			: "checking"
+		: "ready";
 	const [result, setResult] = useState<{
 		source: StickerSource;
 		attempt: number;
-		uri: string | null;
+		value: StickerCutoutResult | "starting_model";
 	} | null>(null);
-	// Don't reuse a cutout if the photo changes during processing or a retry.
 	const cutout =
-		result?.source === source && result?.attempt === attempt ? result : null;
+		result?.source === source && result?.attempt === attempt
+			? result.value
+			: null;
+	const cutoutUri = cutout && cutout !== "starting_model" ? cutout.uri : null;
+
+	// Prewarm as soon as the sticker editor opens, not while the main app is idle.
 	useEffect(() => {
-		if (!visible || !source || !supportsCutout || !cameraEditor?.cutoutSticker)
+		const editor = cameraEditor;
+		if (!visible || !modelSetupAvailable || !editor?.prepareStickerCutout)
 			return;
-		let active = true;
+		const probe = editor.prepareStickerCutout.bind(editor);
+		const controller = new AbortController();
+		const publish = (value: StickerModelState) => {
+			if (!controller.signal.aborted)
+				setModel({ attempt: modelAttempt, value });
+		};
+		publish("checking");
+		void waitForStickerModel(probe, controller.signal, publish).then(
+			(state) => {
+				if (state) publish(state);
+			},
+		);
+		return () => controller.abort();
+	}, [visible, modelAttempt]);
+
+	useEffect(() => {
+		const editor = cameraEditor;
+		if (
+			!visible ||
+			!source ||
+			!supportsCutout ||
+			!editor?.cutoutSticker ||
+			model !== "ready"
+		)
+			return;
+		const segment = editor.cutoutSticker.bind(editor);
+		const controller = new AbortController();
 		let temporary: string | undefined;
-		void cameraEditor
-			.cutoutSticker(source.uri)
-			.then((uri) => {
-				if (!active) {
-					deleteCapture(uri);
-					return;
-				}
-				temporary = uri;
-				setResult({ source, attempt, uri });
-			})
-			.catch(() => {
-				if (active) setResult({ source, attempt, uri: null });
-			});
+		void runStickerCutout(
+			() => segment(source.uri),
+			controller.signal,
+			deleteCapture,
+			() => setResult({ source, attempt, value: "starting_model" }),
+		).then((value) => {
+			if (!value) return;
+			if (controller.signal.aborted) {
+				if (value.uri) deleteCapture(value.uri);
+				return;
+			}
+			temporary = value.uri ?? undefined;
+			setResult({ source, attempt, value });
+		});
 		return () => {
-			active = false;
+			controller.abort();
 			if (temporary) deleteCapture(temporary);
 		};
-	}, [visible, source, attempt]);
+	}, [visible, source, attempt, model]);
 	const [creating, setCreating] = useState(false);
 
 	const selectPhoto = (picked: StickerSource) => {
@@ -177,6 +264,7 @@ export default function StickerMaker({
 		setSource(null);
 		setResult(null);
 		setShape(defaultMode);
+		setModel(null);
 	};
 	const choose = async () => {
 		if (Platform.OS !== "web") {
@@ -194,8 +282,8 @@ export default function StickerMaker({
 		if (!source || creating) return;
 		const upload =
 			shape === "cutout"
-				? cutout?.uri
-					? { uri: cutout.uri, type: "image/png" }
+				? cutoutUri
+					? { uri: cutoutUri, type: "image/png" }
 					: null
 				: source;
 		if (!upload) return;
@@ -214,6 +302,23 @@ export default function StickerMaker({
 		} finally {
 			setCreating(false);
 		}
+	};
+
+	const modelBusy =
+		model === "checking" ||
+		model === "installing" ||
+		model === "updating_services";
+	const error =
+		cutout && cutout !== "starting_model" && "error" in cutout
+			? cutout.error
+			: null;
+	const canRetry =
+		model === "ready"
+			? error === "model_timeout" || error === "failed"
+			: !modelBusy && model !== "unsupported";
+	const retry = () => {
+		if (model === "ready") setAttempt((count) => count + 1);
+		else setModelAttempt((count) => count + 1);
 	};
 
 	if (gallery === "open" || gallery === "closing") {
@@ -276,33 +381,34 @@ export default function StickerMaker({
 									padding: 8,
 								}}
 							>
-								{cutout?.uri ? (
+								{cutoutUri ? (
 									<Image
-										source={{ uri: cutout.uri }}
+										source={{ uri: cutoutUri }}
 										resizeMode="contain"
 										accessibilityLabel="Sticker preview without its background"
 										style={{ width: "100%", height: "100%" }}
 									/>
-								) : cutout ? (
-									<>
-										<Text variant="caption" className="text-center">
-											{Platform.OS === "android"
-												? "Couldn’t make the cutout. On first use, connect to the internet for the Play services model and retry. Or choose a shape below."
-												: "Couldn’t separate the subject. Try a clearer photo or choose a shape below."}
-										</Text>
-										<Button
-											label="Retry cutout"
-											compact
-											variant="secondary"
-											onPress={() => setAttempt((count) => count + 1)}
-										/>
-									</>
 								) : (
 									<>
-										<ActivityIndicator color={colors.accent} />
+										{(modelBusy || (model === "ready" && !error)) && (
+											<ActivityIndicator color={colors.accent} />
+										)}
 										<Text variant="caption" className="text-center">
-											Removing the background on your device…
+											{modelMessage(model) ??
+												(error
+													? cutoutErrors[error]
+													: cutout === "starting_model"
+														? "Starting the on-device cutout model…"
+														: "Removing the background on your device…")}
 										</Text>
+										{canRetry && (
+											<Button
+												label="Retry cutout"
+												compact
+												variant="secondary"
+												onPress={retry}
+											/>
+										)}
 									</>
 								)}
 							</View>
@@ -331,7 +437,8 @@ export default function StickerMaker({
 						<Text variant="label">Choose a photo</Text>
 						<Text variant="caption" tone="muted" className="px-6 text-center">
 							{supportsCutout
-								? "Choose a clear subject. Its background will be removed on your device."
+								? (modelMessage(model) ??
+									"Choose a clear subject. Its background will be removed on your device.")
 								: "Pick a photo, then choose its sticker shape."}
 						</Text>
 					</PressableScale>
@@ -409,7 +516,7 @@ export default function StickerMaker({
 					<View className="flex-1">
 						<Button
 							label={source ? "Add sticker" : "Choose photo"}
-							disabled={!!source && shape === "cutout" && !cutout?.uri}
+							disabled={!!source && shape === "cutout" && !cutoutUri}
 							pendingLabel="Saving…"
 							pending={creating}
 							onPress={() => void (source ? create() : choose())}

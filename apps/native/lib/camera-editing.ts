@@ -2,12 +2,14 @@ import { requireOptionalNativeModule } from "expo";
 import { File } from "expo-file-system";
 import { TurboModuleRegistry } from "react-native";
 import type { PhotoSticker } from "./camera-capture";
+import type { StickerModelProbe } from "./sticker-cutout-model";
 
 export const cameraEditor = requireOptionalNativeModule<{
 	decoratePhoto(
 		uri: string,
 		stickers: Omit<PhotoSticker, "id">[],
 	): Promise<string>;
+	prepareStickerCutout?(): Promise<StickerModelProbe>;
 	cutoutSticker?(uri: string): Promise<string>;
 	removeVideoAudio(uri: string): Promise<string>;
 }>("WaveMediaEdit");

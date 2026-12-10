@@ -43,7 +43,7 @@
         "android.permission.FOREGROUND_SERVICE_LOCATION",
         "android.permission.POST_NOTIFICATIONS"
       ],
-      "versionCode": 23
+      "versionCode": 24
     },
     "web": {
       "output": "static",
@@ -150,7 +150,7 @@
       }
     },
     "owner": "aayushx6999",
-    "runtimeVersion": "1.0.5",
+    "runtimeVersion": "1.0.6",
     "updates": {
       "checkAutomatically": "NEVER",
       "fallbackToCacheTimeout": 0,
