@@ -11,7 +11,8 @@ process.env.EXPO_PUBLIC_PUSHER_KEY ??= "test-pusher-key";
 process.env.EXPO_PUBLIC_PUSHER_CLUSTER ??= "test-cluster";
 
 const manifestUrl = `${process.env.EXPO_PUBLIC_SERVER_URL}/api/updates/latest`;
-const apkUrl =
+const apkUrl = "https://dl.lowkeybuilds.dev/wave-production.apk";
+const legacyApkUrl =
 	"https://github.com/Aayush0966/wave/releases/download/latest/wave-production.apk";
 const update = {
 	version: "1.0.2",
@@ -40,6 +41,14 @@ test("reads a valid manifest from the Wave server", async () => {
 			{ ...update, apkSize },
 		);
 	}
+	// The GitHub Releases URL is still accepted for older manifests.
+	assert.deepEqual(
+		await fetchNativeUpdate(
+			manifestFetch({ ...update, apkUrl: legacyApkUrl, apkSize: 1024 }),
+			signal,
+		),
+		{ ...update, apkUrl: legacyApkUrl, apkSize: 1024 },
+	);
 });
 
 test("reports unavailable and inconsistent manifests as failures", async () => {

@@ -1,8 +1,12 @@
 import { z } from "zod";
 
-const repo = "Aayush0966/wave";
 export const apkName = "wave-production.apk";
-const assetBase = `https://github.com/${repo}/releases/download/latest/`;
+// The APK is hosted on Cloudflare R2 (dl.lowkeybuilds.dev). The
+// GitHub Releases URL is still accepted so older manifests keep working.
+const assetBases = [
+	"https://dl.lowkeybuilds.dev/",
+	"https://github.com/Aayush0966/wave/releases/download/latest/",
+];
 
 const updateSchema = z.object({
 	version: z.string().trim().min(1).max(40),
@@ -17,8 +21,9 @@ export type NativeUpdate = z.infer<typeof updateSchema>;
  * Fetches the latest native build from the Wave server instead of the
  * GitHub API: the unauthenticated GitHub release lookup shares a 60
  * requests/hour limit per IP, which is what failed for users on shared
- * networks. The APK file itself still lives on GitHub releases — only
- * the manifest moved to our server (see /api/updates/latest).
+ * networks. The APK file itself lives on Cloudflare R2
+ * (dl.lowkeybuilds.dev) — only the manifest moved to our server
+ * (see /api/updates/latest).
  */
 export async function fetchNativeUpdate(
 	request: typeof fetch,
@@ -35,7 +40,10 @@ export async function fetchNativeUpdate(
 	if (!response.ok)
 		throw new Error(`Manifest lookup returned HTTP ${response.status}`);
 	const update = updateSchema.parse(await response.json());
-	if (update.apkUrl !== assetBase + apkName || !update.apkSize)
+	if (
+		!assetBases.some((base) => update.apkUrl === base + apkName) ||
+		!update.apkSize
+	)
 		throw new Error("Update manifest does not match the APK");
 	return { ...update, apkSize: update.apkSize };
 }
