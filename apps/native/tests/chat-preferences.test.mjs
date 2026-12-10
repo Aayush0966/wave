@@ -5,7 +5,10 @@ import {
 	animatedChatThemeNames,
 	themeDisplayName,
 } from "../../../packages/db/src/schemas/chat-themes.ts";
-import { parseChatPreferences } from "../../../packages/state/src/chat-preferences.ts";
+import {
+	animatedWallpapers,
+	parseChatPreferences,
+} from "../../../packages/state/src/chat-preferences.ts";
 import {
 	appColors,
 	appThemeNames,
@@ -18,7 +21,7 @@ test("conversation appearance round-trips alongside existing preferences", () =>
 		custom: {
 			pinned: false,
 			muted: true,
-			theme: "lavender",
+			theme: "afterglow",
 			wallpaper: "dusk",
 			quickEmoji: "❤️",
 		},
@@ -34,8 +37,8 @@ test("new theme and composer settings survive a device reload", () => {
 		chat: {
 			pinned: false,
 			muted: false,
-			theme: "neon",
-			wallpaper: "aurora",
+			theme: "orbit",
+			wallpaper: "haze",
 			hideQuickEmoji: true,
 			sendOnEnter: true,
 		},
@@ -48,7 +51,7 @@ test("unknown appearance choices fall back without losing pin or mute settings",
 		chat: {
 			pinned: true,
 			muted: true,
-			theme: "future-theme",
+			theme: "cinema",
 			wallpaper: ["sand"],
 			quickEmoji: "constructor",
 		},
@@ -59,6 +62,10 @@ test("unknown appearance choices fall back without losing pin or mute settings",
 });
 
 test("each animated theme saves locally, passes server validation, and has a readable notice", () => {
+	assert.deepEqual(animatedChatThemeNames, {
+		afterglow: "Love Story",
+		orbit: "Deep Orbit",
+	});
 	for (const [theme, label] of Object.entries(animatedChatThemeNames)) {
 		const preference = { theme, pinned: false, muted: false };
 		const raw = JSON.stringify({ chat: preference });
@@ -69,10 +76,14 @@ test("each animated theme saves locally, passes server validation, and has a rea
 		);
 		assert.equal(themeDisplayName(theme), label);
 	}
-	assert.equal(
-		setChatThemeSchema.safeParse({ chatId: "chat", theme: "glacier" }).success,
-		false,
-	);
+	for (const theme of ["cinema", "ocean", "glacier"]) {
+		assert.equal(
+			setChatThemeSchema.safeParse({ chatId: "chat", theme }).success,
+			false,
+		);
+	}
+	assert.ok(animatedWallpapers.includes("fireflies"));
+	assert.ok(animatedWallpapers.includes("haze"));
 });
 
 test("app themes restore and provide distinct palettes in light and dark mode", () => {

@@ -157,6 +157,7 @@ async function ensureLocationServices() {
 
 export type FixOptions = {
 	fresh?: boolean;
+	approximate?: boolean;
 	allowSettingsPrompt?: boolean;
 	/** Stop as soon as a fix is this precise, in meters. */
 	target?: number;
@@ -175,6 +176,7 @@ export async function getAccurateCurrentPosition({
 	target = 15,
 	timeoutMs = 12_000,
 	fresh = false,
+	approximate = false,
 	allowSettingsPrompt = false,
 	onProgress,
 }: FixOptions = {}): Promise<LocationSample> {
@@ -202,7 +204,9 @@ export async function getAccurateCurrentPosition({
 			const timer = setTimeout(finish, timeoutMs);
 			Location.watchPositionAsync(
 				{
-					accuracy: Location.Accuracy.BestForNavigation,
+					accuracy: approximate
+						? Location.Accuracy.Balanced
+						: Location.Accuracy.BestForNavigation,
 					timeInterval: 1000,
 					distanceInterval: 0,
 					mayShowUserSettingsDialog: allowSettingsPrompt,
@@ -231,7 +235,9 @@ export async function getAccurateCurrentPosition({
 	if (!best) {
 		best = await withTimeout(
 			Location.getCurrentPositionAsync({
-				accuracy: Location.Accuracy.High,
+				accuracy: approximate
+					? Location.Accuracy.Balanced
+					: Location.Accuracy.High,
 				mayShowUserSettingsDialog: allowSettingsPrompt,
 			}),
 			6000,
@@ -507,7 +513,7 @@ export function publishLiveLocationFix(
 
 /** Rebind an existing share only when the owner asks to resume on this phone. */
 export async function resumeLiveLocation(userId: string, chatId: string) {
-	const permission = await Location.requestForegroundPermissionsAsync();
+	const permission = await ensureForegroundLocation();
 	if (!permission.granted)
 		throw new Error("Allow location access to resume sharing on this phone.");
 	const fix = await getAccurateCurrentPosition({
@@ -541,6 +547,23 @@ export async function resumeLiveLocation(userId: string, chatId: string) {
 	return fix;
 }
 
+export async function ensureForegroundLocation(firstUseOnly = false) {
+	const permission = await Location.getForegroundPermissionsAsync();
+	return permission.granted ||
+		!permission.canAskAgain ||
+		(firstUseOnly &&
+			permission.status !== Location.PermissionStatus.UNDETERMINED)
+		? permission
+		: Location.requestForegroundPermissionsAsync();
+}
+
+export async function ensureBackgroundLocation() {
+	const permission = await Location.getBackgroundPermissionsAsync();
+	return permission.granted || !permission.canAskAgain
+		? permission
+		: Location.requestBackgroundPermissionsAsync();
+}
+
 export const releaseLocationDevice = () =>
 	serialize(async () => {
 		const credential = await loadCredential();
@@ -561,7 +584,7 @@ export function shareLiveLocation(
 	return serialize(async () => {
 		if (isRunningInExpoGo() || !(await TaskManager.isAvailableAsync()))
 			throw new Error("Background location requires a native Wave build.");
-		const foreground = await Location.requestForegroundPermissionsAsync();
+		const foreground = await ensureForegroundLocation();
 		if (!foreground.granted)
 			throw new Error(
 				"Allow location access in device settings to share your location.",
@@ -572,7 +595,7 @@ export function shareLiveLocation(
 					? "Turn on Precise Location for Wave in Settings › Privacy › Location Services so your exact position can be shared."
 					: "Choose “Precise” for Wave’s location permission in device settings so your exact position can be shared.",
 			);
-		if (!(await Location.requestBackgroundPermissionsAsync()).granted)
+		if (!(await ensureBackgroundLocation()).granted)
 			throw new Error(
 				"Allow background location in device settings to share your location.",
 			);

@@ -18,6 +18,8 @@ import { Text } from "@/components/ui/Text";
 import { useNow } from "@/hooks/useNow";
 import { haptics } from "@/lib/haptics";
 import {
+	ensureBackgroundLocation,
+	ensureForegroundLocation,
 	getAccurateCurrentPosition,
 	hasPreciseLocationPermission,
 	type LocationSample,
@@ -107,6 +109,8 @@ export default function LiveLocationSheet({
 	const [precisePermission, setPrecisePermission] = useState<boolean | null>(
 		null,
 	);
+	const [offerBackground, setOfferBackground] = useState(false);
+	const [requestingBackground, setRequestingBackground] = useState(false);
 	const [localPosition, setLocalPosition] = useState<LocationSample | null>(
 		null,
 	);
@@ -211,42 +215,61 @@ export default function LiveLocationSheet({
 			: motionLabel(peer?.speed);
 	const formattedDistance = distance !== null ? formatDistance(distance) : null;
 
-	const refreshMyFix = useCallback(async (askPermission: boolean) => {
-		if (refreshing.current) return;
-		refreshing.current = true;
-		setLocating(true);
-		if (askPermission) setError("");
-		try {
-			const permission = askPermission
-				? await Location.requestForegroundPermissionsAsync()
-				: await Location.getForegroundPermissionsAsync();
-			if (!permission.granted) {
-				setPrecisePermission(null);
+	const refreshMyFix = useCallback(
+		async (manual: boolean) => {
+			if (refreshing.current) return;
+			refreshing.current = true;
+			setLocating(true);
+			setError("");
+			try {
+				const permission = await ensureForegroundLocation(!manual);
+				if (!permission.granted) {
+					setPrecisePermission(null);
+					setOfferBackground(false);
+					setError("Wave needs location access to show your GPS pin.");
+					return;
+				}
+				const precise = hasPreciseLocationPermission(permission);
+				setPrecisePermission(precise);
+				if (canShare) {
+					void Location.getBackgroundPermissionsAsync()
+						.then(({ granted, canAskAgain }) =>
+							setOfferBackground(!granted && canAskAgain),
+						)
+						.catch(() => {});
+				}
+				const fix = await getAccurateCurrentPosition({
+					fresh: manual,
+					approximate: !precise,
+					target: precise ? (manual ? 15 : 30) : 3_000,
+					timeoutMs: manual && precise ? 12_000 : 5_000,
+					onProgress: setLocalPosition,
+				});
+				setLocalPosition(fix);
+				setFixToShare(fix);
+			} catch (cause) {
 				setError(
-					"Allow location access in device settings to refresh your GPS pin.",
+					cause instanceof Error ? cause.message : "Couldn’t find GPS fix.",
 				);
-				return;
+			} finally {
+				refreshing.current = false;
+				setLocating(false);
 			}
-			const precise = hasPreciseLocationPermission(permission);
-			setPrecisePermission(precise);
-			const fix = await getAccurateCurrentPosition({
-				fresh: askPermission && precise,
-				allowSettingsPrompt: askPermission && precise,
-				target: askPermission && precise ? 15 : 30,
-				timeoutMs: askPermission && precise ? 12_000 : 5_000,
-				onProgress: setLocalPosition,
-			});
-			setLocalPosition(fix);
-			setFixToShare(fix);
-		} catch (cause) {
-			setError(
-				cause instanceof Error ? cause.message : "Couldn’t find GPS fix.",
-			);
+		},
+		[canShare],
+	);
+
+	const allowBackground = async () => {
+		setRequestingBackground(true);
+		try {
+			const { granted, canAskAgain } = await ensureBackgroundLocation();
+			setOfferBackground(!granted && canAskAgain);
+		} catch {
+			toast.error("Couldn’t request background location.");
 		} finally {
-			refreshing.current = false;
-			setLocating(false);
+			setRequestingBackground(false);
 		}
-	}, []);
+	};
 
 	// Automatically fetch a fresh GPS position when opening the map.
 	useEffect(() => {
@@ -438,19 +461,25 @@ export default function LiveLocationSheet({
 							</View>
 						)}
 
-						{precisePermission === false && (
+						{offerBackground && (
 							<View className="flex-row items-center justify-between gap-2 rounded-xl border border-border bg-raised px-3.5 py-2.5">
 								<Text variant="caption" tone="muted" className="flex-1">
-									Wave has approximate location access. Turn on Precise Location
-									in your device settings.
+									While using the app. Allow background access to keep an active
+									live share updating when Wave is closed.
 								</Text>
 								<Button
-									label="Settings"
+									label="Allow all the time"
 									compact
 									variant="secondary"
-									onPress={() => void Linking.openSettings().catch(() => {})}
+									pending={requestingBackground}
+									onPress={() => void allowBackground()}
 								/>
 							</View>
+						)}
+						{precisePermission === false && (
+							<Text variant="caption" tone="muted">
+								Your pin shows the approximate location allowed by Android.
+							</Text>
 						)}
 
 						{precisePermission === true &&

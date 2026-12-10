@@ -84,6 +84,15 @@
         }
       ],
       [
+        "expo-media-library",
+        {
+          "photosPermission": "Wave uses your photo library to show photos and videos you can share.",
+          "savePhotosPermission": "Wave saves videos to your photo library when you tap Save.",
+          "granularPermissions": ["photo", "video"],
+          "preventAutomaticLimitedAccessAlert": true
+        }
+      ],
+      [
         "expo-audio",
         {
           "microphonePermission": "Wave uses your microphone for calls, voice messages, and videos."
@@ -141,7 +150,7 @@
       }
     },
     "owner": "aayushx6999",
-    "runtimeVersion": "1.0.3",
+    "runtimeVersion": "1.0.4",
     "updates": {
       "checkAutomatically": "NEVER",
       "fallbackToCacheTimeout": 0,
