@@ -162,6 +162,20 @@ function SharedImage({
 	);
 }
 
+/**
+ * useIsFocused() throws "Couldn't find a navigation object" when the
+ * component renders without a NavigationContainer (a video message can
+ * mount while the navigator isn't ready). Treat that as focused so the
+ * chat never crashes for it — thumbnails just load.
+ */
+function useIsFocusedSafe(): boolean {
+	try {
+		return useIsFocused();
+	} catch {
+		return true;
+	}
+}
+
 const videoSize = { width: MAX_WIDTH, height: (MAX_WIDTH * 9) / 16 };
 
 function SharedVideo({
@@ -178,7 +192,7 @@ function SharedVideo({
 	onLongPress?: () => void;
 }) {
 	const [inline, setInline] = useState(false);
-	const focused = useIsFocused();
+	const focused = useIsFocusedSafe();
 	const thumbnail = useVideoThumbnail(url, pending, !inline && focused);
 	const openViewer = (time = 0) => {
 		setInline(false);
