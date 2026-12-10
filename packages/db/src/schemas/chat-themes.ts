@@ -1,23 +1,12 @@
 export const animatedChatThemeNames = {
-	cinema: "Cinema",
-	skyline: "Skyline Hero",
 	afterglow: "Love Story",
 	orbit: "Deep Orbit",
-	enchanted: "Enchanted Woods",
-	arcade: "Neon Arcade",
 } as const;
 
 export type AnimatedChatTheme = keyof typeof animatedChatThemeNames;
 
 export const sharedChatThemes = [
 	"wave",
-	"ocean",
-	"lavender",
-	"rose",
-	"ember",
-	"midnight",
-	"matcha",
-	"neon",
 	...(Object.keys(animatedChatThemeNames) as AnimatedChatTheme[]),
 ] as const;
 

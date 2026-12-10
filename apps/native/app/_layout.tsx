@@ -102,6 +102,7 @@ export default function RootLayout() {
 		if (status === "ready") startDeferredSync(userId ?? null);
 	}, [status, userId]);
 
+	if (!preferencesReady) return null;
 	return (
 		<GestureHandlerRootView
 			style={{ flex: 1, backgroundColor: colors.background }}

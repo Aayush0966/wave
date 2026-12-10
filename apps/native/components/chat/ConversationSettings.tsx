@@ -2,7 +2,6 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import {
 	animatedChatThemeNames,
 	isAnimatedChatTheme,
-	themeDisplayName,
 } from "@wave/db/schemas/chat-themes";
 import {
 	type Chat,
@@ -467,36 +466,6 @@ export default function ConversationSettings({
 									</PressableScale>
 								);
 							})}
-						</View>
-					</View>
-					<View className="gap-2">
-						<Text variant="label" accessibilityRole="header">
-							Colors
-						</Text>
-						<View className="flex-row flex-wrap justify-between gap-y-3">
-							{chatThemes
-								.filter((choice) => !isAnimatedChatTheme(choice))
-								.map((choice) => {
-									const sample = conversationColors(choice, dark);
-									return (
-										<Swatch
-											key={choice}
-											label={themeDisplayName(choice)}
-											selected={choice === theme}
-											disabled={themeSaving}
-											onPress={() => select({ theme: choice })}
-										>
-											<View
-												className="absolute inset-0"
-												style={{ backgroundColor: sample.accentSoft }}
-											/>
-											<View
-												className="h-5 w-8 rounded-full rounded-br-sm"
-												style={{ backgroundColor: sample.bubbleOwn }}
-											/>
-										</Swatch>
-									);
-								})}
 						</View>
 					</View>
 					<View className="gap-2">

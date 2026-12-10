@@ -6,6 +6,7 @@ import { type Appearance, usePreferencesStore } from "@/lib/appearance";
 import { haptics } from "@/lib/haptics";
 import { useTheme } from "@/lib/theme";
 import { type AppTheme, appColors, appThemeNames } from "@/lib/theme-colors";
+import { toast } from "@/lib/toast";
 
 const themes = Object.keys(appThemeNames) as AppTheme[];
 
@@ -42,7 +43,9 @@ export default function AppearanceSetting() {
 								accessibilityState={{ checked: selected }}
 								onPress={() => {
 									haptics.tap();
-									setAppTheme(theme);
+									void setAppTheme(theme).then((saved) => {
+										if (!saved) toast.error("Couldn’t save the app theme.");
+									});
 								}}
 								className="min-h-11 flex-row items-center gap-2 rounded-md border px-3 active:opacity-75"
 								style={{

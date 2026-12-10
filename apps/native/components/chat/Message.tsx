@@ -214,6 +214,8 @@ export function MessageBubble({
 						kind={message.messageType}
 						pending={isSending}
 						clientMessageId={message.clientMessageId}
+						messageId={message.id}
+						chatId={message.chatId}
 						alignEnd={own}
 						onImageLongPress={onImageLongPress}
 						alt={message.content || "Shared image"}
