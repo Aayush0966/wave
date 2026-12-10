@@ -5,15 +5,16 @@ import { ModalHeader } from "@/components/modal/ModalHeader";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Text } from "@/components/ui/Text";
+import { authClient } from "@/lib/auth-client";
 import {
 	clearLogs,
 	formatLogsText,
+	type LogEntry,
+	type LogLevel,
 	logError,
 	logInfo,
 	uploadLogs,
 	useLogStore,
-	type LogEntry,
-	type LogLevel,
 } from "@/lib/logger";
 import { useTheme } from "@/lib/theme";
 import { toast } from "@/lib/toast";
@@ -61,6 +62,7 @@ function LogRow({ entry }: { entry: LogEntry }) {
 export default function LogsScreen() {
 	const entries = useLogStore((state) => state.entries);
 	const { colors } = useTheme();
+	const userId = authClient.useSession().data?.user.id ?? null;
 	const [filter, setFilter] = useState<Filter>("all");
 	const [sending, setSending] = useState(false);
 	const [copying, setCopying] = useState(false);
@@ -99,7 +101,7 @@ export default function LogsScreen() {
 		if (sending || entries.length === 0) return;
 		setSending(true);
 		try {
-			const result = await uploadLogs();
+			const result = await uploadLogs(userId);
 			if (result.ok) {
 				logInfo("logs", result.message);
 				toast.success(result.message);
