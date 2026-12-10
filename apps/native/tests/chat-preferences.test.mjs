@@ -104,3 +104,22 @@ test("app themes restore and provide distinct palettes in light and dark mode", 
 	assert.equal(parseAppTheme("cinema"), "wave");
 	assert.equal(parseAppTheme(null), "wave");
 });
+
+test("a photo preview is restored only with its saved photo URI", () => {
+	const thumbhash = "GUwCHwBxiJd3d4iIiJg=";
+	const photo = {
+		wallpaper: "photo",
+		wallpaperImage: "file:///private/wallpapers/uuid.jpg",
+		wallpaperThumbhash: thumbhash,
+	};
+	const stored = parseChatPreferences(
+		JSON.stringify({
+			current: photo,
+			missing: { wallpaper: "photo", wallpaperThumbhash: thumbhash },
+			invalid: { ...photo, wallpaperThumbhash: "not base64" },
+		}),
+	);
+	assert.equal(stored.current.wallpaperThumbhash, thumbhash);
+	assert.equal(stored.missing.wallpaperThumbhash, undefined);
+	assert.equal(stored.invalid.wallpaperThumbhash, undefined);
+});

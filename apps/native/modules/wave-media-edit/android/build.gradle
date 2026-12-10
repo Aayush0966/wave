@@ -8,3 +8,7 @@ version = "1.0.0"
 android {
   namespace 'com.aayush.wave.mediaedit'
 }
+
+dependencies {
+  implementation 'com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1'
+}

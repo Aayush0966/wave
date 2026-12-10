@@ -43,7 +43,7 @@
         "android.permission.FOREGROUND_SERVICE_LOCATION",
         "android.permission.POST_NOTIFICATIONS"
       ],
-      "versionCode": 22
+      "versionCode": 23
     },
     "web": {
       "output": "static",
@@ -87,7 +87,7 @@
         "expo-media-library",
         {
           "photosPermission": "Wave uses your photo library to show photos and videos you can share.",
-          "savePhotosPermission": "Wave saves videos to your photo library when you tap Save.",
+          "savePhotosPermission": "Wave saves photos and videos to your photo library when you tap Save.",
           "granularPermissions": ["photo", "video"],
           "preventAutomaticLimitedAccessAlert": true
         }
@@ -150,7 +150,7 @@
       }
     },
     "owner": "aayushx6999",
-    "runtimeVersion": "1.0.4",
+    "runtimeVersion": "1.0.5",
     "updates": {
       "checkAutomatically": "NEVER",
       "fallbackToCacheTimeout": 0,

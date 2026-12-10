@@ -26,6 +26,10 @@ import type { IconName } from "@/components/ui/IconButton";
 import { Text } from "@/components/ui/Text";
 import { deserializeMessage } from "@/lib/deserialize-message";
 import { haptics } from "@/lib/haptics";
+import {
+	type MessageActionMode,
+	messageActionPresentation,
+} from "@/lib/message-action-mode";
 import { isUnsent } from "@/lib/message-format";
 import { motion, useTheme } from "@/lib/theme";
 import { toast } from "@/lib/toast";
@@ -107,7 +111,7 @@ function Overlay({
 	const message = frozenMessage ?? liveMessage;
 	const own = message.senderId === currentUserId;
 	const unsent = isUnsent(message);
-	const [mode, setMode] = useState<"main" | "delete">("main");
+	const [mode, setMode] = useState<MessageActionMode>("main");
 	const [error, setError] = useState<string | null>(null);
 	const {
 		react,
@@ -173,16 +177,34 @@ function Overlay({
 	});
 	const remove = trpc.message.unsend.useMutation({
 		onSuccess: (removed) => {
-			setFrozenMessage(liveMessage);
-			onRevealMessage?.();
 			useChatStore.getState().applyUnsentMessage(deserializeMessage(removed));
 			void utils.chat.getUserChats.invalidate();
 			void utils.message.browse.invalidate();
-			close(true);
 		},
-		onError: () =>
-			setError("Could not delete this message for everyone. Please try again."),
 	});
+	const unsend = () => {
+		setError(null);
+		setFrozenMessage(message);
+		setMode("unsending");
+		// Per-call callbacks run only while this menu is still mounted. An old
+		// request must not reveal a bubble or close a different message's menu.
+		remove.mutate(
+			{ messageId: message.id },
+			{
+				onSuccess: () => {
+					onRevealMessage?.();
+					close(true);
+				},
+				onError: () => {
+					setFrozenMessage(null);
+					setMode("delete");
+					setError(
+						"Could not delete this message for everyone. Please try again.",
+					);
+				},
+			},
+		);
+	};
 	const busy = hide.isPending || remove.isPending;
 	const confirmed = !message.id.startsWith("temp-");
 	const pins = trpc.message.getPins.useQuery(
@@ -230,6 +252,18 @@ function Overlay({
 		lift.value = withTiming(1, motion.quick);
 	}, [progress, lift]);
 
+	// Another client may unsend while this menu is open. Do not briefly render the
+	// tombstone's "Delete for me" action in place of the original menu.
+	const presentation = messageActionPresentation(
+		mode,
+		isUnsent(target.message),
+		isUnsent(liveMessage),
+	);
+	const staleTarget = presentation === "dismiss";
+	useEffect(() => {
+		if (staleTarget) onClose();
+	}, [staleTarget, onClose]);
+
 	const side = own
 		? { right: Math.max(12, screen.width - rect.x - rect.width) }
 		: { left: Math.max(12, rect.x) };
@@ -252,6 +286,7 @@ function Overlay({
 		transform: [{ scale: 0.92 + progress.value * 0.08 }],
 	}));
 
+	if (staleTarget) return null;
 	return (
 		<Modal
 			transparent
@@ -279,7 +314,7 @@ function Overlay({
 				/>
 			</Animated.View>
 
-			{showBar && (
+			{showBar && presentation !== "unsending" && (
 				<Animated.View
 					style={[
 						{
@@ -372,7 +407,16 @@ function Overlay({
 						elevation: 12,
 					}}
 				>
-					{mode === "main" ? (
+					{presentation === "unsending" ? (
+						<View
+							accessibilityLabel="Deleting for everyone"
+							accessibilityRole="progressbar"
+							className="h-12 flex-row items-center justify-center gap-2"
+						>
+							<ActivityIndicator size="small" />
+							<Text variant="body">Deleting for everyone…</Text>
+						</View>
+					) : presentation === "main" ? (
 						<Animated.View key="main" entering={FadeIn.duration(140)}>
 							{!unsent && (
 								<MenuItem
@@ -502,15 +546,11 @@ function Overlay({
 							/>
 							{own && !unsent && (
 								<MenuItem
-									label={remove.isPending ? "Deleting…" : "Delete for everyone"}
+									label="Delete for everyone"
 									icon="trash-outline"
 									destructive
-									pending={remove.isPending}
 									disabled={busy}
-									onPress={() => {
-										setError(null);
-										remove.mutate({ messageId: message.id });
-									}}
+									onPress={unsend}
 								/>
 							)}
 							{error && (

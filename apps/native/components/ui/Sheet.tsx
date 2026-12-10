@@ -33,6 +33,7 @@ export function Sheet({
 	visible,
 	onClose,
 	onClosed,
+	onRequestClose = onClose,
 	title,
 	children,
 }: {
@@ -40,6 +41,7 @@ export function Sheet({
 	visible: boolean;
 	onClose: () => void;
 	onClosed?: () => void;
+	onRequestClose?: () => void;
 	title?: string;
 	children: React.ReactNode;
 }) {
@@ -76,12 +78,12 @@ export function Sheet({
 		const subscription = BackHandler.addEventListener(
 			"hardwareBackPress",
 			() => {
-				if (visible) onClose();
+				if (visible) onRequestClose();
 				return true;
 			},
 		);
 		return () => subscription.remove();
-	}, [inline, mounted, onClose, visible]);
+	}, [inline, mounted, onRequestClose, visible]);
 
 	const drag = Gesture.Pan()
 		.onChange((event) => {
@@ -152,7 +154,7 @@ export function Sheet({
 			visible
 			statusBarTranslucent
 			navigationBarTranslucent
-			onRequestClose={onClose}
+			onRequestClose={onRequestClose}
 			animationType="none"
 		>
 			<GestureHandlerRootView style={{ flex: 1 }}>

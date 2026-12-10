@@ -19,6 +19,7 @@ import Animated, {
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import { wallpaperColors } from "@/lib/chat-appearance";
 import { useTheme } from "@/lib/theme";
+import { privateWallpaperUri, wallpaperCache } from "@/lib/wallpaper";
 import AnimatedThemeBackdrop from "./AnimatedThemeBackdrop";
 
 type Size = { width: number; height: number };
@@ -354,11 +355,62 @@ const Scene = memo(function Scene({
 	);
 });
 
+// Keyed by the private URI so a previous chat’s photo can't flash when the route changes.
+function PhotoWallpaper({
+	uri,
+	thumbhash,
+	dim,
+}: {
+	uri: string;
+	thumbhash?: string;
+	dim: number;
+}) {
+	const { colors } = useTheme();
+	const [image, setImage] = useState(() => wallpaperCache.peek(uri));
+	const [failed, setFailed] = useState(false);
+	useEffect(() => {
+		let active = true;
+		void wallpaperCache.warm(uri).then((result) => {
+			if (!active) return;
+			if (result) setImage(result);
+			else setFailed(true);
+		});
+		return () => {
+			active = false;
+		};
+	}, [uri]);
+	if (failed) return null; // A missing image should show the normal conversation color.
+	return (
+		<>
+			<Image
+				source={image ?? (thumbhash ? { thumbhash } : null)}
+				contentFit="cover"
+				transition={0}
+				onError={() => {
+					if (!image) return;
+					wallpaperCache.forget(uri);
+					setFailed(true);
+				}}
+				style={[StyleSheet.absoluteFill, { backgroundColor: colors.surface }]}
+			/>
+			{(image || thumbhash) && (
+				<View
+					style={[
+						StyleSheet.absoluteFill,
+						{ backgroundColor: `rgba(0,0,0,${dim})` },
+					]}
+				/>
+			)}
+		</>
+	);
+}
+
 export default function ConversationWallpaper({
 	wallpaper,
 	theme = "wave",
 	animate = false,
 	image,
+	thumbhash,
 	dim,
 	still = false,
 }: {
@@ -367,6 +419,7 @@ export default function ConversationWallpaper({
 	animate?: boolean;
 	/** The saved photo for the "photo" wallpaper. */
 	image?: string;
+	thumbhash?: string;
 	dim?: number;
 	/** Hold animated wallpapers still, as in small previews. */
 	still?: boolean;
@@ -388,14 +441,16 @@ export default function ConversationWallpaper({
 		selected in wallpaperColors
 			? wallpaperColors[selected as keyof typeof wallpaperColors][mode]
 			: null;
-	const photo = wallpaper === "photo" && image;
+	const photo = wallpaper === "photo" ? privateWallpaperUri(image) : undefined;
 	return (
 		<Animated.View
 			key={themed ?? selected}
 			accessible={false}
 			pointerEvents="none"
 			onLayout={scene ? onLayout : undefined}
-			entering={animate && !reduceMotion ? FadeIn.duration(200) : undefined}
+			entering={
+				animate && !photo && !reduceMotion ? FadeIn.duration(200) : undefined
+			}
 			style={[
 				StyleSheet.absoluteFill,
 				{
@@ -408,20 +463,12 @@ export default function ConversationWallpaper({
 			{themed ? (
 				<AnimatedThemeBackdrop theme={themed} still={still || reduceMotion} />
 			) : photo ? (
-				<>
-					<Image
-						source={{ uri: image }}
-						contentFit="cover"
-						transition={240}
-						style={StyleSheet.absoluteFill}
-					/>
-					<View
-						style={[
-							StyleSheet.absoluteFill,
-							{ backgroundColor: `rgba(0,0,0,${dim ?? 0.2})` },
-						]}
-					/>
-				</>
+				<PhotoWallpaper
+					key={photo}
+					uri={photo}
+					thumbhash={thumbhash}
+					dim={dim ?? 0.2}
+				/>
 			) : scene && size ? (
 				<Scene
 					wallpaper={selected as keyof typeof scenes}

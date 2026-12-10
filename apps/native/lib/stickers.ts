@@ -13,25 +13,24 @@ import { haptics } from "./haptics";
 import { toast } from "./toast";
 
 export type LibrarySticker = { id: string; imageUrl: string };
-export type StickerSource = { uri: string; type: string; file?: File };
+export type StickerSource = {
+	uri: string;
+	type: string;
+	file?: File;
+	cacheUri?: string;
+};
 
 const SOURCE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
-/** Opens the library with a square crop, so the sticker frames exactly what was chosen. */
-export async function pickStickerPhoto(): Promise<
-	StickerSource | { error: string } | null
-> {
-	if (Platform.OS !== "web") {
-		const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-		if (!permission.granted)
-			return {
-				error: "Allow photo library access in Settings to make stickers.",
-			};
-	}
+export function isStickerPhotoType(type: string): boolean {
+	return SOURCE_TYPES.has(type);
+}
+
+/** Web has no media-library grid; retain the browser's photo file chooser. */
+export async function pickWebStickerPhoto(): Promise<StickerSource | null> {
 	const result = await ImagePicker.launchImageLibraryAsync({
 		mediaTypes: ["images"],
-		allowsEditing: true,
-		aspect: [1, 1],
+		allowsEditing: false,
 		quality: 0.9,
 		preferredAssetRepresentationMode:
 			ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
@@ -67,7 +66,7 @@ function readResponse(status: number, body: string): LibrarySticker {
 /** Uploads the photo; the server cuts the shape and adds it to your library. */
 export async function createSticker(
 	source: StickerSource,
-	shape: StickerShape,
+	shape: StickerShape | "cutout",
 ): Promise<LibrarySticker> {
 	const url = `${env.serverUrl}/api/chat/stickers`;
 	if (Platform.OS !== "web") {

@@ -11,6 +11,10 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.records.Field
@@ -28,6 +32,28 @@ internal class PhotoSticker : Record {
 class WaveMediaEditModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("WaveMediaEdit")
+
+    // Expo AsyncFunction runs on a background queue, not on the UI thread.
+    AsyncFunction("cutoutSticker") { uri: String ->
+      val photo = readPhoto(localFile(uri), 1280)
+      try {
+        val options = SubjectSegmenterOptions.Builder().enableForegroundBitmap().build()
+        val segmenter = SubjectSegmentation.getClient(options)
+        try {
+          val result = Tasks.await(segmenter.process(InputImage.fromBitmap(photo, 0)))
+          val foreground = requireNotNull(result.foregroundBitmap) { "No foreground was found." }
+          try {
+            saveForeground(foreground)
+          } finally {
+            if (foreground !== photo) foreground.recycle()
+          }
+        } finally {
+          segmenter.close()
+        }
+      } finally {
+        photo.recycle()
+      }
+    }
 
     AsyncFunction("decoratePhoto") { uri: String, stickers: List<PhotoSticker> ->
       val source = localFile(uri)
@@ -86,14 +112,49 @@ class WaveMediaEditModule : Module() {
     return File(requireNotNull(source.path))
   }
 
-  private fun readPhoto(source: File): Bitmap {
+  // An opaque rectangle isn't a cutout. Crop to the visible alpha bounds and
+  // scan by row to avoid allocating a second image-sized pixel array.
+  private fun saveForeground(image: Bitmap): String {
+    var left = image.width
+    var top = image.height
+    var right = -1
+    var bottom = -1
+    var hasBackground = false
+    val row = IntArray(image.width)
+    for (y in 0 until image.height) {
+      image.getPixels(row, 0, image.width, 0, y, image.width, 1)
+      for (x in row.indices) {
+        if ((row[x] ushr 24) <= 12) hasBackground = true
+        else {
+          left = minOf(left, x)
+          right = maxOf(right, x)
+          top = minOf(top, y)
+          bottom = maxOf(bottom, y)
+        }
+      }
+    }
+    check(hasBackground && right >= left && bottom >= top) { "No distinct subject found." }
+    val cropped = Bitmap.createBitmap(image, left, top, right - left + 1, bottom - top + 1)
+    val output = temporaryFile(".png")
+    try {
+      output.outputStream().use { check(cropped.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+      return Uri.fromFile(output).toString()
+    } catch (error: Exception) {
+      output.delete()
+      throw error
+    } finally {
+      if (cropped !== image) cropped.recycle()
+    }
+  }
+
+  private fun readPhoto(source: File, maxEdge: Int = 4096): Bitmap {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(source.path, bounds)
     val options = BitmapFactory.Options().apply {
       inMutable = true
       inPreferredConfig = Bitmap.Config.ARGB_8888
       inSampleSize = 1
-      while (maxOf(bounds.outWidth, bounds.outHeight) / inSampleSize > 4096) {
+      while (maxOf(bounds.outWidth, bounds.outHeight) / inSampleSize > maxEdge) {
         inSampleSize *= 2
       }
     }

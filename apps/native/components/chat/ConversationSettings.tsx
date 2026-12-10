@@ -247,7 +247,11 @@ export default function ConversationSettings({
 				return;
 			}
 			const previous = preference?.wallpaperImage;
-			select({ wallpaper: "photo", wallpaperImage: picked.uri });
+			select({
+				wallpaper: "photo",
+				wallpaperImage: picked.uri,
+				wallpaperThumbhash: picked.thumbhash,
+			});
 			if (previous && previous !== picked.uri) deleteWallpaperPhoto(previous);
 		} catch {
 			toast.error("Could not use this photo.");
@@ -382,6 +386,7 @@ export default function ConversationSettings({
 							theme={theme}
 							wallpaper={wallpaper}
 							image={preference?.wallpaperImage}
+							thumbhash={preference?.wallpaperThumbhash}
 							dim={preference?.wallpaperDim}
 							animate
 							still={!visible}
@@ -491,6 +496,7 @@ export default function ConversationSettings({
 											theme={theme}
 											wallpaper={choice}
 											image={preference?.wallpaperImage}
+											thumbhash={preference?.wallpaperThumbhash}
 											dim={preference?.wallpaperDim}
 											still
 										/>
