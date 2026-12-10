@@ -1,6 +1,7 @@
 {
 	"name": "native",
 	"version": "1.0.0",
+		"packageManager": "pnpm@10.17.1",
 	"main": "index.js",
 	"scripts": {
 		"dev": "expo start --clear",
