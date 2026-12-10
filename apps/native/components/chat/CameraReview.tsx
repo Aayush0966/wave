@@ -301,7 +301,10 @@ export default function CameraReview({
 	};
 	return (
 		<KeyboardAvoidingView
-			behavior={Platform.OS === "ios" ? "padding" : undefined}
+			// Android needs "height": this screen lives in a full-screen Modal,
+			// which does not resize when the keyboard opens, so with no behavior
+			// the keyboard covered the caption input.
+			behavior={Platform.OS === "ios" ? "padding" : "height"}
 			style={[
 				styles.screen,
 				{
