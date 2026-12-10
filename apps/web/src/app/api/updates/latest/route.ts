@@ -8,7 +8,7 @@ import { z } from "zod";
  * GET /api/updates/latest returns the manifest the native app checks
  * instead of the GitHub API (whose unauthenticated lookup is rate-limited
  * to 60 requests/hour per shared IP and fails on mobile networks).
- * The APK itself still comes from the GitHub `latest` release; only the
+ * The APK itself comes from Cloudflare R2 (dl.lowkeybuilds.dev); only the
  * manifest moved here.
  *
  * POST /api/updates/latest publishes a new manifest. It is called by CI
@@ -16,8 +16,12 @@ import { z } from "zod";
  * `x-update-publish-secret` header, matching the UPDATE_PUBLISH_SECRET
  * server env var. Returns 503 while that env var is unset.
  */
-const APK_URL_PREFIX =
-	"https://github.com/Aayush0966/wave/releases/download/latest/";
+// The APK is hosted on Cloudflare R2. The GitHub Releases URL is still
+// accepted so older manifests keep publishing.
+const APK_URL_PREFIXES = [
+	"https://dl.lowkeybuilds.dev/",
+	"https://github.com/Aayush0966/wave/releases/download/latest/",
+];
 
 const manifestSchema = z.object({
 	version: z.string().trim().min(1).max(40),
@@ -29,7 +33,8 @@ const manifestSchema = z.object({
 
 function isValidApkUrl(url: string): boolean {
 	return (
-		url.startsWith(APK_URL_PREFIX) && url.endsWith("/wave-production.apk")
+		APK_URL_PREFIXES.some((prefix) => url.startsWith(prefix)) &&
+		url.endsWith("/wave-production.apk")
 	);
 }
 
