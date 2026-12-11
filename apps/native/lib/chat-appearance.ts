@@ -23,6 +23,12 @@ const sceneColors: Record<
 	"rain-on-glass": ["#081817", "#142C28", "#ABE3CA", "#B9EFD4", "#112922"],
 	"paper-lanterns": ["#25101E", "#381D30", "#F9BC95", "#FFD4AC", "#39200E"],
 	"tidal-glass": ["#051824", "#10283A", "#A8DDF4", "#B7E6FF", "#0C273C"],
+	cinema: ["#140608", "#2A1013", "#F2C27B", "#F5CB8A", "#3A1418"],
+	skyline: ["#081A22", "#112A35", "#FFA36B", "#FFB98C", "#3A1E10"],
+	hyperspace: ["#03040C", "#0E1226", "#9CC8FF", "#B4D6FF", "#13254A"],
+	"digital-rain": ["#010A04", "#08180D", "#5CFF8F", "#7CFFA6", "#0A3018"],
+	arcade: ["#12061F", "#21103A", "#FF6FD8", "#FF86E0", "#3B0F38"],
+	enchanted: ["#061410", "#0F241C", "#C8F08F", "#D2F5A0", "#17301F"],
 };
 
 export function conversationColors(theme: ChatTheme, dark: boolean): Palette {

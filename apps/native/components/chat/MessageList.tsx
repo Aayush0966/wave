@@ -92,7 +92,6 @@ type MessageListProps = {
 	otherImage?: string | null;
 	selectedMessageId?: string;
 	onOpenActions: (message: MessageFull, rect: BubbleRect) => void;
-	onOpenDrawing?: (messageId: string) => void;
 };
 
 const MessageList = ({
@@ -107,7 +106,6 @@ const MessageList = ({
 	otherImage,
 	selectedMessageId,
 	onOpenActions,
-	onOpenDrawing,
 }: MessageListProps) => {
 	const { colors } = useTheme();
 	const listRef = useRef<FlatList<MessageFull>>(null);
@@ -317,7 +315,6 @@ const MessageList = ({
 									highlighted={highlightedId === item.id}
 									animateIn={fresh}
 									onOpenActions={onOpenActions}
-									onOpenDrawing={onOpenDrawing}
 								/>
 							)}
 							{readers && (

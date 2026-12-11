@@ -564,7 +564,7 @@ export default function ChatGallery({
 			let name = item.filename ?? (await asset.getFilename());
 			if (!active.current) return;
 			if (photoOnly && /\.gif$/i.test(name)) {
-				if (active.current) setError("Choose a still photo for your sticker.");
+				if (active.current) setError("Choose a still photo.");
 				return;
 			}
 			if (
