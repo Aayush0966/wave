@@ -25,6 +25,7 @@ import ChatHeader from "@/components/chat/ChatHeader";
 import ConversationSettings from "@/components/chat/ConversationSettings";
 import { ConversationThemeScope } from "@/components/chat/ConversationThemeScope";
 import ConversationWallpaper from "@/components/chat/ConversationWallpaper";
+import { DrawingGamePanel } from "@/components/chat/DrawingGame";
 import LiveLocationSheet from "@/components/chat/LiveLocationSheet";
 import type { BubbleRect } from "@/components/chat/Message";
 import MessageActions from "@/components/chat/MessageActions";
@@ -40,6 +41,7 @@ import EffectOverlay from "@/components/effects/EffectOverlay";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { RecoveryScreen } from "@/components/ui/RecoveryScreen";
+import type { SheetAction } from "@/components/ui/Sheet";
 import { Text } from "@/components/ui/Text";
 import { useChatPreferences } from "@/hooks/useChatPreferences";
 import { activeChat } from "@/lib/active-chat";
@@ -96,6 +98,9 @@ export default function ChatScreen() {
 	const { preferences, update: updatePreference } = useChatPreferences(userId);
 	const preference = preferences[chatId];
 	const [locationOpen, setLocationOpen] = useState(false);
+	const [gamePanel, setGamePanel] = useState<{ messageId?: string } | null>(
+		null,
+	);
 	const [settingsOpen, setSettingsOpen] = useState<boolean | null>(null);
 	const [sheet, setSheet] = useState<
 		"moments" | "nickname" | "scheduled" | "knock" | null
@@ -215,25 +220,35 @@ export default function ChatScreen() {
 		chat.data?.chatParticipants.length === 2 &&
 		!chat.data.isBlocked &&
 		chat.data.chatParticipants.every((participant) => !participant.removedAt);
-	const drawing = trpc.play.drawing.useQuery(
-		{ chatId },
-		{
-			enabled: canPlay,
-			retry: false,
-			meta: { showErrorToast: false },
-		},
-	);
-	const round = drawing.data;
-	const myTurn =
-		round &&
-		((round.phase === "drawing" && round.isDrawer) ||
-			(round.phase === "guessing" && !round.isDrawer));
-	const openGames = () => {
-		Keyboard.dismiss();
-		pushOnce(`games:${chatId}`, () =>
-			router.push({ pathname: "/chat/[chatId]/games", params: { chatId } }),
-		);
-	};
+	const chatActions: SheetAction[] = canPlay
+		? [
+				{
+					label: "Games",
+					icon: "game-controller-outline",
+					onPress: () => setGamePanel({}),
+				},
+				...(Platform.OS !== "web"
+					? [
+							{
+								label: "Location",
+								icon: "location-outline" as const,
+								onPress: () => {
+									setGamePanel(null);
+									setLocationOpen(true);
+								},
+							},
+						]
+					: []),
+				{
+					label: "Secret Knock",
+					icon: "hand-left-outline",
+					onPress: () => {
+						setGamePanel(null);
+						setSheet("knock");
+					},
+				},
+			]
+		: [];
 	// The shared theme both people see wins; a theme picked before themes were shared
 	// stays as a personal fallback until someone picks one for the chat.
 	const theme =
@@ -409,20 +424,6 @@ export default function ChatScreen() {
 					}
 				/>
 				{ready && <PinnedBar chatId={chatId} />}
-				{canPlay && myTurn && (
-					<View className="px-3 py-1">
-						<Button
-							label={
-								round.isDrawer
-									? "Your turn to draw"
-									: "A drawing is ready to guess"
-							}
-							onPress={openGames}
-							variant="secondary"
-							compact
-						/>
-					</View>
-				)}
 				<View className="flex-1">
 					<ConversationWallpaper
 						theme={theme}
@@ -457,6 +458,9 @@ export default function ChatScreen() {
 									: undefined
 							}
 							onOpenActions={openMessageActions}
+							onOpenDrawing={
+								canPlay ? (messageId) => setGamePanel({ messageId }) : undefined
+							}
 						/>
 					) : failed ? (
 						<EmptyState
@@ -486,6 +490,14 @@ export default function ChatScreen() {
 						</View>
 					)}
 				</View>
+				{gamePanel && canPlay && (
+					<DrawingGamePanel
+						key={gamePanel.messageId ?? "new"}
+						chatId={chatId}
+						messageId={gamePanel.messageId}
+						onClose={() => setGamePanel(null)}
+					/>
+				)}
 				{senderId && (chat.data || listChat) && (
 					<MessageComposer
 						key={`composer:${chatId}`}
@@ -499,6 +511,9 @@ export default function ChatScreen() {
 								: (preference?.quickEmoji ?? "👍")
 						}
 						sendOnEnter={preference?.sendOnEnter}
+						chatActions={chatActions}
+						gamePanelOpen={!!gamePanel}
+						onOpenExpressions={() => setGamePanel(null)}
 					/>
 				)}
 				<KeyboardSpacer />
@@ -551,14 +566,6 @@ export default function ChatScreen() {
 										)
 								: undefined
 						}
-						onLocation={
-							Platform.OS !== "web" &&
-							otherParticipant &&
-							chat.data?.chatParticipants.length === 2 &&
-							!menuChat?.isBlocked
-								? () => setLocationOpen(true)
-								: undefined
-						}
 						onUpdate={updateChat}
 						onClose={() => setSettingsOpen(false)}
 						peerUserId={otherParticipant?.user.id}
@@ -569,8 +576,6 @@ export default function ChatScreen() {
 						}
 						onMoments={otherParticipant ? () => setSheet("moments") : undefined}
 						onScheduled={ready ? () => setSheet("scheduled") : undefined}
-						onGames={canPlay ? openGames : undefined}
-						onKnock={canPlay ? () => setSheet("knock") : undefined}
 					/>
 				)}
 				{sheet === "knock" && canPlay && (

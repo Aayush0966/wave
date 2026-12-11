@@ -26,6 +26,7 @@ import {
 	mediaLabel,
 } from "@/lib/message-format";
 import { motion } from "@/lib/theme";
+import { DrawingCard } from "./DrawingGame";
 import HeartBurst from "./HeartBurst";
 import LocationBubble from "./LocationBubble";
 import MessageMedia from "./MessageMedia";
@@ -57,8 +58,10 @@ export function MessageBubble({
 	participantNames,
 	currentUserId,
 	popSticker = false,
+	onGuessDrawing,
 }: {
 	popSticker?: boolean;
+	onGuessDrawing?: () => void;
 	onImageLongPress?: () => void;
 	message: MessageFull;
 	own: boolean;
@@ -91,6 +94,7 @@ export function MessageBubble({
 	const isPhoto = hasMedia && message.messageType === "IMAGE";
 	const isSticker = hasMedia && message.messageType === "STICKER";
 	const isLocation = hasMedia && message.messageType === "LOCATION";
+	const isDrawing = message.messageType === "DRAWING";
 	const effect = useMemo(
 		() => detectEffect(message.content),
 		[message.content],
@@ -204,10 +208,19 @@ export function MessageBubble({
 					muted={own ? colors.bubbleOwnForeground : colors.muted}
 				/>
 			)}
+			{isDrawing && (
+				<DrawingCard
+					chatId={message.chatId}
+					messageId={message.id}
+					foreground={own ? colors.bubbleOwnForeground : colors.foreground}
+					onGuess={onGuessDrawing}
+				/>
+			)}
 			{hasMedia &&
 				message.messageType !== "STICKER" &&
 				message.messageType !== "LOCATION" &&
 				message.messageType !== "CALL" &&
+				message.messageType !== "DRAWING" &&
 				message.messageType !== "SYSTEM" && (
 					<MessageMedia
 						attachments={message.MessageAttachment}
@@ -262,6 +275,7 @@ export function MessageBubble({
 					</View>
 				) : (
 					!!message.content &&
+					!isDrawing &&
 					!isLocation && (
 						<Text
 							variant="body"
@@ -317,6 +331,7 @@ type MessageProps = {
 	highlighted: boolean;
 	animateIn: boolean;
 	onOpenActions: (message: MessageFull, rect: BubbleRect) => void;
+	onOpenDrawing?: (messageId: string) => void;
 };
 
 const Message = ({
@@ -329,6 +344,7 @@ const Message = ({
 	highlighted,
 	animateIn,
 	onOpenActions,
+	onOpenDrawing,
 }: MessageProps) => {
 	const colors = useConversationColors();
 	const own = message.senderId === currentUserId;
@@ -552,6 +568,9 @@ const Message = ({
 							participantNames={participantNames}
 							currentUserId={currentUserId}
 							popSticker={animateIn}
+							onGuessDrawing={
+								onOpenDrawing ? () => onOpenDrawing(message.id) : undefined
+							}
 						/>
 					</Pressable>
 					{burst && (

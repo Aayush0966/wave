@@ -36,7 +36,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { IconButton } from "@/components/ui/IconButton";
 import { PressableScale } from "@/components/ui/PressableScale";
-import { Sheet } from "@/components/ui/Sheet";
+import { Sheet, type SheetAction } from "@/components/ui/Sheet";
 import { Text } from "@/components/ui/Text";
 import { useNativeVoiceRecorder } from "@/hooks/useNativeVoiceRecorder";
 import { useChatActivity } from "@/hooks/usePresence";
@@ -77,6 +77,9 @@ type MessageComposerProps = {
 	initialBlocked?: boolean;
 	sendOnEnter?: boolean;
 	quickEmoji: QuickEmoji | null;
+	chatActions?: SheetAction[];
+	gamePanelOpen?: boolean;
+	onOpenExpressions?: () => void;
 };
 
 function VoiceDraft({ file }: { file: PickedMedia }) {
@@ -253,6 +256,9 @@ const MessageComposer = ({
 	senderId,
 	initialBlocked = false,
 	quickEmoji,
+	chatActions,
+	gamePanelOpen,
+	onOpenExpressions,
 	sendOnEnter = false,
 }: MessageComposerProps) => {
 	const colors = useConversationColors();
@@ -277,7 +283,6 @@ const MessageComposer = ({
 	const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
 	const [sendGate] = useState(createComposerSendGate);
-	const afterExpressionsClose = useRef<(() => void) | null>(null);
 	const normalDraft = useRef("");
 	const inputRef = useRef<TextInputInstance>(null);
 	const [inputFocused, setInputFocused] = useState(false);
@@ -315,6 +320,10 @@ const MessageComposer = ({
 	const [isMultiline, setIsMultiline] = useState(false);
 	const failed = useFailedSends(senderId);
 	const [emojiOpen, setEmojiOpen] = useState(false);
+	const [actionsOpen, setActionsOpen] = useState(false);
+	useEffect(() => {
+		if (gamePanelOpen) setEmojiOpen(false);
+	}, [gamePanelOpen]);
 	const [makingSticker, setMakingSticker] = useState<boolean | null>(null);
 	const [scheduleDraft, setScheduleDraft] = useState<string | null>();
 	const [scheduledOpen, setScheduledOpen] = useState<boolean | null>(null);
@@ -362,7 +371,10 @@ const MessageComposer = ({
 	}, [blocked, cancelVoice, edit, focused, usingCallMic]);
 	const [cameraOpen, setCameraOpen] = useState(false);
 	useEffect(() => {
-		if (blocked || !focused) setEmojiOpen(false);
+		if (blocked || !focused) {
+			setEmojiOpen(false);
+			setActionsOpen(false);
+		}
 		if (blocked || edit || !focused) {
 			setPicking(false);
 			setGallery(null);
@@ -374,9 +386,9 @@ const MessageComposer = ({
 	}, [blocked, edit, focused]);
 	const recording = voice.state !== "idle";
 	const closeExpressions = (next?: () => void) => {
-		afterExpressionsClose.current = next ?? null;
 		Keyboard.dismiss();
 		setEmojiOpen(false);
+		next?.();
 	};
 	useChatActivity(chatId, focused, voice.state === "recording");
 	const openMedia = async (source: "library" | "gif") => {
@@ -387,6 +399,7 @@ const MessageComposer = ({
 			(Platform.OS !== "web" && pickerRequest.current)
 		)
 			return;
+		setActionsOpen(false);
 		const request = Symbol();
 		pickerRequest.current = request;
 		if (Platform.OS !== "web") setPicking(true);
@@ -735,81 +748,97 @@ const MessageComposer = ({
 					/>
 				</View>
 			))}
-			<Sheet
-				visible={emojiOpen && focused && !blocked && !recording}
-				avoidKeyboard
-				onClose={() => closeExpressions()}
-				onClosed={() => {
-					const next = afterExpressionsClose.current;
-					afterExpressionsClose.current = null;
-					if (focused && !blocked && !recording) next?.();
-				}}
-			>
-				<ExpressionPicker
-					onEmoji={(emoji) => {
-						const start = Math.min(
-							content.length,
-							Math.max(0, selection.current?.start ?? content.length),
-						);
-						const end = Math.min(
-							content.length,
-							Math.max(start, selection.current?.end ?? start),
-						);
-						const next = content.slice(0, start) + emoji + content.slice(end);
-						if (next.length > MAX_MESSAGE_LENGTH) {
-							toast.error("Message is too long.");
-							return;
-						}
-						changeContent(next);
-						const caret = start + emoji.length;
-						selection.current = { start: caret, end: caret };
-						closeExpressions(() => {
-							requestAnimationFrame(() => {
-								inputRef.current?.focus();
-								inputRef.current?.setSelection(caret, caret);
+			{actionsOpen && !blocked && !recording && chatActions?.length ? (
+				<Animated.View
+					entering={FadeIn.duration(140)}
+					className="mx-2.5 mb-1 flex-row justify-around gap-1 rounded-2xl border border-border bg-raised p-2"
+				>
+					{chatActions.map((action) => (
+						<Pressable
+							key={action.label}
+							accessibilityRole="button"
+							className="min-h-12 flex-1 items-center justify-center gap-1 rounded-xl px-1 py-1.5 active:bg-surface"
+							onPress={() => {
+								setActionsOpen(false);
+								action.onPress();
+							}}
+						>
+							<Ionicons name={action.icon} size={21} color={colors.accentInk} />
+							<Text variant="caption" className="text-center">
+								{action.label}
+							</Text>
+						</Pressable>
+					))}
+				</Animated.View>
+			) : null}
+			{emojiOpen && focused && !blocked && !recording && (
+				<Animated.View entering={FadeIn.duration(130)}>
+					<ExpressionPicker
+						onEmoji={(emoji) => {
+							const start = Math.min(
+								content.length,
+								Math.max(0, selection.current?.start ?? content.length),
+							);
+							const end = Math.min(
+								content.length,
+								Math.max(start, selection.current?.end ?? start),
+							);
+							const next = content.slice(0, start) + emoji + content.slice(end);
+							if (next.length > MAX_MESSAGE_LENGTH) {
+								toast.error("Message is too long.");
+								return;
+							}
+							changeContent(next);
+							const caret = start + emoji.length;
+							selection.current = { start: caret, end: caret };
+							closeExpressions(() => {
+								requestAnimationFrame(() => {
+									inputRef.current?.focus();
+									inputRef.current?.setSelection(caret, caret);
+								});
 							});
-						});
-					}}
-					onGif={
-						edit
-							? undefined
-							: (entry) => {
-									if (!entry.gifId) return;
-									selectFile({
-										kind: "image",
-										type: "image/gif",
-										name: `${entry.name}.gif`,
-										uri: entry.preview ?? gifOriginUrl(entry.gifId),
-										gifId: entry.gifId,
-									});
-									closeExpressions();
-								}
-					}
-					onLibrary={() => {
-						if (Platform.OS === "web") void openMedia("gif");
-						else closeExpressions(() => void openMedia("gif"));
-					}}
-					onSticker={
-						edit
-							? undefined
-							: (sticker) => {
-									if (blocked) return;
-									closeExpressions();
-									void sendSticker({
-										chatId,
-										senderId,
-										sticker,
-										reply: reply ?? null,
-									});
-								}
-					}
-					onNewSticker={
-						edit
-							? undefined
-							: () => closeExpressions(() => setMakingSticker(true))
-					}
-				/>
-			</Sheet>
+						}}
+						onGif={
+							edit
+								? undefined
+								: (entry) => {
+										if (!entry.gifId) return;
+										selectFile({
+											kind: "image",
+											type: "image/gif",
+											name: `${entry.name}.gif`,
+											uri: entry.preview ?? gifOriginUrl(entry.gifId),
+											gifId: entry.gifId,
+										});
+										closeExpressions();
+									}
+						}
+						onLibrary={() => {
+							if (Platform.OS === "web") void openMedia("gif");
+							else closeExpressions(() => void openMedia("gif"));
+						}}
+						onSticker={
+							edit
+								? undefined
+								: (sticker) => {
+										if (blocked) return;
+										closeExpressions();
+										void sendSticker({
+											chatId,
+											senderId,
+											sticker,
+											reply: reply ?? null,
+										});
+									}
+						}
+						onNewSticker={
+							edit
+								? undefined
+								: () => closeExpressions(() => setMakingSticker(true))
+						}
+					/>
+				</Animated.View>
+			)}
 			{recording ? (
 				<View className="flex-row items-center gap-2 px-3 py-2">
 					<IconButton
@@ -863,7 +892,7 @@ const MessageComposer = ({
 							>
 								<Pressable
 									accessibilityRole="button"
-									accessibilityLabel="Show voice and media buttons"
+									accessibilityLabel="Show chat tools"
 									onPress={() => {
 										haptics.tap();
 										setShowTools(true);
@@ -884,8 +913,27 @@ const MessageComposer = ({
 								exiting={FadeOut.duration(100)}
 								className="flex-row pb-0.5"
 							>
+								{!!chatActions?.length && (
+									<IconButton
+										icon="information-circle-outline"
+										label={
+											actionsOpen ? "Close chat options" : "Open chat options"
+										}
+										size={20}
+										compact
+										tone={actionsOpen ? "accent" : "muted"}
+										disabled={blocked || !!edit || picking}
+										onPress={() => {
+											haptics.tap();
+											setEmojiOpen(false);
+											Keyboard.dismiss();
+											setActionsOpen((open) => !open);
+										}}
+									/>
+								)}
 								<IconButton
 									icon="mic-outline"
+									compact={!!chatActions?.length}
 									label="Record voice message"
 									size={21}
 									tone="muted"
@@ -900,6 +948,7 @@ const MessageComposer = ({
 								{Platform.OS !== "web" && (
 									<IconButton
 										icon="camera-outline"
+										compact={!!chatActions?.length}
 										label="Open Wave camera"
 										size={21}
 										tone="muted"
@@ -914,6 +963,7 @@ const MessageComposer = ({
 								)}
 								<IconButton
 									icon="image-outline"
+									compact={!!chatActions?.length}
 									label="Share photo or video"
 									size={20}
 									tone="muted"
@@ -944,6 +994,7 @@ const MessageComposer = ({
 								selection.current = event.nativeEvent.selection;
 							}}
 							onFocus={() => {
+								setActionsOpen(false);
 								setInputFocused(true);
 								setEmojiOpen(false);
 							}}
@@ -995,8 +1046,13 @@ const MessageComposer = ({
 								disabled={blocked}
 								onPress={() => {
 									haptics.tap();
-									Keyboard.dismiss();
-									setEmojiOpen(true);
+									setActionsOpen(false);
+									if (emojiOpen) closeExpressions();
+									else {
+										onOpenExpressions?.();
+										Keyboard.dismiss();
+										setEmojiOpen(true);
+									}
 								}}
 							/>
 						</View>

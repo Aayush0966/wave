@@ -1,4 +1,3 @@
-import Ionicons from "@expo/vector-icons/Ionicons";
 import {
 	type DrawingStroke,
 	drawingGuessLimit,
@@ -7,27 +6,27 @@ import {
 	drawingSize,
 	drawingStrokeLimit,
 } from "@wave/db/schemas/chat-play";
-import { router, useLocalSearchParams } from "expo-router";
+import { useChatStore } from "@wave/state";
 import { memo, useRef, useState } from "react";
 import {
 	type GestureResponderEvent,
+	Keyboard,
 	Pressable,
-	ScrollView,
 	TextInput,
 	View,
 } from "react-native";
-import { KeyboardAvoidingView } from "react-native-keyboard-controller";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Polyline } from "react-native-svg";
 import { Button } from "@/components/ui/Button";
 import { IconButton } from "@/components/ui/IconButton";
 import { Text } from "@/components/ui/Text";
+import { deserializeMessage } from "@/lib/deserialize-message";
 import { useTheme } from "@/lib/theme";
 import { toast } from "@/lib/toast";
 import { trpc } from "@/lib/trpc-client";
 
 const inkNames = ["Ink", "Rose", "Blue", "Green", "Amber"];
 const paper = "#FFF8ED";
+const paperRatio = 1.6;
 
 const Ink = memo(function Ink({ stroke }: { stroke: DrawingStroke }) {
 	const dot = stroke.points[0];
@@ -107,7 +106,13 @@ function Draw({
 			<View
 				accessibilityLabel="Drawing canvas"
 				className="overflow-hidden rounded-2xl"
-				style={{ backgroundColor: paper, height: 260 }}
+				style={{
+					backgroundColor: paper,
+					width: "100%",
+					maxWidth: 320,
+					alignSelf: "center",
+					aspectRatio: paperRatio,
+				}}
 				onLayout={({ nativeEvent }) => {
 					size.current = nativeEvent.layout;
 				}}
@@ -189,10 +194,12 @@ function Draw({
 
 function Guess({
 	pending,
+	strokes,
 	onGuess,
 	onGiveUp,
 }: {
 	pending: boolean;
+	strokes: DrawingStroke[];
 	onGuess: (guess: string) => Promise<unknown>;
 	onGiveUp: () => void;
 }) {
@@ -207,23 +214,30 @@ function Guess({
 	};
 	return (
 		<View className="gap-2">
-			<TextInput
-				accessibilityLabel="Your guess"
-				placeholder="What did they draw?"
-				placeholderTextColor={colors.subtle}
-				className="min-h-12 rounded-xl bg-raised px-3 text-foreground"
-				maxLength={60}
-				value={guess}
-				onChangeText={setGuess}
-				returnKeyType="send"
-				onSubmitEditing={submit}
-			/>
-			<Button
-				label="Submit guess"
-				pending={pending}
-				disabled={!guess.trim()}
-				onPress={submit}
-			/>
+			<View className="flex-row items-center gap-3">
+				<DrawingPaper strokes={strokes} compact />
+				<View className="min-w-0 flex-1 gap-2">
+					<TextInput
+						accessibilityLabel="Your guess"
+						placeholder="Your guess"
+						placeholderTextColor={colors.subtle}
+						className="min-h-11 rounded-xl bg-raised px-3 text-foreground"
+						maxLength={60}
+						value={guess}
+						onChangeText={setGuess}
+						autoFocus
+						returnKeyType="send"
+						onSubmitEditing={submit}
+					/>
+					<Button
+						label="Submit guess"
+						compact
+						pending={pending}
+						disabled={!guess.trim()}
+						onPress={submit}
+					/>
+				</View>
+			</View>
 			<Button
 				label="Reveal answer"
 				variant="ghost"
@@ -235,101 +249,150 @@ function Guess({
 	);
 }
 
-export default function GamesScreen() {
-	const { chatId } = useLocalSearchParams<{ chatId: string }>();
-	const insets = useSafeAreaInsets();
-	const input = { chatId };
+export function DrawingCard({
+	chatId,
+	messageId,
+	foreground,
+	onGuess,
+}: {
+	chatId: string;
+	messageId: string;
+	foreground: string;
+	onGuess?: () => void;
+}) {
+	const { data } = trpc.play.drawing.useQuery(
+		{ chatId, messageId },
+		{
+			retry: false,
+			meta: { showErrorToast: false },
+		},
+	);
+
+	return (
+		<View className="gap-2 px-3 pt-3" style={{ width: 224 }}>
+			<Text variant="heading" style={{ color: foreground }}>
+				Guess the Drawing
+			</Text>
+			{data && (
+				<>
+					<DrawingPaper strokes={data.strokes} />
+					{data.phase === "finished" ? (
+						<Text variant="caption" style={{ color: foreground }}>
+							{data.solved ? "Solved" : "Answer"} · {data.prompt}
+						</Text>
+					) : data.isDrawer ? (
+						<Text variant="caption" style={{ color: foreground }}>
+							Waiting for their guess
+						</Text>
+					) : onGuess ? (
+						<Button
+							label="Guess drawing"
+							compact
+							variant="secondary"
+							onPress={onGuess}
+						/>
+					) : null}
+				</>
+			)}
+		</View>
+	);
+}
+
+function DrawingPaper({
+	strokes,
+	compact = false,
+}: {
+	strokes: DrawingStroke[];
+	compact?: boolean;
+}) {
+	return (
+		<View
+			accessibilityLabel="Drawing to guess"
+			className="overflow-hidden rounded-xl"
+			style={{
+				backgroundColor: paper,
+				width: compact ? 96 : "100%",
+				aspectRatio: paperRatio,
+			}}
+		>
+			<Board strokes={strokes} />
+		</View>
+	);
+}
+
+export function DrawingGamePanel({
+	chatId,
+	messageId,
+	onClose,
+}: {
+	chatId: string;
+	messageId?: string;
+	onClose: () => void;
+}) {
+	const input = { chatId, messageId };
 	const utils = trpc.useUtils();
 	const drawing = trpc.play.drawing.useQuery(input, {
 		refetchInterval: 5000,
 		retry: false,
 		meta: { showErrorToast: false },
 	});
-	const refresh = () => utils.play.drawing.invalidate(input);
 	const options = {
-		onSettled: refresh,
+		onSettled: () => utils.play.drawing.invalidate({ chatId }),
 		onError: (error: { message: string }) => toast.error(error.message),
 	};
 	const start = trpc.play.startDrawing.useMutation(options);
-	const send = trpc.play.sendDrawing.useMutation(options);
+	const send = trpc.play.sendDrawing.useMutation({
+		...options,
+		onSuccess: (message) => {
+			useChatStore.getState().addMessage(deserializeMessage(message));
+			onClose();
+		},
+	});
 	const guess = trpc.play.guess.useMutation(options);
 	const end = trpc.play.endDrawing.useMutation(options);
 	const round = drawing.data;
 	const pending =
 		start.isPending || send.isPending || guess.isPending || end.isPending;
-	const close = () =>
-		router.dismissTo({ pathname: "/chat/[chatId]", params: { chatId } });
+	const finish = () => {
+		Keyboard.dismiss();
+		onClose();
+	};
 
 	return (
-		<KeyboardAvoidingView behavior="padding" className="flex-1 bg-background">
-			<View
-				style={{ paddingTop: insets.top }}
-				className="flex-row items-center justify-between px-4 py-2"
-			>
-				<Text variant="title" accessibilityRole="header">
-					Games
-				</Text>
-				<IconButton icon="close" label="Back to chat" onPress={close} />
+		<View className="gap-2 rounded-t-2xl border-border border-t bg-surface px-4 pb-2">
+			<View className="min-h-11 flex-row items-center justify-between">
+				<Text variant="heading">Guess the Drawing</Text>
+				<IconButton icon="close" label="Close game" onPress={finish} />
 			</View>
-			<ScrollView
-				keyboardShouldPersistTaps="handled"
-				contentContainerStyle={{
-					padding: 20,
-					paddingBottom: insets.bottom + 20,
-					gap: 16,
-				}}
-			>
-				<View className="gap-1">
-					<Text variant="display">Guess the Drawing</Text>
-					{round?.phase === "drawing" && round.isDrawer ? (
-						<Text variant="heading" tone="accent">
-							Draw {round.prompt}
-						</Text>
-					) : round?.phase === "drawing" ? (
-						<Text tone="muted">
-							Your partner is drawing. Their picture will appear here when they
-							send it.
-						</Text>
-					) : round?.phase === "finished" ? (
-						<Text variant="heading" tone="accent">
-							{round.solved
-								? round.isDrawer
-									? "They guessed it!"
-									: "You got it!"
-								: "Round over"}{" "}
-							· {round.prompt}
-						</Text>
-					) : round?.phase === "guessing" ? (
-						<Text variant="caption" tone="muted">
-							{round.isDrawer
-								? "Waiting for their guess"
-								: `${drawingGuessLimit - round.guesses.length} guesses left`}
-						</Text>
-					) : (
-						<Text tone="muted">
-							One of you draws a secret word. The other gets six guesses, then
-							you switch.
-						</Text>
-					)}
-				</View>
-				{drawing.isPending ? (
-					<Text tone="muted">Loading the game…</Text>
-				) : drawing.isError ? (
+			{drawing.isPending ? (
+				<Text tone="muted">Loading the game…</Text>
+			) : drawing.isError ? (
+				<Button
+					label="Retry loading game"
+					variant="secondary"
+					onPress={() => void drawing.refetch()}
+				/>
+			) : !round && messageId ? (
+				<Text variant="caption" tone="muted">
+					This drawing is no longer available.
+				</Text>
+			) : !round || (round.phase === "finished" && !messageId) ? (
+				<>
+					<Text variant="caption" tone="muted">
+						Draw a secret word and send it as a game in your chat.
+					</Text>
 					<Button
-						label="Retry loading game"
-						variant="secondary"
-						onPress={() => void drawing.refetch()}
+						label={round ? "Start next round" : "Start drawing"}
+						compact
+						pending={pending}
+						onPress={() => start.mutate({ chatId, previousRoundId: round?.id })}
 					/>
-				) : !round ? (
-					<View className="items-start gap-4 rounded-2xl bg-raised p-4">
-						<Ionicons name="brush-outline" size={30} color="#A93665" />
-						<Button
-							label="Start drawing"
-							pending={pending}
-							onPress={() => start.mutate(input)}
-						/>
-					</View>
-				) : round.phase === "drawing" && round.isDrawer ? (
+				</>
+			) : round.phase === "drawing" && round.isDrawer ? (
+				<>
+					<Text variant="heading" tone="accent">
+						Draw {round.prompt}
+					</Text>
 					<Draw
 						key={round.id}
 						pending={pending}
@@ -338,44 +401,36 @@ export default function GamesScreen() {
 						}
 						onCancel={() => end.mutate({ chatId, roundId: round.id })}
 					/>
-				) : (
-					<>
-						{round.strokes.length > 0 && (
-							<View
-								accessibilityLabel="Drawing to guess"
-								className="overflow-hidden rounded-2xl"
-								style={{ backgroundColor: paper, height: 260 }}
-							>
-								<Board strokes={round.strokes} />
-							</View>
-						)}
-						{round.phase === "guessing" && !round.isDrawer && (
-							<Guess
-								key={round.id}
-								pending={pending}
-								onGuess={(value) =>
-									guess.mutateAsync({ chatId, roundId: round.id, guess: value })
-								}
-								onGiveUp={() => end.mutate({ chatId, roundId: round.id })}
-							/>
-						)}
-						{round.guesses.length > 0 && (
-							<Text variant="caption" tone="muted">
-								Guesses · {round.guesses.join(" · ")}
-							</Text>
-						)}
-						{round.phase === "finished" && (
-							<Button
-								label="Switch turns"
-								pending={pending}
-								onPress={() =>
-									start.mutate({ chatId, previousRoundId: round.id })
-								}
-							/>
-						)}
-					</>
-				)}
-			</ScrollView>
-		</KeyboardAvoidingView>
+				</>
+			) : round.phase === "guessing" && !round.isDrawer ? (
+				<>
+					<Text variant="caption" tone="muted">
+						{drawingGuessLimit - round.guesses.length} guesses left
+						{round.guesses.length > 0
+							? ` · Last guess: ${round.guesses.at(-1)}`
+							: ""}
+					</Text>
+					<Guess
+						key={round.id}
+						pending={pending}
+						strokes={round.strokes}
+						onGuess={(value) =>
+							guess.mutateAsync({ chatId, roundId: round.id, guess: value })
+						}
+						onGiveUp={() => end.mutate({ chatId, roundId: round.id })}
+					/>
+				</>
+			) : round.phase === "finished" ? (
+				<Text variant="label" tone="accent">
+					{round.solved ? "You got it!" : "The answer was"} · {round.prompt}
+				</Text>
+			) : (
+				<Text variant="caption" tone="muted">
+					{round.phase === "drawing"
+						? "Your partner is drawing."
+						: "Your drawing is in the chat. Waiting for their guess."}
+				</Text>
+			)}
+		</View>
 	);
 }

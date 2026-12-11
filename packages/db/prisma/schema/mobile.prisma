@@ -44,6 +44,7 @@ model PushDevice {
   sessionId    String
   mutedChatIds String[] @default([])
   knocksEnabled Boolean @default(false)
+  knockModes    String[] @default([])
   session      Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([sessionId])
