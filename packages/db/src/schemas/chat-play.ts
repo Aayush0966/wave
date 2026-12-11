@@ -1,12 +1,13 @@
 import { z } from "zod";
 
 export const knockPatterns = {
+	soft: { name: "Soft tap", timings: [0, 65] },
 	double: { name: "Double tap", timings: [0, 170, 160, 170] },
 	triple: { name: "Three quick taps", timings: [0, 110, 100, 110, 100, 110] },
 	heartbeat: { name: "Heartbeat", timings: [0, 90, 80, 220, 420, 90, 80, 220] },
 };
 
-export const knockPattern = z.enum(["double", "triple", "heartbeat"]);
+export const knockPattern = z.enum(["soft", "double", "triple", "heartbeat"]);
 export const knockChannel = (pattern: keyof typeof knockPatterns) =>
 	`wave-knock-${pattern}`;
 export const knockCooldownMs = 5 * 60_000;

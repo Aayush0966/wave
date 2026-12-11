@@ -1,6 +1,10 @@
 import NetInfo from "@react-native-community/netinfo";
 import { TRPCClientError } from "@trpc/client";
-import { knockChannel, knockPatterns } from "@wave/db/schemas/chat-play";
+import {
+	knockChannel,
+	knockPattern,
+	knockPatterns,
+} from "@wave/db/schemas/chat-play";
 import { create } from "@wave/state";
 import { isRunningInExpoGo } from "expo";
 import Constants from "expo-constants";
@@ -181,35 +185,35 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 				permission.ios?.status ===
 					notifications.IosAuthorizationStatus.EPHEMERAL;
 			const register = async (devicePushToken?: DevicePushToken) => {
-				const knockChannels =
+				const knockModes =
 					Platform.OS === "android"
-						? await Promise.all(
-								(
-									Object.keys(knockPatterns) as (keyof typeof knockPatterns)[]
-								).map((pattern) =>
-									notifications.setNotificationChannelAsync(
-										knockChannel(pattern),
-										{
-											name: `Secret Knock · ${knockPatterns[pattern].name}`,
-											importance: notifications.AndroidImportance.HIGH,
-											sound: null,
-											enableVibrate: true,
-											vibrationPattern: knockPatterns[pattern].timings,
-											lockscreenVisibility:
-												notifications.AndroidNotificationVisibility.PRIVATE,
-											showBadge: false,
-										},
-									),
-								),
-							)
-						: [];
-				const knocksEnabled =
-					Platform.OS !== "android" ||
-					knockChannels.some(
-						(channel) =>
-							channel &&
-							channel.importance !== notifications.AndroidImportance.NONE,
-					);
+						? (
+								await Promise.all(
+									knockPattern.options.map(async (pattern) => {
+										const settings = knockPatterns[pattern];
+										const channel =
+											await notifications.setNotificationChannelAsync(
+												knockChannel(pattern),
+												{
+													name: `Secret Knock · ${settings.name}`,
+													importance: notifications.AndroidImportance.HIGH,
+													sound: null,
+													enableVibrate: true,
+													vibrationPattern: settings.timings,
+													lockscreenVisibility:
+														notifications.AndroidNotificationVisibility.PRIVATE,
+													showBadge: false,
+												},
+											);
+										return channel &&
+											channel.importance !==
+												notifications.AndroidImportance.NONE
+											? [pattern]
+											: [];
+									}),
+								)
+							).flat()
+						: knockPattern.options;
 				const channel =
 					Platform.OS === "android"
 						? await notifications.setNotificationChannelAsync("messages", {
@@ -255,7 +259,8 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 						await apiClient.push.register.mutate({
 							token,
 							mutedChatIds: muted,
-							knocksEnabled,
+							knocksEnabled: knockModes.length > 0,
+							knockModes,
 						});
 				});
 				registration = write.catch(() => {});
