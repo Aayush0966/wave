@@ -35,6 +35,7 @@ import MomentsSheet from "@/components/chat/MomentsSheet";
 import NicknameSheet from "@/components/chat/NicknameSheet";
 import { MomentsStrip, PinnedBar } from "@/components/chat/RoomBanners";
 import { ScheduledList } from "@/components/chat/ScheduleSheet";
+import SecretKnockSheet from "@/components/chat/SecretKnockSheet";
 import EffectOverlay from "@/components/effects/EffectOverlay";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -97,7 +98,7 @@ export default function ChatScreen() {
 	const [locationOpen, setLocationOpen] = useState(false);
 	const [settingsOpen, setSettingsOpen] = useState<boolean | null>(null);
 	const [sheet, setSheet] = useState<
-		"moments" | "nickname" | "scheduled" | null
+		"moments" | "nickname" | "scheduled" | "knock" | null
 	>(null);
 	const [info, setInfo] = useState<{
 		message: MessageFull;
@@ -209,6 +210,30 @@ export default function ChatScreen() {
 	);
 	const senderId = sender?.id ?? listChat?.participantId;
 	const realName = otherParticipant?.user.name ?? null;
+	const canPlay =
+		!!otherParticipant &&
+		chat.data?.chatParticipants.length === 2 &&
+		!chat.data.isBlocked &&
+		chat.data.chatParticipants.every((participant) => !participant.removedAt);
+	const drawing = trpc.play.drawing.useQuery(
+		{ chatId },
+		{
+			enabled: canPlay,
+			retry: false,
+			meta: { showErrorToast: false },
+		},
+	);
+	const round = drawing.data;
+	const myTurn =
+		round &&
+		((round.phase === "drawing" && round.isDrawer) ||
+			(round.phase === "guessing" && !round.isDrawer));
+	const openGames = () => {
+		Keyboard.dismiss();
+		pushOnce(`games:${chatId}`, () =>
+			router.push({ pathname: "/chat/[chatId]/games", params: { chatId } }),
+		);
+	};
 	// The shared theme both people see wins; a theme picked before themes were shared
 	// stays as a personal fallback until someone picks one for the chat.
 	const theme =
@@ -384,6 +409,20 @@ export default function ChatScreen() {
 					}
 				/>
 				{ready && <PinnedBar chatId={chatId} />}
+				{canPlay && myTurn && (
+					<View className="px-3 py-1">
+						<Button
+							label={
+								round.isDrawer
+									? "Your turn to draw"
+									: "A drawing is ready to guess"
+							}
+							onPress={openGames}
+							variant="secondary"
+							compact
+						/>
+					</View>
+				)}
 				<View className="flex-1">
 					<ConversationWallpaper
 						theme={theme}
@@ -530,6 +569,15 @@ export default function ChatScreen() {
 						}
 						onMoments={otherParticipant ? () => setSheet("moments") : undefined}
 						onScheduled={ready ? () => setSheet("scheduled") : undefined}
+						onGames={canPlay ? openGames : undefined}
+						onKnock={canPlay ? () => setSheet("knock") : undefined}
+					/>
+				)}
+				{sheet === "knock" && canPlay && (
+					<SecretKnockSheet
+						chatId={chatId}
+						peerName={name || "your partner"}
+						onClose={() => setSheet(null)}
 					/>
 				)}
 				<MomentsSheet

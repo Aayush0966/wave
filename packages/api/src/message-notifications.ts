@@ -36,6 +36,8 @@ export type PushDispatchItem = {
 	data: Record<string, unknown>;
 	/** Unread total for the app icon. */
 	badge?: number;
+	channelId?: string;
+	ttl?: number;
 };
 
 /** Messages from other people this user has not seen, across every conversation. */
@@ -76,15 +78,15 @@ export async function sendExpoPush(
 				}),
 			},
 			body: JSON.stringify(
-				batch.map(({ token, title, body, data, badge }) => ({
+				batch.map(({ token, title, body, data, badge, channelId, ttl }) => ({
 					to: token,
 					title,
 					body,
 					...(badge !== undefined && { badge }),
 					sound: "default",
 					priority: "high",
-					ttl: 2419200,
-					channelId: "messages",
+					ttl: ttl ?? 2419200,
+					channelId: channelId ?? "messages",
 					data,
 				})),
 			),
