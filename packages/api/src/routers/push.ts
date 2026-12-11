@@ -1,4 +1,5 @@
 import { prisma } from "@wave/db";
+import { knockPattern } from "@wave/db/schemas/chat-play";
 import { z } from "zod";
 import { protectedProcedure, router } from "../trpc";
 
@@ -12,14 +13,22 @@ export const push = router({
 					.regex(/^(Expo|Exponent)PushToken\[[^\]]+\]$/),
 				mutedChatIds: z.array(z.string().min(1)).max(10000),
 				knocksEnabled: z.boolean().optional(),
+				knockModes: z
+					.array(knockPattern)
+					.max(knockPattern.options.length)
+					.optional(),
 			}),
 		)
 		.mutation(
-			async ({ ctx, input: { token, mutedChatIds, knocksEnabled } }) => {
+			async ({
+				ctx,
+				input: { token, mutedChatIds, knocksEnabled, knockModes },
+			}) => {
 				const data = {
 					sessionId: ctx.session.session.id,
 					mutedChatIds,
 					knocksEnabled: knocksEnabled ?? false,
+					knockModes: knockModes ?? [],
 				};
 				await prisma.pushDevice.upsert({
 					where: { token },

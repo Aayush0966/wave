@@ -1,6 +1,6 @@
 import { knockPatterns } from "@wave/db/schemas/chat-play";
 import { useState } from "react";
-import { Pressable, Switch, View } from "react-native";
+import { Platform, Pressable, Switch, Vibration, View } from "react-native";
 import { Button } from "@/components/ui/Button";
 import { Sheet } from "@/components/ui/Sheet";
 import { Text } from "@/components/ui/Text";
@@ -22,7 +22,7 @@ export default function SecretKnockSheet({
 	const { colors } = useTheme();
 	const pushStatus = usePushStatus((state) => state.status);
 	const now = useNow(1000);
-	const [pattern, setPattern] = useState<keyof typeof knockPatterns>("double");
+	const [pattern, setPattern] = useState<keyof typeof knockPatterns>("soft");
 	const utils = trpc.useUtils();
 	const input = { chatId };
 	const settings = trpc.play.knocks.useQuery(input, {
@@ -106,6 +106,17 @@ export default function SecretKnockSheet({
 						),
 					)}
 				</View>
+				{Platform.OS === "android" && (
+					<Button
+						label="Preview vibration on this phone"
+						variant="ghost"
+						compact
+						onPress={() => {
+							Vibration.cancel();
+							Vibration.vibrate(knockPatterns[pattern].timings);
+						}}
+					/>
+				)}
 				{settings.isError ? (
 					<Button
 						label="Retry loading knocks"

@@ -1,6 +1,6 @@
-import { randomInt, randomUUID } from "node:crypto";
+import { randomInt } from "node:crypto";
 import { TRPCError } from "@trpc/server";
-import { prisma } from "@wave/db";
+import { mediaAttachmentMessageInclude, prisma } from "@wave/db";
 import {
 	drawingGuessLimit,
 	drawingStrokes,
@@ -13,11 +13,12 @@ import { z } from "zod";
 import { requireChatCanSend } from "../chat-access";
 import { broadcast, chatChannel } from "../chat-events";
 import type { Context } from "../context";
-import { sendExpoPush } from "../message-notifications";
+import { announceMessage, sendExpoPush } from "../message-notifications";
 import { protectedProcedure, router } from "../trpc";
 
 const chat = z.object({ chatId: z.string().min(1) });
 const roundInput = chat.extend({ roundId: z.uuid() });
+const drawingOrder = [{ createdAt: "desc" }, { id: "desc" }] as const;
 
 async function activePair(ctx: Context, chatId: string) {
 	const own = await requireChatCanSend(ctx, chatId);
@@ -123,6 +124,11 @@ export const play = router({
 				where: {
 					knocksEnabled: true,
 					NOT: { mutedChatIds: { has: chatId } },
+					OR: [
+						{ knockModes: { has: pattern } },
+						// Older Wave builds registered the original three channels together.
+						...(pattern === "soft" ? [] : [{ knockModes: { isEmpty: true } }]),
+					],
 					session: {
 						userId: peer.userId,
 						expiresAt: { gt: new Date() },
@@ -138,7 +144,7 @@ export const play = router({
 			if (!devices.length)
 				throw new TRPCError({
 					code: "PRECONDITION_FAILED",
-					message: "Secret Knocks are unavailable on your partner’s devices.",
+					message: "This knock mode is unavailable on your partner’s devices.",
 				});
 			const now = new Date();
 			const claimed = await prisma.chatKnockPreference.updateMany({
@@ -181,13 +187,32 @@ export const play = router({
 			return { nextKnockAt: now.getTime() + knockCooldownMs };
 		}),
 	drawing: protectedProcedure
-		.input(chat)
-		.query(async ({ ctx, input: { chatId } }) => {
+		.input(chat.extend({ messageId: z.string().min(1).optional() }))
+		.query(async ({ ctx, input: { chatId, messageId } }) => {
 			const { own } = await activePair(ctx, chatId);
-			const round = await prisma.drawingRound.findUnique({ where: { chatId } });
+			const round = await prisma.drawingRound.findFirst({
+				where: {
+					chatId,
+					...(messageId && {
+						messageId,
+						message: {
+							deletedBy: {
+								none: {
+									OR: [
+										{ deleteType: "EVERYONE" },
+										{ chatParticipantId: own.id },
+									],
+								},
+							},
+						},
+					}),
+				},
+				orderBy: [...drawingOrder],
+			});
 			if (!round) return null;
 			return {
 				id: round.id,
+				messageId: round.messageId,
 				phase: round.phase,
 				isDrawer: round.drawerId === own.id,
 				prompt:
@@ -203,42 +228,80 @@ export const play = router({
 		.input(chat.extend({ previousRoundId: z.uuid().optional() }))
 		.mutation(async ({ ctx, input: { chatId, previousRoundId } }) => {
 			const { own, peer } = await activePair(ctx, chatId);
-			const last = await prisma.drawingRound.findUnique({ where: { chatId } });
-			if (last?.id !== previousRoundId || (last && last.phase !== "finished"))
-				requireRoundChange(0);
-			const choices = prompts.filter((prompt) => prompt !== last?.prompt);
-			const prompt = choices[randomInt(choices.length)] ?? "bicycle";
-			const drawerId = last?.drawerId === own.id ? peer.id : own.id;
-			const data = {
-				id: randomUUID(),
-				drawerId,
-				prompt,
-				phase: "drawing",
-				guesses: [],
-				solved: false,
-			};
-			const result = last
-				? await prisma.drawingRound.updateMany({
-						where: { chatId, id: last.id, phase: "finished" },
-						data: { ...data, strokes: [] },
-					})
-				: await prisma.drawingRound.createMany({
-						data: { ...data, chatId },
+			const count = await prisma.$transaction(
+				async (tx) => {
+					const last = await tx.drawingRound.findFirst({
+						where: { chatId },
+						orderBy: [...drawingOrder],
+					});
+					if (
+						last?.id !== previousRoundId ||
+						(last && last.phase !== "finished")
+					)
+						return 0;
+					const choices = prompts.filter((prompt) => prompt !== last?.prompt);
+					const prompt = choices[randomInt(choices.length)] ?? "bicycle";
+					const drawerId = last?.drawerId === own.id ? peer.id : own.id;
+					const result = await tx.drawingRound.createMany({
+						data: {
+							chatId,
+							drawerId,
+							prompt,
+							createdAt: new Date(
+								Math.max(Date.now(), (last?.createdAt.getTime() ?? 0) + 1),
+							),
+						},
 						skipDuplicates: true,
 					});
-			requireRoundChange(result.count);
+					return result.count;
+				},
+				{ isolationLevel: "Serializable" },
+			);
+			requireRoundChange(count);
 			drawingChanged(chatId);
 		}),
 	sendDrawing: protectedProcedure
 		.input(roundInput.extend({ strokes: drawingStrokes }))
 		.mutation(async ({ ctx, input: { chatId, roundId, strokes } }) => {
 			const { own } = await activePair(ctx, chatId);
-			const result = await prisma.drawingRound.updateMany({
-				where: { chatId, id: roundId, drawerId: own.id, phase: "drawing" },
-				data: { strokes, phase: "guessing" },
+			const result = await prisma.$transaction(async (tx) => {
+				const claimed = await tx.drawingRound.updateMany({
+					where: { chatId, id: roundId, drawerId: own.id, phase: "drawing" },
+					data: { strokes, phase: "guessing" },
+				});
+				if (!claimed.count) {
+					const previous = await tx.drawingRound.findFirst({
+						where: { chatId, id: roundId, drawerId: own.id },
+						select: { message: { include: mediaAttachmentMessageInclude } },
+					});
+					if (!previous?.message)
+						throw new TRPCError({
+							code: "CONFLICT",
+							message: "This round has changed.",
+						});
+					return { message: previous.message, created: false };
+				}
+				const message = await tx.message.create({
+					data: {
+						chatId,
+						senderId: own.id,
+						clientMessageId: roundId,
+						messageType: "DRAWING",
+						messageStatus: "SENT",
+						content: "Guess the Drawing",
+					},
+					include: mediaAttachmentMessageInclude,
+				});
+				await tx.drawingRound.update({
+					where: { id: roundId },
+					data: { messageId: message.id },
+				});
+				return { message, created: true };
 			});
-			requireRoundChange(result.count);
+			if (result.created)
+				after(() => announceMessage(ctx, result.message, ctx.session.user.id));
 			drawingChanged(chatId);
+			return result.message;
 		}),
 	guess: protectedProcedure
 		.input(roundInput.extend({ guess: z.string().trim().min(1).max(60) }))
