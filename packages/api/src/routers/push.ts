@@ -11,18 +11,22 @@ export const push = router({
 					.max(256)
 					.regex(/^(Expo|Exponent)PushToken\[[^\]]+\]$/),
 				mutedChatIds: z.array(z.string().min(1)).max(10000),
+				knocksEnabled: z.boolean().optional(),
 			}),
 		)
-		.mutation(async ({ ctx, input: { token, mutedChatIds } }) => {
-			const data = {
-				sessionId: ctx.session.session.id,
-				mutedChatIds,
-			};
-			await prisma.pushDevice.upsert({
-				where: { token },
-				select: { token: true },
-				create: { token, ...data },
-				update: data,
-			});
-		}),
+		.mutation(
+			async ({ ctx, input: { token, mutedChatIds, knocksEnabled } }) => {
+				const data = {
+					sessionId: ctx.session.session.id,
+					mutedChatIds,
+					knocksEnabled: knocksEnabled ?? false,
+				};
+				await prisma.pushDevice.upsert({
+					where: { token },
+					select: { token: true },
+					create: { token, ...data },
+					update: data,
+				});
+			},
+		),
 });

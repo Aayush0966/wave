@@ -145,6 +145,8 @@ export default function ConversationSettings({
 	onNickname,
 	onMoments,
 	onScheduled,
+	onGames,
+	onKnock,
 }: {
 	peerUserId?: string;
 	nickname?: string | null;
@@ -153,6 +155,8 @@ export default function ConversationSettings({
 	onNickname?: () => void;
 	onMoments?: () => void;
 	onScheduled?: () => void;
+	onGames?: () => void;
+	onKnock?: () => void;
 	visible: boolean;
 	name: string;
 	image: string | null;
@@ -210,6 +214,24 @@ export default function ConversationSettings({
 			: []),
 	];
 	const togetherActions: SheetAction[] = [
+		...(onGames
+			? [
+					{
+						label: "Games",
+						icon: "game-controller-outline" as const,
+						onPress: () => runAfterClose(onGames),
+					},
+				]
+			: []),
+		...(onKnock
+			? [
+					{
+						label: "Secret Knock",
+						icon: "hand-left-outline" as const,
+						onPress: () => runAfterClose(onKnock),
+					},
+				]
+			: []),
 		...(onNickname
 			? [
 					{
