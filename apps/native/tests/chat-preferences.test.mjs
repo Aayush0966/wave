@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {
+	presetChatWallpapers,
+	setChatBackgroundSchema,
+} from "../../../packages/db/src/schemas/chat-background.ts";
 import { setChatThemeSchema } from "../../../packages/db/src/schemas/chat-theme.schemas.ts";
 import {
 	animatedChatThemeNames,
@@ -65,6 +69,9 @@ test("each animated theme saves locally, passes server validation, and has a rea
 	assert.deepEqual(animatedChatThemeNames, {
 		afterglow: "Love Story",
 		orbit: "Deep Orbit",
+		"rain-on-glass": "Rain on Glass",
+		"paper-lanterns": "Paper Lanterns",
+		"tidal-glass": "Tidal Glass",
 	});
 	for (const [theme, label] of Object.entries(animatedChatThemeNames)) {
 		const preference = { theme, pinned: false, muted: false };
@@ -122,4 +129,32 @@ test("a photo preview is restored only with its saved photo URI", () => {
 	assert.equal(stored.current.wallpaperThumbhash, thumbhash);
 	assert.equal(stored.missing.wallpaperThumbhash, undefined);
 	assert.equal(stored.invalid.wallpaperThumbhash, undefined);
+});
+
+test("shared backgrounds accept every preset and require a photo version for dimming", () => {
+	for (const style of ["theme", ...presetChatWallpapers]) {
+		assert.equal(
+			setChatBackgroundSchema.parse({ chatId: "chat", style }).style,
+			style,
+		);
+	}
+	assert.equal(
+		setChatBackgroundSchema.safeParse({ chatId: "chat", style: "photo" })
+			.success,
+		false,
+	);
+	const photoId = "60883a78-75a5-4230-b70d-64886224b059";
+	assert.equal(
+		setChatBackgroundSchema.parse({ chatId: "chat", photoId, dim: 0 }).dim,
+		0,
+	);
+	assert.equal(
+		setChatBackgroundSchema.safeParse({ chatId: "chat", photoId, dim: 0.9 })
+			.success,
+		false,
+	);
+	assert.equal(
+		setChatBackgroundSchema.safeParse({ chatId: "chat", dim: 0.2 }).success,
+		false,
+	);
 });

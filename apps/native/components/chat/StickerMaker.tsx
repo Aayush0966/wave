@@ -314,7 +314,9 @@ export default function StickerMaker({
 			: null;
 	const canRetry =
 		model === "ready"
-			? error === "model_timeout" || error === "failed"
+			? error === "model_timeout" ||
+				error === "no_subject" ||
+				error === "failed"
 			: !modelBusy && model !== "unsupported";
 	const retry = () => {
 		if (model === "ready") setAttempt((count) => count + 1);
@@ -445,17 +447,25 @@ export default function StickerMaker({
 				)}
 				{source &&
 					(supportsCutout ? (
-						<Button
-							variant={shape === "cutout" ? "primary" : "secondary"}
-							compact
-							label={
-								shape === "cutout"
-									? "Subject cutout selected"
-									: "Use subject cutout"
-							}
-							disabled={creating}
-							onPress={() => setShape("cutout")}
-						/>
+						shape === "cutout" ? (
+							cutoutUri && (
+								<Button
+									label="Retry cutout"
+									compact
+									variant="secondary"
+									disabled={creating}
+									onPress={retry}
+								/>
+							)
+						) : (
+							<Button
+								variant="secondary"
+								compact
+								label="Use subject cutout"
+								disabled={creating}
+								onPress={() => setShape("cutout")}
+							/>
+						)
 					) : (
 						<Text variant="caption" tone="muted" className="text-center">
 							Background removal needs a current Wave Android build with Google

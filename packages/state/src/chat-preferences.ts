@@ -1,24 +1,10 @@
+import {
+	chatWallpapers,
+	WALLPAPER_DIM_MAX,
+} from "@wave/db/schemas/chat-background";
 import { sharedChatThemes as chatThemes } from "@wave/db/schemas/chat-themes";
 
-export { chatThemes };
-
-export const chatWallpapers = [
-	"plain",
-	"tide",
-	"dusk",
-	"sand",
-	"aurora",
-	"clay",
-	"moss",
-	"ink",
-	"drift",
-	"hearts",
-	"stars",
-	"bubbles",
-	"fireflies",
-	"haze",
-	"photo",
-] as const;
+export { chatThemes, chatWallpapers, WALLPAPER_DIM_MAX };
 /** Wallpapers that move. They hold still when the system asks for reduced motion. */
 export const animatedWallpapers = [
 	"drift",
@@ -28,7 +14,6 @@ export const animatedWallpapers = [
 	"fireflies",
 	"haze",
 ] as const;
-export const WALLPAPER_DIM_MAX = 0.7;
 export const quickEmojiChoices = {
 	"👍": "Thumbs up",
 	"❤️": "Heart",
