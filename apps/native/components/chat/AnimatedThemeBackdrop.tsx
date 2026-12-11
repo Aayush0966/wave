@@ -1,7 +1,7 @@
 import type { AnimatedChatTheme } from "@wave/db/schemas/chat-themes";
 import { Image } from "expo-image";
-import { memo, useEffect } from "react";
-import { StyleSheet } from "react-native";
+import { memo, useEffect, useState } from "react";
+import { StyleSheet, View } from "react-native";
 import Animated, {
 	cancelAnimation,
 	Easing,
@@ -72,6 +72,70 @@ function Particle({
 	);
 }
 
+function WeatherParticle({
+	phase,
+	index,
+	screenHeight,
+	kind,
+	drift,
+	light,
+}: {
+	phase: SharedValue<number>;
+	index: number;
+	screenHeight: number;
+	kind: "rain" | "lantern";
+	drift: number;
+	light: string;
+}) {
+	const rain = kind === "rain";
+	const width = rain ? 1.2 : 23 + ((index * 13) % 17);
+	const height = rain ? 17 + ((index * 19) % 28) : width * (128 / 112);
+	const left = ((index * 37 + 11) % 105) - 3;
+	const style = useAnimatedStyle(() => {
+		const progress =
+			(phase.value * (rain ? 2 + (index % 2) : 1) + index * 0.381) % 1;
+		const pulse = Math.sin(Math.PI * progress);
+		const distance = (screenHeight + height) * progress;
+		return {
+			opacity: pulse * (rain ? 0.24 + (index % 3) * 0.075 : 0.74),
+			transform: [
+				{
+					translateX:
+						progress * drift +
+						(rain ? 0 : Math.sin(progress * Math.PI * 2) * 12),
+				},
+				{ translateY: rain ? distance - height : screenHeight - distance },
+				{
+					rotate: rain ? "8deg" : `${Math.sin(progress * Math.PI * 2) * 5}deg`,
+				},
+			],
+		};
+	});
+	return (
+		<Animated.View
+			style={[
+				{
+					position: "absolute",
+					top: 0,
+					left: `${left}%`,
+					width,
+					height,
+					borderRadius: rain ? width : undefined,
+					backgroundColor: rain ? light : undefined,
+				},
+				style,
+			]}
+		>
+			{!rain && (
+				<Image
+					source={require("../../assets/chat-themes/lantern-sprite.webp")}
+					style={StyleSheet.absoluteFill}
+				/>
+			)}
+		</Animated.View>
+	);
+}
+
 export default memo(function AnimatedThemeBackdrop({
 	theme,
 	still,
@@ -81,6 +145,10 @@ export default memo(function AnimatedThemeBackdrop({
 }) {
 	const art = chatThemeArt[theme];
 	const phase = useSharedValue(0);
+	const [height, setHeight] = useState(0);
+	const weather =
+		art.particle === "rain" || art.particle === "lantern" ? art.particle : null;
+	const tidal = theme === "tidal-glass";
 	useEffect(() => {
 		if (still) return;
 		phase.value = withRepeat(
@@ -91,7 +159,12 @@ export default memo(function AnimatedThemeBackdrop({
 	}, [art.duration, phase, still]);
 	const camera = useAnimatedStyle(() => ({
 		transform: [
-			{ scale: 1 + 0.025 * (1 - Math.cos(2 * Math.PI * phase.value)) },
+			{ translateX: tidal ? Math.sin(2 * Math.PI * phase.value) * 9 : 0 },
+			{
+				scale:
+					(tidal ? 1.08 : 1) +
+					0.025 * (1 - Math.cos(2 * Math.PI * phase.value)),
+			},
 		],
 	}));
 
@@ -108,10 +181,32 @@ export default memo(function AnimatedThemeBackdrop({
 					style={StyleSheet.absoluteFill}
 				/>
 			</Animated.View>
-			{!still &&
+			{weather ? (
+				<View
+					pointerEvents="none"
+					style={StyleSheet.absoluteFill}
+					onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)}
+				>
+					{height > 0 &&
+						Array.from({ length: weather === "rain" ? 18 : 8 }, (_, index) => (
+							<WeatherParticle
+								key={`${weather}-${index}`}
+								phase={phase}
+								index={index}
+								kind={weather}
+								screenHeight={height}
+								drift={art.drift}
+								light={art.light}
+							/>
+						))}
+				</View>
+			) : (
+				!still &&
+				art.particle &&
 				particlePositions.map(({ x }, index) => (
 					<Particle key={x} theme={theme} phase={phase} index={index} />
-				))}
+				))
+			)}
 		</>
 	);
 });

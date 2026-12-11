@@ -15,8 +15,10 @@ type SharedChatRoomOptions = {
 	pusherClient: Pusher;
 	onMarkAsSeen: (messageIds: string[]) => Promise<void>;
 	onResync: () => Promise<void>;
-	/** Pinned messages or shared dates changed in this conversation; refetch them. */
-	onRoomChanged?: (change: "pins" | "moments" | "location" | "places") => void;
+	/** Shared conversation data changed; refetch the affected view. */
+	onRoomChanged?: (
+		change: "pins" | "moments" | "location" | "places" | "appearance",
+	) => void;
 	/** Calls back when the app returns to the foreground or regains network; defaults to browser events. */
 	subscribeToForeground?: (onForeground: () => void) => () => void;
 };
@@ -90,6 +92,7 @@ export function useSharedChatRoom(options: SharedChatRoomOptions) {
 		};
 		const subscribed = () => {
 			presence();
+			latest.current.onRoomChanged?.("appearance");
 			void resync();
 		};
 		const onNew = (message: MessageFull) =>
@@ -130,6 +133,7 @@ export function useSharedChatRoom(options: SharedChatRoomOptions) {
 		const onMoments = () => latest.current.onRoomChanged?.("moments");
 		const onLocation = () => latest.current.onRoomChanged?.("location");
 		const onPlaces = () => latest.current.onRoomChanged?.("places");
+		const onAppearance = () => latest.current.onRoomChanged?.("appearance");
 		const onReact = (update: MessageReactionUpdate) =>
 			apply(() => useChatStore.getState().applyMessageReaction(update));
 		const onUnsent = (message: MessageFull) =>
@@ -168,6 +172,7 @@ export function useSharedChatRoom(options: SharedChatRoomOptions) {
 		channel.bind("moments-updated", onMoments);
 		channel.bind("location-updated", onLocation);
 		channel.bind("places-updated", onPlaces);
+		channel.bind("appearance-updated", onAppearance);
 		pusherClient.connection.bind("state_change", connection);
 		useChatStore.setState({ connectionState: pusherClient.connection.state });
 		if (channel.subscribed) subscribed();
@@ -198,6 +203,7 @@ export function useSharedChatRoom(options: SharedChatRoomOptions) {
 			channel.unbind("moments-updated", onMoments);
 			channel.unbind("location-updated", onLocation);
 			channel.unbind("places-updated", onPlaces);
+			channel.unbind("appearance-updated", onAppearance);
 		};
 	}, [chatId, pusherClient]);
 }

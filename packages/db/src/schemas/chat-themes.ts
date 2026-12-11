@@ -1,6 +1,9 @@
 export const animatedChatThemeNames = {
 	afterglow: "Love Story",
 	orbit: "Deep Orbit",
+	"rain-on-glass": "Rain on Glass",
+	"paper-lanterns": "Paper Lanterns",
+	"tidal-glass": "Tidal Glass",
 } as const;
 
 export type AnimatedChatTheme = keyof typeof animatedChatThemeNames;

@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
 import type { CreateChatParams } from "../schemas/chat.schemas";
+import { chatBackgroundMetadata } from "../schemas/chat-background";
 import { mediaLabel } from "../schemas/media.schemas";
 import CreteRepository from "./base.repository";
 
@@ -356,6 +357,7 @@ const CreateChatRepository = (db: PrismaClient) => {
 			const chat = await db.chat.findUniqueOrThrow({
 				where: { id: chatId, chatParticipants: { some: { userId } } },
 				include: {
+					background: { select: chatBackgroundMetadata },
 					chatParticipants: {
 						include: {
 							user: {
@@ -413,6 +415,7 @@ const CreateChatRepository = (db: PrismaClient) => {
 				id: chat.id,
 				title: chat.title,
 				theme: chat.theme,
+				background: chat.background,
 				chatName: other?.nickname || other?.user.name || null,
 				chatParticipants: participants,
 				messages: chat.messages,

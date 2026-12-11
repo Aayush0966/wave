@@ -2,7 +2,13 @@ import {
 	type AnimatedChatTheme,
 	isAnimatedChatTheme,
 } from "@wave/db/schemas/chat-themes";
-import { type ChatTheme, type ChatWallpaper, chatThemes } from "@wave/state";
+import {
+	type ChatPreference,
+	type ChatTheme,
+	type ChatWallpaper,
+	chatThemes,
+	chatWallpapers,
+} from "@wave/state";
 import { useMemo } from "react";
 import { useColorScheme } from "react-native";
 import { useTheme } from "./theme";
@@ -14,6 +20,9 @@ const sceneColors: Record<
 > = {
 	afterglow: ["#1F101A", "#321C2B", "#FFB0CA", "#FFA7C9", "#4B1931"],
 	orbit: ["#0B1024", "#171E3C", "#BFBBFF", "#C9C3FF", "#27204B"],
+	"rain-on-glass": ["#081817", "#142C28", "#ABE3CA", "#B9EFD4", "#112922"],
+	"paper-lanterns": ["#25101E", "#381D30", "#F9BC95", "#FFD4AC", "#39200E"],
+	"tidal-glass": ["#051824", "#10283A", "#A8DDF4", "#B7E6FF", "#0C273C"],
 };
 
 export function conversationColors(theme: ChatTheme, dark: boolean): Palette {
@@ -52,6 +61,26 @@ export function resolveConversationTheme(
 	saved: ChatTheme | undefined,
 ) {
 	return chatThemes.find((theme) => theme === shared) ?? saved ?? "wave";
+}
+
+export function resolveConversationBackground(
+	chatId: string,
+	background: ChatBackgroundMetadata | null | undefined,
+	saved?: ChatPreference,
+) {
+	const shared = background
+		? chatWallpapers.find((choice) => choice === background.style)
+		: undefined;
+	return {
+		wallpaper: background ? shared : saved?.wallpaper,
+		image: background ? undefined : saved?.wallpaperImage,
+		thumbhash: background ? undefined : saved?.wallpaperThumbhash,
+		dim: background ? (background.dim ?? undefined) : saved?.wallpaperDim,
+		sharedImage:
+			shared === "photo" && background?.photoId
+				? chatWallpaperPhotoPath(chatId, background.photoId)
+				: undefined,
+	};
 }
 
 export function useConversationColors() {
@@ -106,3 +135,8 @@ export const wallpaperColors = {
 		dark: { base: "#10141D", shape: "#19222F", line: "#28374B" },
 	},
 } as const;
+
+import {
+	type ChatBackgroundMetadata,
+	chatWallpaperPhotoPath,
+} from "@wave/db/schemas/chat-background";

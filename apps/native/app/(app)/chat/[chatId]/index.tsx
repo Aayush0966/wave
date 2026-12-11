@@ -1,5 +1,8 @@
 import type { MessageFull } from "@wave/db";
-import { isAnimatedChatTheme } from "@wave/db/schemas/chat-themes";
+import type {
+	ChatBackgroundChange,
+	ChatBackgroundMetadata,
+} from "@wave/db/schemas/chat-background";
 import {
 	type ChatPreference,
 	resolveChatSummary,
@@ -42,6 +45,7 @@ import { activeChat } from "@/lib/active-chat";
 import { authClient } from "@/lib/auth-client";
 import { callsSupported, startCall } from "@/lib/call-client";
 import {
+	resolveConversationBackground,
 	resolveConversationTheme,
 	useConversationTheme,
 } from "@/lib/chat-appearance";
@@ -51,6 +55,7 @@ import { pushOnce } from "@/lib/navigation";
 import { useTheme } from "@/lib/theme";
 import { toast } from "@/lib/toast";
 import { trpc } from "@/lib/trpc-client";
+import { uploadWallpaperPhoto } from "@/lib/wallpaper";
 
 /** Grows with the keyboard so the list and composer ride on top of it, frame for frame.
  * The height/progress come straight from the KeyboardProvider, so every keyboard
@@ -114,7 +119,7 @@ export default function ChatScreen() {
 	);
 	const chat = trpc.chat.getChatById.useQuery(
 		{ chatId },
-		{ ...chatRoomCache, retry: 1 },
+		{ ...chatRoomCache, retry: 1, refetchOnWindowFocus: "always" },
 	);
 	// Use the same key and freshness window as the inbox prefetch.
 	const firstPage = trpc.message.getMessagesByChatId.useQuery(
@@ -146,22 +151,48 @@ export default function ChatScreen() {
 		void refetchChat.current();
 	}, [latestNotice]);
 	const utils = trpc.useUtils();
+	const setSharedBackground = trpc.chat.setBackground.useMutation({
+		meta: { showErrorToast: false },
+	});
 	const setSharedTheme = trpc.chat.setTheme.useMutation({
-		onSuccess: ({ theme }, { chatId }) => {
+		meta: { showErrorToast: false },
+		onSuccess: ({ theme, background }, { chatId }) => {
 			utils.chat.getChatById.setData(
 				{ chatId },
-				(data) => data && { ...data, theme },
+				(data) => data && { ...data, theme, background },
 			);
-			void updatePreference(chatId, {
-				theme,
-				...(isAnimatedChatTheme(theme) && { wallpaper: undefined }),
-			});
+			void updatePreference(chatId, { theme, wallpaper: undefined });
 		},
 		onSettled: () => void refetchChat.current(),
 		onError: () => toast.error("Couldn’t update the chat theme. Try again."),
 	});
 	const [pendingTheme, setPendingTheme] = useState<ChatPreference["theme"]>();
-	const changingTheme = useRef(false);
+	const changingAppearance = useRef(false);
+	const [backgroundSaving, setBackgroundSaving] = useState(false);
+	const saveBackground = async (
+		save: () => Promise<ChatBackgroundMetadata>,
+	) => {
+		if (changingAppearance.current) return;
+		changingAppearance.current = true;
+		setBackgroundSaving(true);
+		try {
+			const background = await save();
+			utils.chat.getChatById.setData(
+				{ chatId },
+				(data) => data && { ...data, background },
+			);
+		} catch (error) {
+			toast.error(
+				error instanceof Error
+					? error.message
+					: "Couldn’t change the chat background.",
+			);
+		} finally {
+			changingAppearance.current = false;
+			setBackgroundSaving(false);
+			void refetchChat.current();
+		}
+	};
 
 	useFocusEffect(
 		useCallback(() => {
@@ -184,20 +215,23 @@ export default function ChatScreen() {
 		pendingTheme ??
 		resolveConversationTheme(chat.data?.theme, preference?.theme);
 	const { colors } = useConversationTheme(theme);
-	const wallpaper =
-		pendingTheme && isAnimatedChatTheme(pendingTheme)
-			? undefined
-			: preference?.wallpaper;
+	const appearance = resolveConversationBackground(
+		chatId,
+		pendingTheme
+			? { style: "theme", dim: null, photoId: null }
+			: chat.data?.background,
+		preference,
+	);
 	const updateChat = (change: Partial<ChatPreference>) => {
 		const { theme: nextTheme, ...rest } = change;
-		if (nextTheme && !changingTheme.current) {
-			changingTheme.current = true;
+		if (nextTheme && !changingAppearance.current) {
+			changingAppearance.current = true;
 			setPendingTheme(nextTheme);
 			setSharedTheme.mutate(
 				{ chatId, theme: nextTheme },
 				{
 					onSettled: () => {
-						changingTheme.current = false;
+						changingAppearance.current = false;
 						setPendingTheme(undefined);
 					},
 				},
@@ -353,10 +387,7 @@ export default function ChatScreen() {
 				<View className="flex-1">
 					<ConversationWallpaper
 						theme={theme}
-						wallpaper={wallpaper}
-						image={preference?.wallpaperImage}
-						thumbhash={preference?.wallpaperThumbhash}
-						dim={preference?.wallpaperDim}
+						{...appearance}
 						animate
 						still={!focused || !!settingsOpen}
 					/>
@@ -442,9 +473,22 @@ export default function ChatScreen() {
 							muted: false,
 							...preference,
 							theme,
-							wallpaper,
+							wallpaper: appearance.wallpaper,
+							wallpaperImage: appearance.image,
+							wallpaperThumbhash: appearance.thumbhash,
+							wallpaperDim: appearance.dim,
 						}}
-						themeSaving={!!pendingTheme}
+						sharedImage={appearance.sharedImage}
+						backgroundPhotoId={chat.data?.background?.photoId}
+						themeSaving={!!pendingTheme || backgroundSaving}
+						onBackground={(change: ChatBackgroundChange) =>
+							void saveBackground(() =>
+								setSharedBackground.mutateAsync({ chatId, ...change }),
+							)
+						}
+						onBackgroundPhoto={(uri, dim) =>
+							saveBackground(() => uploadWallpaperPhoto(chatId, uri, dim))
+						}
 						chat={menuChat}
 						onSearch={
 							ready
