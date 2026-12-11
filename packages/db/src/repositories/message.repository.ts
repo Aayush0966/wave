@@ -444,6 +444,8 @@ export const createMessageRepository = (db: PrismaClient) => ({
 			await tx.messageAttachment.deleteMany({ where: { messageId } });
 			await tx.react.deleteMany({ where: { messageId } });
 			await tx.pinnedMessage.deleteMany({ where: { messageId } });
+			if (message.messageType === "DRAWING")
+				await tx.drawingRound.deleteMany({ where: { messageId } });
 			await tx.messageDelete.upsert({
 				where: {
 					chatParticipantId_messageId: {

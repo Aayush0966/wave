@@ -25,6 +25,7 @@ model Message {
     MessageAttachment MessageAttachment[]
     pin PinnedMessage?
     savedBy SavedMessage[]
+    drawingRound DrawingRound?
 
     @@index([chatId, createdAt, id])
     @@unique([senderId, clientMessageId])

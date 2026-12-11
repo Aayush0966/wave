@@ -46,6 +46,8 @@ export function mediaLabel(messageType?: string) {
 			return "Sticker";
 		case "LOCATION":
 			return "Location";
+		case "DRAWING":
+			return "Guess the Drawing";
 		default:
 			return "";
 	}

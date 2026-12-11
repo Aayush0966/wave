@@ -9,6 +9,7 @@ import { useGifSearch } from "@wave/state/emoji/useGifSearch";
 import { Image } from "expo-image";
 import { useMemo, useRef, useState } from "react";
 import {
+	Dimensions,
 	FlatList,
 	Linking,
 	Pressable,
@@ -17,6 +18,8 @@ import {
 	useWindowDimensions,
 	View,
 } from "react-native";
+import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
+import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { Text } from "@/components/ui/Text";
 import { env } from "@/lib/env";
 import { haptics } from "@/lib/haptics";
@@ -171,6 +174,21 @@ export default function ExpressionPicker({
 		list.current?.scrollToOffset({ offset: 0, animated: false });
 	};
 	const { height } = useWindowDimensions();
+	const screenHeight = Dimensions.get("screen").height;
+	const { height: keyboardHeight } = useReanimatedKeyboardAnimation();
+	const preferredHeight = showGifs
+		? Math.min(268, height * 0.31)
+		: Math.min(196, height * 0.21);
+	const resultStyle = useAnimatedStyle(() => {
+		const keyboard = Math.abs(keyboardHeight.value);
+		const viewport = Math.min(height, screenHeight - keyboard);
+		return {
+			height:
+				keyboard > 0
+					? Math.min(preferredHeight, Math.max(80, viewport - 300))
+					: preferredHeight,
+		};
+	});
 	return (
 		<View className="mx-2.5 mt-1 rounded-2xl bg-raised p-2">
 			<View className="flex-row items-center gap-2">
@@ -273,13 +291,7 @@ export default function ExpressionPicker({
 							Hold a GIF to preview it
 						</Text>
 					)}
-					<View
-						style={{
-							height: showGifs
-								? Math.min(268, height * 0.31)
-								: Math.min(196, height * 0.21),
-						}}
-					>
+					<Animated.View style={resultStyle}>
 						<FlatList
 							key={showGifs ? "gif" : "emoji"}
 							ref={list}
@@ -389,7 +401,7 @@ export default function ExpressionPicker({
 								/>
 							</View>
 						)}
-					</View>
+					</Animated.View>
 					{showGifs && library && (
 						<View className="flex-row items-center justify-end">
 							<Text

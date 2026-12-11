@@ -14,6 +14,7 @@ export function IconButton({
 	tone = "default",
 	size = 22,
 	filled = false,
+	compact = false,
 }: {
 	icon: IconName;
 	label: string;
@@ -22,6 +23,7 @@ export function IconButton({
 	tone?: "default" | "muted" | "accent" | "danger" | "onMedia";
 	size?: number;
 	filled?: boolean;
+	compact?: boolean;
 }) {
 	const { colors } = useTheme();
 	const color = {
@@ -43,7 +45,7 @@ export function IconButton({
 			style={{ opacity: disabled ? 0.4 : 1 }}
 		>
 			<View
-				className={`h-11 w-11 items-center justify-center rounded-full ${filled ? "bg-raised" : ""}`}
+				className={`h-11 ${compact ? "w-9" : "w-11"} items-center justify-center rounded-full ${filled ? "bg-raised" : ""}`}
 			>
 				<Ionicons name={icon} size={size} color={color} />
 			</View>
