@@ -2,9 +2,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useEffect, useRef, useState } from "react";
 import {
 	BackHandler,
-	KeyboardAvoidingView,
 	Modal,
-	Platform,
 	Pressable,
 	StyleSheet,
 	useWindowDimensions,
@@ -15,6 +13,7 @@ import {
 	GestureDetector,
 	GestureHandlerRootView,
 } from "react-native-gesture-handler";
+import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, {
 	runOnJS,
 	useAnimatedStyle,
@@ -51,6 +50,7 @@ export function Sheet({
 }) {
 	const { height } = useWindowDimensions();
 	const insets = useSafeAreaInsets();
+	const { height: keyboardHeight } = useReanimatedKeyboardAnimation();
 	const [mounted, setMounted] = useState(visible);
 	const offset = useSharedValue(height);
 	const open = useRef(visible);
@@ -99,7 +99,11 @@ export function Sheet({
 		});
 
 	const panel = useAnimatedStyle(() => ({
-		transform: [{ translateY: offset.value }],
+		// The sheet's modal has its own window on Android, so resizing the chat
+		// window alone leaves keyboard fields and GIF results behind the IME.
+		transform: [
+			{ translateY: offset.value + (avoidKeyboard ? keyboardHeight.value : 0) },
+		],
 	}));
 	const backdrop = useAnimatedStyle(() => ({
 		opacity: Math.max(0, 1 - offset.value / 500) * 0.5,
@@ -166,13 +170,7 @@ export function Sheet({
 			animationType="none"
 		>
 			<GestureHandlerRootView style={{ flex: 1 }}>
-				{avoidKeyboard && Platform.OS === "ios" ? (
-					<KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-						{content}
-					</KeyboardAvoidingView>
-				) : (
-					content
-				)}
+				{content}
 			</GestureHandlerRootView>
 		</Modal>
 	);
