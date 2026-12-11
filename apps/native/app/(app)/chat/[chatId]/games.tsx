@@ -248,7 +248,7 @@ export default function GamesScreen() {
 	const refresh = () => utils.play.drawing.invalidate(input);
 	const options = {
 		onSettled: refresh,
-		onError: (error: Error) => toast.error(error.message),
+		onError: (error: { message: string }) => toast.error(error.message),
 	};
 	const start = trpc.play.startDrawing.useMutation(options);
 	const send = trpc.play.sendDrawing.useMutation(options);
