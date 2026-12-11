@@ -63,6 +63,7 @@ export type MapViewportOptions = {
 	panY?: number;
 	/** Map height in pixels; defaults to the live-location map. */
 	height?: number;
+	fitPoints?: Coordinates[];
 };
 
 export function mapViewport(
@@ -71,14 +72,18 @@ export function mapViewport(
 	options: MapViewportOptions = {},
 ) {
 	const viewHeight = options.height ?? mapHeight;
-	const [first, second] = points.map(project);
+	const projected = (options.fitPoints ?? points).map(project);
+	const first = projected[0];
 	if (!first || width <= 0) return null;
-	// Fit the shorter span across the antimeridian and wrap the tile requests.
-	const x = second ? second.x - Math.round(second.x - first.x) : first.x;
-	const y = second?.y ?? first.y;
-	const horizontal =
-		Math.max(1, width - 56) / (Math.abs(x - first.x) * tileSize);
-	const vertical = (viewHeight - 84) / (Math.abs(y - first.y) * tileSize);
+	// Unwrap around the first point so short routes across the date line stay short.
+	const xs = projected.map(({ x }) => x - Math.round(x - first.x));
+	const ys = projected.map(({ y }) => y);
+	const west = Math.min(...xs);
+	const east = Math.max(...xs);
+	const north = Math.min(...ys);
+	const south = Math.max(...ys);
+	const horizontal = Math.max(1, width - 56) / ((east - west) * tileSize);
+	const vertical = Math.max(1, viewHeight - 84) / ((south - north) * tileSize);
 	const fit = Math.min(horizontal, vertical);
 	const baseZoom = Math.max(
 		0,
@@ -92,13 +97,9 @@ export function mapViewport(
 	const tilesAcross = 2 ** zoom;
 	const tilePixels = zoom === baseZoom && fit < 1 ? tileSize * fit : tileSize;
 	const world = tilePixels * tilesAcross;
-	const left = ((first.x + x) / 2) * world - width / 2 - (options.panX ?? 0);
+	const left = ((west + east) / 2) * world - width / 2 - (options.panX ?? 0);
 	const top =
-		((first.y + y) / 2) * world - (viewHeight - 20) / 2 - (options.panY ?? 0);
-	const pins = (second ? [first, { x, y }] : [first]).map((p) => ({
-		x: p.x * world - left,
-		y: p.y * world - top,
-	}));
+		((north + south) / 2) * world - (viewHeight - 20) / 2 - (options.panY ?? 0);
 	const tiles = [];
 	for (
 		let col = Math.floor(left / tilePixels);
@@ -133,7 +134,7 @@ export function mapViewport(
 	return {
 		toPixel,
 		metersToPixels,
-		pins,
+		pins: points.map(toPixel),
 		tiles,
 		tilePixels,
 		zoom,

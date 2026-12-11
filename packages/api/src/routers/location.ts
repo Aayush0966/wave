@@ -10,10 +10,16 @@ import {
 	savePlaceSchema,
 	sendLocationSchema,
 } from "@wave/db";
+import { timelineDay } from "@wave/db/schemas/location-timeline";
 import { after } from "next/server";
 import { z } from "zod";
 import { requireChatCanSend, requireChatParticipant } from "../chat-access";
 import { broadcast, chatChannel } from "../chat-events";
+import {
+	recordingDay,
+	shouldRecordPoint,
+	validTimelineTimeZone,
+} from "../location-history";
 import { announceMessage, sendLocationAlert } from "../message-notifications";
 import { protectedProcedure, publicProcedure, router } from "../trpc";
 
@@ -120,6 +126,7 @@ async function publishLocation(
 			placeId: true,
 			latitude: true,
 			longitude: true,
+			timelineTimeZone: true,
 		},
 	});
 	if (!shares.length) return [];
@@ -149,7 +156,7 @@ async function publishLocation(
 			{ ...sample, accuracy: sample.accuracy ?? null },
 			share.placeId,
 		);
-		const updated = await prisma.liveLocation.updateMany({
+		const update = {
 			where: {
 				chatId: share.chatId,
 				ownerId: share.ownerId,
@@ -158,7 +165,45 @@ async function publishLocation(
 				sampledAt: { lt: sample.sampledAt },
 			},
 			data: { ...sample, accuracy: sample.accuracy ?? null, placeId },
-		});
+		};
+		const updated = share.timelineTimeZone
+			? await prisma.$transaction(async (tx) => {
+					const updated = await tx.liveLocation.updateMany(update);
+					if (!updated.count) return updated;
+					// The live row is locked by the update, so revocation and a write cannot cross.
+					const key = { chatId: share.chatId, ownerId: share.ownerId };
+					const consent = await tx.liveLocation.findUnique({
+						where: { chatId_ownerId: key },
+						select: { timelineTimeZone: true, timelineStartedAt: true },
+					});
+					const { timelineTimeZone: zone, timelineStartedAt: started } =
+						consent ?? {};
+					if (!zone || !started || !shouldRecordPoint(sample, null))
+						return updated;
+					const day = recordingDay(zone, started, sample.sampledAt, new Date());
+					if (!day) return updated;
+					const last = await tx.liveLocationPoint.findFirst({
+						where: { ...key, day },
+						orderBy: { sampledAt: "desc" },
+					});
+					if (shouldRecordPoint(sample, last)) {
+						if (!last)
+							await tx.liveLocationPoint.deleteMany({
+								where: { ...key, day: { not: day } },
+							});
+						await tx.liveLocationPoint.create({
+							data: {
+								...key,
+								day,
+								sampledAt: sample.sampledAt,
+								latitude: sample.latitude,
+								longitude: sample.longitude,
+							},
+						});
+					}
+					return updated;
+				})
+			: await prisma.liveLocation.updateMany(update);
 		if (!updated.count) continue;
 		const arrived = placeId && placeId !== share.placeId ? placeId : null;
 		const left =
@@ -231,6 +276,99 @@ export const location = router({
 				peer: shares.find((s) => s.ownerId === peer) ?? null,
 			};
 		}),
+	today: protectedProcedure
+		.input(chat)
+		.query(async ({ input: { chatId }, ctx }) => {
+			const userId = ctx.session.user.id;
+			const peerId = await recipient(prisma, chatId, userId);
+			const shares = await prisma.liveLocation.findMany({
+				where: {
+					chatId,
+					...active(),
+					timelineTimeZone: { not: null },
+					AND: [
+						{
+							OR: [
+								{ ownerId: userId, recipientId: peerId },
+								{ ownerId: peerId, recipientId: userId },
+							],
+						},
+					],
+				},
+				select: {
+					ownerId: true,
+					timelineTimeZone: true,
+					timelineStartedAt: true,
+				},
+			});
+			const read = async (ownerId: string, recipientId: string) => {
+				const grant = shares.find((share) => share.ownerId === ownerId);
+				const timeZone = grant?.timelineTimeZone;
+				const started = grant?.timelineStartedAt;
+				if (!timeZone || !started) return null;
+				const now = new Date();
+				const day = timelineDay(timeZone, now);
+				const points = await prisma.liveLocationPoint.findMany({
+					where: {
+						chatId,
+						ownerId,
+						day,
+						sampledAt: { gte: started, lte: now },
+						share: {
+							recipientId,
+							timelineTimeZone: timeZone,
+							timelineStartedAt: started,
+							...active(),
+						},
+					},
+					select: { sampledAt: true, latitude: true, longitude: true },
+					orderBy: { sampledAt: "asc" },
+				});
+				return { day, timeZone, points };
+			};
+			const [own, peer] = await Promise.all([
+				read(userId, peerId),
+				read(peerId, userId),
+			]);
+			return { own, peer };
+		}),
+	setTimeline: protectedProcedure
+		.input(
+			chat.extend({
+				timeZone: z
+					.string()
+					.min(1)
+					.max(100)
+					.refine(validTimelineTimeZone)
+					.nullable(),
+			}),
+		)
+		.mutation(async ({ ctx, input: { chatId, timeZone } }) => {
+			const ownerId = ctx.session.user.id;
+			const changed = await prisma.$transaction(async (tx) => {
+				const recipientId = await recipient(tx, chatId, ownerId);
+				const own = { chatId, ownerId };
+				const result = await tx.liveLocation.updateMany({
+					where: {
+						...own,
+						recipientId,
+						...active(),
+						timelineTimeZone: timeZone === null ? { not: null } : null,
+					},
+					data: {
+						timelineTimeZone: timeZone,
+						timelineStartedAt: timeZone === null ? null : new Date(),
+					},
+				});
+				if (result.count) await tx.liveLocationPoint.deleteMany({ where: own });
+				return !!result.count;
+			});
+			if (changed)
+				after(() =>
+					broadcast(chatChannel(chatId), "location-updated", { ownerId }),
+				);
+			return changed;
+		}),
 	start: protectedProcedure
 		.input(
 			chat
@@ -255,16 +393,26 @@ export const location = router({
 					await tx.liveLocation.upsert({
 						where: { chatId_ownerId: { chatId, ownerId } },
 						create: { chatId, ownerId, ...data },
-						update: data,
+						update: {
+							...data,
+							timelineTimeZone: null,
+							timelineStartedAt: null,
+						},
 					});
+					await tx.liveLocationPoint.deleteMany({ where: { chatId, ownerId } });
 				},
 				{ isolationLevel: "Serializable" },
 			);
 		}),
 	stop: protectedProcedure.input(chat).mutation(async ({ ctx, input }) => {
-		await prisma.liveLocation.deleteMany({
-			where: { ...input, ownerId: ctx.session.user.id },
+		const ownerId = ctx.session.user.id;
+		const deleted = await prisma.liveLocation.deleteMany({
+			where: { ...input, ownerId },
 		});
+		if (deleted.count)
+			after(() =>
+				broadcast(chatChannel(input.chatId), "location-updated", { ownerId }),
+			);
 	}),
 	deviceActive: protectedProcedure.input(device).mutation(
 		async ({ ctx, input }) =>
@@ -309,14 +457,32 @@ export const location = router({
 			const ownerId = ctx.session.user.id;
 			const recipientId = await recipient(prisma, chatId, ownerId);
 			const sample = foregroundSample(fix);
-			const updated = await prisma.liveLocation.updateMany({
-				where: { chatId, ownerId, recipientId, ...active() },
-				data: {
-					deviceKeyHash: uploadKey,
-					...sample,
-					accuracy: sample.accuracy ?? null,
-					placeId: null,
-				},
+			const updated = await prisma.$transaction(async (tx) => {
+				const sameDevice = await tx.liveLocation.updateMany({
+					where: {
+						chatId,
+						ownerId,
+						recipientId,
+						...active(),
+						deviceKeyHash: uploadKey,
+					},
+					data: { ...sample, accuracy: sample.accuracy ?? null, placeId: null },
+				});
+				if (sameDevice.count) return sameDevice;
+				const transferred = await tx.liveLocation.updateMany({
+					where: { chatId, ownerId, recipientId, ...active() },
+					data: {
+						deviceKeyHash: uploadKey,
+						...sample,
+						accuracy: sample.accuracy ?? null,
+						placeId: null,
+						timelineTimeZone: null,
+						timelineStartedAt: null,
+					},
+				});
+				if (transferred.count)
+					await tx.liveLocationPoint.deleteMany({ where: { chatId, ownerId } });
+				return transferred;
 			});
 			if (!updated.count) return false;
 			after(() =>
