@@ -17,7 +17,13 @@ type SharedChatRoomOptions = {
 	onResync: () => Promise<void>;
 	/** Shared conversation data changed; refetch the affected view. */
 	onRoomChanged?: (
-		change: "pins" | "moments" | "location" | "places" | "appearance",
+		change:
+			| "pins"
+			| "moments"
+			| "location"
+			| "places"
+			| "appearance"
+			| "drawing",
 	) => void;
 	/** Calls back when the app returns to the foreground or regains network; defaults to browser events. */
 	subscribeToForeground?: (onForeground: () => void) => () => void;
@@ -93,6 +99,7 @@ export function useSharedChatRoom(options: SharedChatRoomOptions) {
 		const subscribed = () => {
 			presence();
 			latest.current.onRoomChanged?.("appearance");
+			latest.current.onRoomChanged?.("drawing");
 			void resync();
 		};
 		const onNew = (message: MessageFull) =>
@@ -134,6 +141,7 @@ export function useSharedChatRoom(options: SharedChatRoomOptions) {
 		const onLocation = () => latest.current.onRoomChanged?.("location");
 		const onPlaces = () => latest.current.onRoomChanged?.("places");
 		const onAppearance = () => latest.current.onRoomChanged?.("appearance");
+		const onDrawing = () => latest.current.onRoomChanged?.("drawing");
 		const onReact = (update: MessageReactionUpdate) =>
 			apply(() => useChatStore.getState().applyMessageReaction(update));
 		const onUnsent = (message: MessageFull) =>
@@ -173,6 +181,7 @@ export function useSharedChatRoom(options: SharedChatRoomOptions) {
 		channel.bind("location-updated", onLocation);
 		channel.bind("places-updated", onPlaces);
 		channel.bind("appearance-updated", onAppearance);
+		channel.bind("drawing-updated", onDrawing);
 		pusherClient.connection.bind("state_change", connection);
 		useChatStore.setState({ connectionState: pusherClient.connection.state });
 		if (channel.subscribed) subscribed();
@@ -204,6 +213,7 @@ export function useSharedChatRoom(options: SharedChatRoomOptions) {
 			channel.unbind("location-updated", onLocation);
 			channel.unbind("places-updated", onPlaces);
 			channel.unbind("appearance-updated", onAppearance);
+			channel.unbind("drawing-updated", onDrawing);
 		};
 	}, [chatId, pusherClient]);
 }

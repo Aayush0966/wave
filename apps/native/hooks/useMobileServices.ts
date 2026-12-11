@@ -1,5 +1,6 @@
 import NetInfo from "@react-native-community/netinfo";
 import { TRPCClientError } from "@trpc/client";
+import { knockChannel, knockPatterns } from "@wave/db/schemas/chat-play";
 import { create } from "@wave/state";
 import { isRunningInExpoGo } from "expo";
 import Constants from "expo-constants";
@@ -121,22 +122,29 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 			if (cancelled) return;
 			notifications.setNotificationHandler({
 				handleNotification: async ({ request }) => {
-					const { chatId, userId: recipientId } = request.content.data ?? {};
+					const {
+						chatId,
+						userId: recipientId,
+						type,
+					} = request.content.data ?? {};
 					// The realtime subscription shows the in-app banner when it's connected.
 					const show =
 						recipientId === userId &&
 						typeof chatId === "string" &&
-						(AppState.currentState !== "active" ||
-							(!activeChat.isReading(chatId) &&
-								!muted.includes(chatId) &&
-								usePreferencesStore.getState().bannersEnabled &&
-								!pusherClient.channel(`presence-chat-${chatId}`)?.subscribed));
+						(type === "knock"
+							? !muted.includes(chatId)
+							: AppState.currentState !== "active" ||
+								(!activeChat.isReading(chatId) &&
+									!muted.includes(chatId) &&
+									usePreferencesStore.getState().bannersEnabled &&
+									!pusherClient.channel(`presence-chat-${chatId}`)
+										?.subscribed));
 					return {
 						shouldShowBanner: show,
 						shouldShowList: show,
 						shouldPlaySound: show,
 						// Lets the server's unread total land on the app icon too.
-						shouldSetBadge: true,
+						shouldSetBadge: type !== "knock",
 					};
 				},
 			});
@@ -173,6 +181,35 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 				permission.ios?.status ===
 					notifications.IosAuthorizationStatus.EPHEMERAL;
 			const register = async (devicePushToken?: DevicePushToken) => {
+				const knockChannels =
+					Platform.OS === "android"
+						? await Promise.all(
+								(
+									Object.keys(knockPatterns) as (keyof typeof knockPatterns)[]
+								).map((pattern) =>
+									notifications.setNotificationChannelAsync(
+										knockChannel(pattern),
+										{
+											name: `Secret Knock · ${knockPatterns[pattern].name}`,
+											importance: notifications.AndroidImportance.HIGH,
+											sound: null,
+											enableVibrate: true,
+											vibrationPattern: knockPatterns[pattern].timings,
+											lockscreenVisibility:
+												notifications.AndroidNotificationVisibility.PRIVATE,
+											showBadge: false,
+										},
+									),
+								),
+							)
+						: [];
+				const knocksEnabled =
+					Platform.OS !== "android" ||
+					knockChannels.some(
+						(channel) =>
+							channel &&
+							channel.importance !== notifications.AndroidImportance.NONE,
+					);
 				const channel =
 					Platform.OS === "android"
 						? await notifications.setNotificationChannelAsync("messages", {
@@ -197,10 +234,8 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 					usePushStatus.setState({ canAskAgain: permission.canAskAgain });
 					return setStatus("permission-required");
 				}
-				if (channel?.importance === notifications.AndroidImportance.NONE) {
-					logInfo("push", "Messages notification channel disabled");
-					return setStatus("channel-disabled");
-				}
+				const messagesDisabled =
+					channel?.importance === notifications.AndroidImportance.NONE;
 				const projectId =
 					Constants.easConfig?.projectId ??
 					Constants.expoConfig?.extra?.eas?.projectId;
@@ -220,12 +255,13 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 						await apiClient.push.register.mutate({
 							token,
 							mutedChatIds: muted,
+							knocksEnabled,
 						});
 				});
 				registration = write.catch(() => {});
 				await write;
 				logInfo("push", "Push token registered", `muted=${muted.length}`);
-				setStatus("registered");
+				setStatus(messagesDisabled ? "channel-disabled" : "registered");
 			};
 			let pending = false;
 			let attempts = 0;

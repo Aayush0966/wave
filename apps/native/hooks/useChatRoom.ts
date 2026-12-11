@@ -66,6 +66,8 @@ export function useChatRoom(
 				void utils.location.today.invalidate({ chatId });
 			} else if (change === "appearance")
 				void utils.chat.getChatById.invalidate({ chatId });
+			else if (change === "drawing")
+				void utils.play.drawing.invalidate({ chatId });
 			else void utils.location.places.invalidate({ chatId });
 		},
 		onMarkAsSeen: async (messageIds) => {

@@ -5,6 +5,7 @@ import { location } from "./location";
 import { memory } from "./memory";
 import { message } from "./message";
 import { moment } from "./moment";
+import { play } from "./play";
 import { presence } from "./presence";
 import { push } from "./push";
 import { schedule } from "./schedule";
@@ -23,6 +24,7 @@ export const appRouter = router({
 	sticker,
 	presence,
 	memory,
+	play,
 });
 
 export type AppRouter = typeof appRouter;
