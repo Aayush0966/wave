@@ -1,9 +1,15 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Image } from "expo-image";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Linking, Pressable, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import { runOnJS } from "react-native-reanimated";
+import Animated, {
+	runOnJS,
+	useAnimatedStyle,
+	useSharedValue,
+	withTiming,
+} from "react-native-reanimated";
+import Svg, { Circle, Polyline } from "react-native-svg";
 import { Avatar } from "@/components/ui/Avatar";
 import { Text } from "@/components/ui/Text";
 import {
@@ -39,6 +45,55 @@ export type MapPlace = Coordinates & {
 	radius: number;
 };
 
+type MapRoute = {
+	points: Coordinates[];
+	segments: { key: string; points: Coordinates[] }[];
+	color: string;
+};
+
+function RouteCursor({
+	x,
+	y,
+	color,
+	slide,
+}: {
+	x: number;
+	y: number;
+	color: string;
+	slide: boolean;
+}) {
+	const left = useSharedValue(x);
+	const top = useSharedValue(y);
+	useEffect(() => {
+		left.value = slide ? withTiming(x, { duration: 190 }) : x;
+		top.value = slide ? withTiming(y, { duration: 190 }) : y;
+	}, [left, slide, top, x, y]);
+	const position = useAnimatedStyle(() => ({
+		transform: [
+			{ translateX: left.value - 10 },
+			{ translateY: top.value - 10 },
+		],
+	}));
+	return (
+		<Animated.View
+			pointerEvents="none"
+			style={[
+				{
+					position: "absolute",
+					width: 20,
+					height: 20,
+					borderRadius: 10,
+					borderWidth: 3,
+					borderColor: "#FFFFFF",
+					backgroundColor: color,
+					elevation: 4,
+				},
+				position,
+			]}
+		/>
+	);
+}
+
 function MapControl({
 	icon,
 	label,
@@ -70,10 +125,16 @@ export function LiveLocationMap({
 	points,
 	places = [],
 	height = mapHeight,
+	route,
+	cursor,
+	slideCursor = false,
 }: {
 	points: MapPinPoint[];
 	places?: MapPlace[];
 	height?: number;
+	route?: MapRoute;
+	cursor?: Coordinates;
+	slideCursor?: boolean;
 }) {
 	const { colors } = useTheme();
 	const [width, setWidth] = useState(0);
@@ -90,12 +151,27 @@ export function LiveLocationMap({
 		setZoomDelta(0);
 	}, [pointCount]);
 
-	const viewport = mapViewport(points, width, {
-		zoomDelta,
-		panX: pan.x,
-		panY: pan.y,
-		height,
-	});
+	const viewport = useMemo(
+		() =>
+			mapViewport(points, width, {
+				zoomDelta,
+				panX: pan.x,
+				panY: pan.y,
+				height,
+				fitPoints: route?.points,
+			}),
+		[points, width, zoomDelta, pan.x, pan.y, height, route],
+	);
+	const routePaths = useMemo(
+		() =>
+			viewport &&
+			route?.segments.map(({ key, points }) => ({
+				key,
+				path: points.map(viewport.toPixel),
+			})),
+		[route, viewport],
+	);
+	const cursorPixel = cursor && viewport?.toPixel(cursor);
 	const [start, end] = viewport?.pins ?? [];
 	const dx = start && end ? end.x - start.x : 0;
 	const dy = start && end ? end.y - start.y : 0;
@@ -165,6 +241,56 @@ export function LiveLocationMap({
 						}}
 					/>
 				))}
+				{route && routePaths && (
+					<View pointerEvents="none" style={{ position: "absolute", inset: 0 }}>
+						<Svg width={width} height={height}>
+							{routePaths.map(({ path, key }) => {
+								const origin = path[0];
+								if (!origin) return null;
+								if (path.length === 1)
+									return (
+										<Circle
+											key={key}
+											cx={origin.x}
+											cy={origin.y}
+											r={4}
+											fill={route.color}
+											stroke="#FFFFFF"
+											strokeWidth={2}
+										/>
+									);
+								const line = path.map(({ x, y }) => `${x},${y}`).join(" ");
+								return (
+									<Fragment key={key}>
+										<Polyline
+											points={line}
+											fill="none"
+											stroke="#FFFFFF"
+											strokeWidth={7}
+											strokeLinecap="round"
+											strokeLinejoin="round"
+										/>
+										<Polyline
+											points={line}
+											fill="none"
+											stroke={route.color}
+											strokeWidth={4}
+											strokeLinecap="round"
+											strokeLinejoin="round"
+										/>
+									</Fragment>
+								);
+							})}
+						</Svg>
+					</View>
+				)}
+				{cursorPixel && route && (
+					<RouteCursor
+						{...cursorPixel}
+						color={route.color}
+						slide={slideCursor}
+					/>
+				)}
 				{viewport &&
 					places.map((place) => {
 						const center = viewport.toPixel(place);

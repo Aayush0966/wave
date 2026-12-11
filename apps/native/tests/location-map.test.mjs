@@ -58,6 +58,16 @@ test("map supports interactive zoom and pan overrides", () => {
 	assert.equal(zoomed.pins[0].y, base.pins[0].y - 20);
 });
 
+test("a route viewport fits intermediate points across the antimeridian", () => {
+	const points = [point(27, 179.9), point(28, -179.9), point(27, 179.95)];
+	const view = mapViewport([], 320, { fitPoints: points, height: 232 });
+	assert.equal(view.pins.length, 0);
+	const pixels = points.map(view.toPixel);
+	assert.ok(pixels.every(({ x, y }) => x > 0 && x < 320 && y > 0 && y < 232));
+	assert.ok(Math.abs(pixels[0].x - pixels[1].x) < 100);
+	assert.ok(pixels[1].y < pixels[0].y - 65);
+});
+
 test("distance and relative time formatting are readable", () => {
 	assert.deepEqual(formatDistance(0.1), {
 		primary: "161 m apart",
