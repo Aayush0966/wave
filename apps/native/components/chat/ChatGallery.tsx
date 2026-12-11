@@ -1,5 +1,4 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { voiceTime } from "@wave/db/schemas/voice";
 import { randomUUID } from "expo-crypto";
 import { File, Paths } from "expo-file-system";
 import { Image } from "expo-image";
@@ -31,6 +30,7 @@ import { IconButton } from "@/components/ui/IconButton";
 import { Sheet } from "@/components/ui/Sheet";
 import { Text } from "@/components/ui/Text";
 import { useVideoThumbnail } from "@/hooks/useVideoThumbnail";
+import { videoDurationLabel } from "@/lib/camera-capture";
 import { type PickedMedia, readSelectedMedia } from "@/lib/chat-media";
 import {
 	createGalleryPager,
@@ -126,6 +126,8 @@ function GalleryTile({
 	onPress: () => void;
 }) {
 	const video = item.mediaType === MediaType.VIDEO;
+	// Expo's metadata query returns milliseconds on Android and iOS.
+	const duration = videoDurationLabel(item.duration ?? undefined);
 	return (
 		<Pressable
 			accessibilityRole="button"
@@ -144,9 +146,9 @@ function GalleryTile({
 					className="absolute right-1.5 bottom-1.5 flex-row items-center gap-1 rounded-md bg-black/70 px-1.5 py-1"
 				>
 					<Ionicons name="play" size={10} color="white" />
-					{item.duration != null && (
+					{duration && (
 						<Text variant="meta" style={{ color: "white" }}>
-							{voiceTime(item.duration)}
+							{duration}
 						</Text>
 					)}
 				</View>
@@ -591,10 +593,7 @@ export default function ChatGallery({
 				{
 					uri,
 					fileName: name,
-					duration:
-						item.duration == null
-							? undefined
-							: Math.round(item.duration * 1000),
+					duration: item.duration ?? undefined,
 				},
 				gifOnly,
 			);
