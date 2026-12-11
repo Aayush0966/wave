@@ -22,7 +22,6 @@ import {
 	type TextInputInstance,
 	View,
 } from "react-native";
-import { KeyboardController } from "react-native-keyboard-controller";
 import Animated, {
 	Easing,
 	FadeIn,
@@ -278,7 +277,7 @@ const MessageComposer = ({
 	const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
 	const [sendGate] = useState(createComposerSendGate);
-	const emojiRequest = useRef(0);
+	const afterExpressionsClose = useRef<(() => void) | null>(null);
 	const normalDraft = useRef("");
 	const inputRef = useRef<TextInputInstance>(null);
 	const [inputFocused, setInputFocused] = useState(false);
@@ -363,6 +362,7 @@ const MessageComposer = ({
 	}, [blocked, cancelVoice, edit, focused, usingCallMic]);
 	const [cameraOpen, setCameraOpen] = useState(false);
 	useEffect(() => {
+		if (blocked || !focused) setEmojiOpen(false);
 		if (blocked || edit || !focused) {
 			setPicking(false);
 			setGallery(null);
@@ -370,10 +370,14 @@ const MessageComposer = ({
 		}
 		return () => {
 			pickerRequest.current = null;
-			emojiRequest.current++;
 		};
 	}, [blocked, edit, focused]);
 	const recording = voice.state !== "idle";
+	const closeExpressions = (next?: () => void) => {
+		afterExpressionsClose.current = next ?? null;
+		Keyboard.dismiss();
+		setEmojiOpen(false);
+	};
 	useChatActivity(chatId, focused, voice.state === "recording");
 	const openMedia = async (source: "library" | "gif") => {
 		if (
@@ -385,7 +389,6 @@ const MessageComposer = ({
 			return;
 		const request = Symbol();
 		pickerRequest.current = request;
-		emojiRequest.current++;
 		if (Platform.OS !== "web") setPicking(true);
 		inputRef.current?.blur();
 		if (source !== "gif") setEmojiOpen(false);
@@ -506,7 +509,6 @@ const MessageComposer = ({
 		try {
 			await sendSubmission(item);
 			stopTyping();
-			emojiRequest.current++;
 			setEmojiOpen(false);
 			setFile((current) => (current === file ? null : current));
 			if (contentRef.current === content && action === "draft") {
@@ -733,68 +735,81 @@ const MessageComposer = ({
 					/>
 				</View>
 			))}
-			{emojiOpen && !blocked && !recording && (
-				<Animated.View
-					entering={FadeInDown.duration(160).easing(Easing.out(Easing.cubic))}
-				>
-					<ExpressionPicker
-						onEmoji={(emoji) => {
-							const start = Math.min(
-								content.length,
-								Math.max(0, selection.current?.start ?? content.length),
-							);
-							const end = Math.min(
-								content.length,
-								Math.max(start, selection.current?.end ?? start),
-							);
-							const next = content.slice(0, start) + emoji + content.slice(end);
-							if (next.length > MAX_MESSAGE_LENGTH) {
-								toast.error("Message is too long.");
-								return;
-							}
-							changeContent(next);
-							const caret = start + emoji.length;
-							selection.current = { start: caret, end: caret };
-							setEmojiOpen(false);
+			<Sheet
+				visible={emojiOpen && focused && !blocked && !recording}
+				avoidKeyboard
+				onClose={() => closeExpressions()}
+				onClosed={() => {
+					const next = afterExpressionsClose.current;
+					afterExpressionsClose.current = null;
+					if (focused && !blocked && !recording) next?.();
+				}}
+			>
+				<ExpressionPicker
+					onEmoji={(emoji) => {
+						const start = Math.min(
+							content.length,
+							Math.max(0, selection.current?.start ?? content.length),
+						);
+						const end = Math.min(
+							content.length,
+							Math.max(start, selection.current?.end ?? start),
+						);
+						const next = content.slice(0, start) + emoji + content.slice(end);
+						if (next.length > MAX_MESSAGE_LENGTH) {
+							toast.error("Message is too long.");
+							return;
+						}
+						changeContent(next);
+						const caret = start + emoji.length;
+						selection.current = { start: caret, end: caret };
+						closeExpressions(() => {
 							requestAnimationFrame(() => {
 								inputRef.current?.focus();
 								inputRef.current?.setSelection(caret, caret);
 							});
-						}}
-						onGif={
-							edit
-								? undefined
-								: (entry) => {
-										if (!entry.gifId) return;
-										selectFile({
-											kind: "image",
-											type: "image/gif",
-											name: `${entry.name}.gif`,
-											uri: entry.preview ?? gifOriginUrl(entry.gifId),
-											gifId: entry.gifId,
-										});
-										setEmojiOpen(false);
-									}
-						}
-						onLibrary={() => void openMedia("gif")}
-						onSticker={
-							edit
-								? undefined
-								: (sticker) => {
-										if (blocked) return;
-										setEmojiOpen(false);
-										void sendSticker({
-											chatId,
-											senderId,
-											sticker,
-											reply: reply ?? null,
-										});
-									}
-						}
-						onNewSticker={edit ? undefined : () => setMakingSticker(true)}
-					/>
-				</Animated.View>
-			)}
+						});
+					}}
+					onGif={
+						edit
+							? undefined
+							: (entry) => {
+									if (!entry.gifId) return;
+									selectFile({
+										kind: "image",
+										type: "image/gif",
+										name: `${entry.name}.gif`,
+										uri: entry.preview ?? gifOriginUrl(entry.gifId),
+										gifId: entry.gifId,
+									});
+									closeExpressions();
+								}
+					}
+					onLibrary={() => {
+						if (Platform.OS === "web") void openMedia("gif");
+						else closeExpressions(() => void openMedia("gif"));
+					}}
+					onSticker={
+						edit
+							? undefined
+							: (sticker) => {
+									if (blocked) return;
+									closeExpressions();
+									void sendSticker({
+										chatId,
+										senderId,
+										sticker,
+										reply: reply ?? null,
+									});
+								}
+					}
+					onNewSticker={
+						edit
+							? undefined
+							: () => closeExpressions(() => setMakingSticker(true))
+					}
+				/>
+			</Sheet>
 			{recording ? (
 				<View className="flex-row items-center gap-2 px-3 py-2">
 					<IconButton
@@ -876,7 +891,6 @@ const MessageComposer = ({
 									tone="muted"
 									disabled={blocked || !!edit || !!file || picking}
 									onPress={() => {
-										emojiRequest.current++;
 										setEmojiOpen(false);
 										inputRef.current?.blur();
 										pausePlayingVoice();
@@ -930,7 +944,6 @@ const MessageComposer = ({
 								selection.current = event.nativeEvent.selection;
 							}}
 							onFocus={() => {
-								emojiRequest.current++;
 								setInputFocused(true);
 								setEmojiOpen(false);
 							}}
@@ -981,19 +994,9 @@ const MessageComposer = ({
 								tone={emojiOpen ? "accent" : "muted"}
 								disabled={blocked}
 								onPress={() => {
-									const request = ++emojiRequest.current;
-									if (emojiOpen) {
-										setEmojiOpen(false);
-										return;
-									}
-									if (Platform.OS !== "web" && KeyboardController.isVisible()) {
-										void KeyboardController.dismiss().then(() => {
-											if (request === emojiRequest.current) setEmojiOpen(true);
-										});
-									} else {
-										inputRef.current?.blur();
-										setEmojiOpen(true);
-									}
+									haptics.tap();
+									Keyboard.dismiss();
+									setEmojiOpen(true);
 								}}
 							/>
 						</View>

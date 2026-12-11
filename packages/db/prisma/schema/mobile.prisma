@@ -15,12 +15,28 @@ model LiveLocation {
   heading       Float?
   /// The shared place this person is currently at, if any.
   placeId       String?
+  timelineTimeZone String?
+  timelineStartedAt DateTime?
+  timelinePoints LiveLocationPoint[]
   chat          Chat      @relation(fields: [chatId], references: [id], onDelete: Cascade)
   owner         User      @relation("LocationOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   recipient     User      @relation("LocationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
 
   @@id([chatId, ownerId])
   @@index([deviceKeyHash])
+}
+
+model LiveLocationPoint {
+  chatId    String
+  ownerId   String
+  day       String
+  sampledAt DateTime
+  latitude  Float
+  longitude Float
+  share     LiveLocation @relation(fields: [chatId, ownerId], references: [chatId, ownerId], onDelete: Cascade)
+
+  @@id([chatId, ownerId, day, sampledAt])
+  @@index([sampledAt])
 }
 
 model PushDevice {
