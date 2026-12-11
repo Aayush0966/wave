@@ -12,9 +12,8 @@ import {
 	type QuickEmoji,
 	quickEmojiChoices,
 } from "@wave/state";
-import { Image } from "expo-image";
 import type { ReactNode } from "react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import {
 	Platform,
 	ScrollView,
@@ -29,12 +28,14 @@ import { IconButton } from "@/components/ui/IconButton";
 import { PressableScale } from "@/components/ui/PressableScale";
 import { Sheet, type SheetAction } from "@/components/ui/Sheet";
 import { Text } from "@/components/ui/Text";
+import { deleteCapture } from "@/lib/camera-editing";
 import { conversationColors, wallpaperNames } from "@/lib/chat-appearance";
 import { chatThemeArt } from "@/lib/chat-theme-art";
 import { haptics } from "@/lib/haptics";
 import { useTheme } from "@/lib/theme";
 import { toast } from "@/lib/toast";
-import { pickWallpaperPhoto } from "@/lib/wallpaper";
+import AnimatedThemeBackdrop from "./AnimatedThemeBackdrop";
+import ChatGallery from "./ChatGallery";
 import ConversationWallpaper from "./ConversationWallpaper";
 import PeerAbout from "./PeerAbout";
 import { useChatMenuActions } from "./useChatMenuActions";
@@ -245,17 +246,21 @@ export default function ConversationSettings({
 				]
 			: []),
 	];
-	const choosePhoto = async () => {
+	const [choosingPhoto, setChoosingPhoto] = useState(false);
+	const choosePhoto = () => {
+		if (Platform.OS === "web") {
+			toast.error("Photo wallpapers are available in the Wave app.");
+			return;
+		}
+		setChoosingPhoto(true);
+	};
+	const applyPhoto = async (uri: string, cacheUri?: string) => {
 		try {
-			const picked = await pickWallpaperPhoto();
-			if (!picked) return;
-			if ("error" in picked) {
-				toast.error(picked.error);
-				return;
-			}
-			await onBackgroundPhoto(picked.uri, preference?.wallpaperDim);
+			await onBackgroundPhoto(uri, preference?.wallpaperDim);
 		} catch {
 			toast.error("Could not use this photo.");
+		} finally {
+			if (cacheUri) deleteCapture(cacheUri);
 		}
 	};
 	const select = (change: Partial<ChatPreference>) => {
@@ -420,13 +425,8 @@ export default function ConversationSettings({
 											overflow: "hidden",
 										}}
 									>
-										<View className="h-24 bg-raised">
-											<Image
-												source={art.source}
-												contentFit="cover"
-												contentPosition="bottom"
-												style={{ width: "100%", height: "100%" }}
-											/>
+										<View className="h-24 overflow-hidden bg-raised">
+											<AnimatedThemeBackdrop theme={choice} still />
 											<View className="absolute top-2 right-2 h-6 w-6 items-center justify-center rounded-full bg-black/75">
 												<Ionicons
 													name={selected ? "checkmark" : "sparkles"}
@@ -466,7 +466,7 @@ export default function ConversationSettings({
 										disabled={themeSaving}
 										onPress={() => {
 											if (choice === "photo") {
-												if (wallpaper !== "photo") void choosePhoto();
+												if (wallpaper !== "photo") choosePhoto();
 											} else {
 												haptics.tap();
 												onBackground({ style: choice ?? "theme" });
@@ -490,7 +490,7 @@ export default function ConversationSettings({
 								<View className="flex-row items-center gap-2">
 									<PressableScale
 										accessibilityRole="button"
-										onPress={() => void choosePhoto()}
+										onPress={() => choosePhoto()}
 										disabled={themeSaving}
 										style={{
 											height: 34,
@@ -629,6 +629,23 @@ export default function ConversationSettings({
 					</Text>
 				</ScrollView>
 			</Sheet>
+			{choosingPhoto && (
+				<ChatGallery
+					gifOnly={false}
+					photoOnly
+					onClose={() => setChoosingPhoto(false)}
+					onPick={(media, cacheUri) => {
+						setChoosingPhoto(false);
+						if (media.kind !== "image") {
+							if (cacheUri) deleteCapture(cacheUri);
+							toast.error("Choose a photo for the background.");
+							return;
+						}
+						haptics.tap();
+						void applyPhoto(media.uri, cacheUri);
+					}}
+				/>
+			)}
 			<ConfirmDialog
 				visible={menu.confirmation !== null}
 				pending={menu.busy}

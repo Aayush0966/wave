@@ -2,7 +2,6 @@ import type { ChatBackgroundMetadata } from "@wave/db/schemas/chat-background";
 import { Directory, File, Paths, UploadType } from "expo-file-system";
 import { Image } from "expo-image";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
-import * as ImagePicker from "expo-image-picker";
 import { Platform } from "react-native";
 import { authHeaders } from "./auth-client";
 import { env } from "./env";
@@ -30,27 +29,6 @@ export function warmWallpaperPhoto(
 ) {
 	const photo = privateWallpaperUri(uri);
 	if (photo) void wallpaperCache.warm(photo, background);
-}
-
-/** The picker supplies a local URI; the upload never alters the library original. */
-export async function pickWallpaperPhoto(): Promise<
-	{ uri: string } | { error: string } | null
-> {
-	if (Platform.OS === "web")
-		return { error: "Photo wallpapers are available in the Wave app." };
-	const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-	if (!permission.granted)
-		return { error: "Allow photo library access in Settings to use a photo." };
-	const result = await ImagePicker.launchImageLibraryAsync({
-		mediaTypes: ["images"],
-		allowsEditing: true,
-		aspect: [9, 16],
-		quality: 0.85,
-		preferredAssetRepresentationMode:
-			ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
-	});
-	const asset = result.canceled ? null : result.assets[0];
-	return asset ? { uri: asset.uri } : null;
 }
 
 export async function uploadWallpaperPhoto(

@@ -14,7 +14,7 @@ import type {
 	NotificationResponse,
 } from "expo-notifications";
 import { useEffect, useRef } from "react";
-import { AppState, Platform } from "react-native";
+import { AppState, Platform, Vibration } from "react-native";
 import { activeChat } from "@/lib/active-chat";
 import { apiClient } from "@/lib/api-client";
 import { usePreferencesStore } from "@/lib/appearance";
@@ -166,16 +166,25 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 			};
 			const taps = notifications.addNotificationResponseReceivedListener(open);
 			const received = notifications.addNotificationReceivedListener(
-				(notification) =>
+				(notification) => {
+					const data = notification.request.content.data;
 					logInfo(
 						"push",
 						"Notification received",
 						`${AppState.currentState}, ${
-							typeof notification.request.content.data?.type === "string"
-								? notification.request.content.data.type
-								: "message"
+							typeof data?.type === "string" ? data.type : "message"
 						}`,
-					),
+					);
+					// Android channels vibrate on their own; iOS needs the app to buzz.
+					const pattern = knockPattern.safeParse(data?.pattern).data;
+					if (
+						Platform.OS === "ios" &&
+						data?.type === "knock" &&
+						data.userId === userId &&
+						pattern
+					)
+						Vibration.vibrate(knockPatterns[pattern].timings);
+				},
 			);
 			open(notifications.getLastNotificationResponse());
 			const canNotify = (permission: NotificationPermissionsStatus) =>

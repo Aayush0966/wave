@@ -25,7 +25,7 @@ import ChatHeader from "@/components/chat/ChatHeader";
 import ConversationSettings from "@/components/chat/ConversationSettings";
 import { ConversationThemeScope } from "@/components/chat/ConversationThemeScope";
 import ConversationWallpaper from "@/components/chat/ConversationWallpaper";
-import { DrawingGamePanel } from "@/components/chat/DrawingGame";
+import { DrawingPad } from "@/components/chat/DrawingGame";
 import LiveLocationSheet from "@/components/chat/LiveLocationSheet";
 import type { BubbleRect } from "@/components/chat/Message";
 import MessageActions from "@/components/chat/MessageActions";
@@ -98,9 +98,7 @@ export default function ChatScreen() {
 	const { preferences, update: updatePreference } = useChatPreferences(userId);
 	const preference = preferences[chatId];
 	const [locationOpen, setLocationOpen] = useState(false);
-	const [gamePanel, setGamePanel] = useState<{ messageId?: string } | null>(
-		null,
-	);
+	const [drawing, setDrawing] = useState(false);
 	const [settingsOpen, setSettingsOpen] = useState<boolean | null>(null);
 	const [sheet, setSheet] = useState<
 		"moments" | "nickname" | "scheduled" | "knock" | null
@@ -222,18 +220,21 @@ export default function ChatScreen() {
 		chat.data.chatParticipants.every((participant) => !participant.removedAt);
 	const chatActions: SheetAction[] = canPlay
 		? [
-				{
-					label: "Games",
-					icon: "game-controller-outline",
-					onPress: () => setGamePanel({}),
-				},
 				...(Platform.OS !== "web"
 					? [
+							{
+								label: "Draw",
+								icon: "brush-outline" as const,
+								onPress: () => {
+									Keyboard.dismiss();
+									setDrawing(true);
+								},
+							},
 							{
 								label: "Location",
 								icon: "location-outline" as const,
 								onPress: () => {
-									setGamePanel(null);
+									setDrawing(false);
 									setLocationOpen(true);
 								},
 							},
@@ -243,7 +244,7 @@ export default function ChatScreen() {
 					label: "Secret Knock",
 					icon: "hand-left-outline",
 					onPress: () => {
-						setGamePanel(null);
+						setDrawing(false);
 						setSheet("knock");
 					},
 				},
@@ -458,9 +459,6 @@ export default function ChatScreen() {
 									: undefined
 							}
 							onOpenActions={openMessageActions}
-							onOpenDrawing={
-								canPlay ? (messageId) => setGamePanel({ messageId }) : undefined
-							}
 						/>
 					) : failed ? (
 						<EmptyState
@@ -490,12 +488,11 @@ export default function ChatScreen() {
 						</View>
 					)}
 				</View>
-				{gamePanel && canPlay && (
-					<DrawingGamePanel
-						key={gamePanel.messageId ?? "new"}
+				{drawing && canPlay && senderId && (
+					<DrawingPad
 						chatId={chatId}
-						messageId={gamePanel.messageId}
-						onClose={() => setGamePanel(null)}
+						senderId={senderId}
+						onClose={() => setDrawing(false)}
 					/>
 				)}
 				{senderId && (chat.data || listChat) && (
@@ -512,8 +509,8 @@ export default function ChatScreen() {
 						}
 						sendOnEnter={preference?.sendOnEnter}
 						chatActions={chatActions}
-						gamePanelOpen={!!gamePanel}
-						onOpenExpressions={() => setGamePanel(null)}
+						gamePanelOpen={drawing}
+						onOpenExpressions={() => setDrawing(false)}
 					/>
 				)}
 				<KeyboardSpacer />

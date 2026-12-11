@@ -127,7 +127,9 @@ export const play = router({
 					OR: [
 						{ knockModes: { has: pattern } },
 						// Older Wave builds registered the original three channels together.
-						...(pattern === "soft" ? [] : [{ knockModes: { isEmpty: true } }]),
+						...(pattern === "soft" || pattern === "rumble"
+							? []
+							: [{ knockModes: { isEmpty: true } }]),
 					],
 					session: {
 						userId: peer.userId,
@@ -173,7 +175,7 @@ export const play = router({
 					userId: peer.userId,
 					title: sender,
 					body: "Sent you a Secret Knock.",
-					data: { chatId, userId: peer.userId, type: "knock" },
+					data: { chatId, userId: peer.userId, type: "knock", pattern },
 					ttl: 30,
 					channelId: knockChannel(pattern),
 				})),

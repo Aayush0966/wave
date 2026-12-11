@@ -58,10 +58,8 @@ export function MessageBubble({
 	participantNames,
 	currentUserId,
 	popSticker = false,
-	onGuessDrawing,
 }: {
 	popSticker?: boolean;
-	onGuessDrawing?: () => void;
 	onImageLongPress?: () => void;
 	message: MessageFull;
 	own: boolean;
@@ -209,12 +207,7 @@ export function MessageBubble({
 				/>
 			)}
 			{isDrawing && (
-				<DrawingCard
-					chatId={message.chatId}
-					messageId={message.id}
-					foreground={own ? colors.bubbleOwnForeground : colors.foreground}
-					onGuess={onGuessDrawing}
-				/>
+				<DrawingCard chatId={message.chatId} messageId={message.id} />
 			)}
 			{hasMedia &&
 				message.messageType !== "STICKER" &&
@@ -331,7 +324,6 @@ type MessageProps = {
 	highlighted: boolean;
 	animateIn: boolean;
 	onOpenActions: (message: MessageFull, rect: BubbleRect) => void;
-	onOpenDrawing?: (messageId: string) => void;
 };
 
 const Message = ({
@@ -344,7 +336,6 @@ const Message = ({
 	highlighted,
 	animateIn,
 	onOpenActions,
-	onOpenDrawing,
 }: MessageProps) => {
 	const colors = useConversationColors();
 	const own = message.senderId === currentUserId;
@@ -568,9 +559,6 @@ const Message = ({
 							participantNames={participantNames}
 							currentUserId={currentUserId}
 							popSticker={animateIn}
-							onGuessDrawing={
-								onOpenDrawing ? () => onOpenDrawing(message.id) : undefined
-							}
 						/>
 					</Pressable>
 					{burst && (
