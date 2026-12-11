@@ -2,7 +2,9 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useEffect, useRef, useState } from "react";
 import {
 	BackHandler,
+	KeyboardAvoidingView,
 	Modal,
+	Platform,
 	Pressable,
 	StyleSheet,
 	useWindowDimensions,
@@ -30,6 +32,7 @@ import { Text } from "./Text";
  */
 export function Sheet({
 	inline = false,
+	avoidKeyboard = false,
 	visible,
 	onClose,
 	onClosed,
@@ -38,6 +41,7 @@ export function Sheet({
 	children,
 }: {
 	inline?: boolean;
+	avoidKeyboard?: boolean;
 	visible: boolean;
 	onClose: () => void;
 	onClosed?: () => void;
@@ -103,7 +107,11 @@ export function Sheet({
 
 	if (!mounted) return null;
 	const content = (
-		<View style={{ flex: 1 }} accessibilityViewIsModal>
+		<View
+			style={{ flex: 1 }}
+			pointerEvents={visible ? "auto" : "none"}
+			accessibilityViewIsModal
+		>
 			<Animated.View
 				style={[
 					{ position: "absolute", inset: 0, backgroundColor: "#000" },
@@ -158,7 +166,13 @@ export function Sheet({
 			animationType="none"
 		>
 			<GestureHandlerRootView style={{ flex: 1 }}>
-				{content}
+				{avoidKeyboard && Platform.OS === "ios" ? (
+					<KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+						{content}
+					</KeyboardAvoidingView>
+				) : (
+					content
+				)}
 			</GestureHandlerRootView>
 		</Modal>
 	);
