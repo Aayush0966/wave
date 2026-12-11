@@ -34,7 +34,7 @@ async function loadCredential(): Promise<{
 /** Background tracking: GPS-grade without the extra sensor fusion of navigation mode. */
 const accuracy = Location.Accuracy.Highest;
 /** Bumped whenever tracking options change, so running shares restart with the new ones. */
-const trackingVersion = "3";
+const trackingVersion = "4";
 const trackingKey = "wave.location.tracking";
 let operations = Promise.resolve();
 
@@ -282,7 +282,7 @@ async function startTracking() {
 			showsBackgroundLocationIndicator: true,
 			foregroundService: {
 				notificationTitle: "Wave is sharing your location",
-				notificationBody: "Open the conversation to stop sharing.",
+				notificationBody: "Tap to open Wave. Manage sharing in your chat.",
 			},
 		});
 		await SecureStore.setItemAsync(trackingKey, trackingVersion).catch(
