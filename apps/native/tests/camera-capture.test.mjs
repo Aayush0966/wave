@@ -10,6 +10,7 @@ test("camera duration formats milliseconds as minutes and seconds", () => {
 	assert.equal(videoDurationLabel(4900), "0:04");
 	assert.equal(videoDurationLabel(3000), "0:03");
 	assert.equal(videoDurationLabel(65_000), "1:05");
+	assert.equal(videoDurationLabel(120_975), "2:00");
 	assert.equal(videoDurationLabel(undefined), undefined);
 });
 

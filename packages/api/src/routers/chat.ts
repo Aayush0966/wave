@@ -6,9 +6,13 @@ import {
 	setChatThemeSchema,
 	themeDisplayName,
 } from "@wave/db";
+import {
+	chatBackgroundMetadata,
+	setChatBackgroundSchema,
+} from "@wave/db/schemas/chat-background";
 import { after } from "next/server";
 import { z } from "zod";
-import { requireChatParticipant } from "../chat-access";
+import { requireChatCanSend, requireChatParticipant } from "../chat-access";
 import {
 	broadcast,
 	chatChannel,
@@ -141,25 +145,61 @@ export const chat = router({
 	setTheme: protectedProcedure
 		.input(setChatThemeSchema)
 		.mutation(async ({ input, ctx }) => {
-			const participant = await requireChatParticipant(ctx, input.chatId);
-			const current = await prisma.chat.findUnique({
-				where: { id: input.chatId },
-				select: { theme: true },
+			const { chatId, theme } = input;
+			const participant = await requireChatCanSend(ctx, chatId);
+			const { background, changed } = await prisma.$transaction(async (tx) => {
+				const updated = await tx.chat.updateMany({
+					where: {
+						id: chatId,
+						OR: [{ theme: null }, { theme: { not: theme } }],
+					},
+					data: { theme },
+				});
+				const background = await tx.chatBackground.upsert({
+					where: { chatId },
+					create: { chatId, style: "theme" },
+					update: { style: "theme", dim: null, photoId: null, photo: null },
+					select: chatBackgroundMetadata,
+				});
+				return { background, changed: updated.count > 0 };
 			});
-			const theme = input.theme;
-			if (current?.theme === theme) return { theme };
-			await prisma.chat.update({
-				where: { id: input.chatId },
-				data: { theme },
-			});
-			const name = ctx.session.user.name?.trim() || "Someone";
-			await postSystemNotice(ctx, {
-				chatId: input.chatId,
-				participantId: participant.id,
-				userId: ctx.session.user.id,
-				content: `${name} changed the theme to ${themeDisplayName(input.theme)}`,
-			});
-			return { theme: input.theme };
+			after(() => broadcast(chatChannel(chatId), "appearance-updated", {}));
+			if (changed) {
+				const name = ctx.session.user.name?.trim() || "Someone";
+				await postSystemNotice(ctx, {
+					chatId,
+					participantId: participant.id,
+					userId: ctx.session.user.id,
+					content: `${name} changed the theme to ${themeDisplayName(theme)}`,
+				});
+			}
+			return { theme, background };
+		}),
+	setBackground: protectedProcedure
+		.input(setChatBackgroundSchema)
+		.mutation(async ({ input, ctx }) => {
+			const { chatId } = input;
+			await requireChatCanSend(ctx, chatId);
+			const background =
+				"style" in input
+					? await prisma.chatBackground.upsert({
+							where: { chatId },
+							create: { chatId, style: input.style },
+							update: {
+								style: input.style,
+								dim: null,
+								photoId: null,
+								photo: null,
+							},
+							select: chatBackgroundMetadata,
+						})
+					: await prisma.chatBackground.update({
+							where: { chatId, style: "photo", photoId: input.photoId },
+							data: { dim: input.dim },
+							select: chatBackgroundMetadata,
+						});
+			after(() => broadcast(chatChannel(chatId), "appearance-updated", {}));
+			return background;
 		}),
 	getChatById: protectedProcedure
 		.input(getChatByIdSchema)

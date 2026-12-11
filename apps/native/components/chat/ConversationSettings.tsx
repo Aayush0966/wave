@@ -1,4 +1,5 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
+import type { ChatBackgroundChange } from "@wave/db/schemas/chat-background";
 import {
 	animatedChatThemeNames,
 	isAnimatedChatTheme,
@@ -33,7 +34,7 @@ import { chatThemeArt } from "@/lib/chat-theme-art";
 import { haptics } from "@/lib/haptics";
 import { useTheme } from "@/lib/theme";
 import { toast } from "@/lib/toast";
-import { deleteWallpaperPhoto, pickWallpaperPhoto } from "@/lib/wallpaper";
+import { pickWallpaperPhoto } from "@/lib/wallpaper";
 import ConversationWallpaper from "./ConversationWallpaper";
 import PeerAbout from "./PeerAbout";
 import { useChatMenuActions } from "./useChatMenuActions";
@@ -128,6 +129,10 @@ export default function ConversationSettings({
 	image,
 	preference,
 	themeSaving,
+	sharedImage,
+	backgroundPhotoId,
+	onBackground,
+	onBackgroundPhoto,
 	chat,
 	onSearch,
 	onShared,
@@ -153,6 +158,10 @@ export default function ConversationSettings({
 	image: string | null;
 	preference?: ChatPreference;
 	themeSaving: boolean;
+	sharedImage?: string;
+	backgroundPhotoId?: string | null;
+	onBackground: (change: ChatBackgroundChange) => void;
+	onBackgroundPhoto: (uri: string, dim?: number) => Promise<void>;
 	chat?: Chat | null;
 	onSearch?: () => void;
 	onShared?: () => void;
@@ -246,13 +255,7 @@ export default function ConversationSettings({
 				toast.error(picked.error);
 				return;
 			}
-			const previous = preference?.wallpaperImage;
-			select({
-				wallpaper: "photo",
-				wallpaperImage: picked.uri,
-				wallpaperThumbhash: picked.thumbhash,
-			});
-			if (previous && previous !== picked.uri) deleteWallpaperPhoto(previous);
+			await onBackgroundPhoto(picked.uri, preference?.wallpaperDim);
 		} catch {
 			toast.error("Could not use this photo.");
 		}
@@ -388,6 +391,7 @@ export default function ConversationSettings({
 							image={preference?.wallpaperImage}
 							thumbhash={preference?.wallpaperThumbhash}
 							dim={preference?.wallpaperDim}
+							sharedImage={sharedImage}
 							animate
 							still={!visible}
 						/>
@@ -477,6 +481,9 @@ export default function ConversationSettings({
 						<Text variant="label" accessibilityRole="header">
 							Background
 						</Text>
+						<Text variant="caption" tone="muted">
+							Background changes apply to everyone in this chat.
+						</Text>
 						<View className="flex-row flex-wrap justify-between gap-y-3">
 							{[undefined, ...chatWallpapers]
 								.filter((choice) => choice !== "photo" || Platform.OS !== "web")
@@ -486,11 +493,14 @@ export default function ConversationSettings({
 										label={choice ? wallpaperNames[choice] : "Theme"}
 										selected={choice === wallpaper}
 										disabled={themeSaving}
-										onPress={() =>
-											choice === "photo" && !preference?.wallpaperImage
-												? void choosePhoto()
-												: select({ wallpaper: choice })
-										}
+										onPress={() => {
+											if (choice === "photo") {
+												if (wallpaper !== "photo") void choosePhoto();
+											} else {
+												haptics.tap();
+												onBackground({ style: choice ?? "theme" });
+											}
+										}}
 									>
 										<ConversationWallpaper
 											theme={theme}
@@ -498,59 +508,78 @@ export default function ConversationSettings({
 											image={preference?.wallpaperImage}
 											thumbhash={preference?.wallpaperThumbhash}
 											dim={preference?.wallpaperDim}
+											sharedImage={sharedImage}
 											still
 										/>
 									</Swatch>
 								))}
 						</View>
-						{wallpaper === "photo" && preference?.wallpaperImage && (
-							<View className="flex-row items-center gap-2">
-								<PressableScale
-									accessibilityRole="button"
-									onPress={() => void choosePhoto()}
-									style={{
-										height: 34,
-										paddingHorizontal: 12,
-										borderRadius: 17,
-										justifyContent: "center",
-										backgroundColor: colors.raised,
-									}}
-								>
-									<Text variant="label">Change photo</Text>
-								</PressableScale>
-								<View className="flex-1" />
-								{DIM_LEVELS.map((level) => {
-									const selected =
-										Math.abs(
-											(preference.wallpaperDim ?? DEFAULT_DIM) - level.value,
-										) < 0.01;
-									return (
-										<PressableScale
-											key={level.label}
-											accessibilityRole="radio"
-											accessibilityLabel={`${level.label} dimming`}
-											accessibilityState={{ selected }}
-											onPress={() => select({ wallpaperDim: level.value })}
-											style={{
-												height: 34,
-												paddingHorizontal: 10,
-												borderRadius: 17,
-												justifyContent: "center",
-												borderWidth: 1,
-												borderColor: selected ? colors.accent : colors.border,
-												backgroundColor: selected
-													? colors.accentSoft
-													: "transparent",
-											}}
-										>
-											<Text variant="meta" tone={selected ? "accent" : "muted"}>
-												{level.label}
-											</Text>
-										</PressableScale>
-									);
-								})}
-							</View>
-						)}
+						{wallpaper === "photo" &&
+							(sharedImage || preference?.wallpaperImage) && (
+								<View className="flex-row items-center gap-2">
+									<PressableScale
+										accessibilityRole="button"
+										onPress={() => void choosePhoto()}
+										disabled={themeSaving}
+										style={{
+											height: 34,
+											paddingHorizontal: 12,
+											borderRadius: 17,
+											justifyContent: "center",
+											backgroundColor: colors.raised,
+										}}
+									>
+										<Text variant="label">Change photo</Text>
+									</PressableScale>
+									<View className="flex-1" />
+									{DIM_LEVELS.map((level) => {
+										const selected =
+											Math.abs(
+												(preference?.wallpaperDim ?? DEFAULT_DIM) - level.value,
+											) < 0.01;
+										return (
+											<PressableScale
+												key={level.label}
+												accessibilityRole="radio"
+												accessibilityLabel={`${level.label} dimming`}
+												accessibilityState={{ selected, disabled: themeSaving }}
+												disabled={themeSaving}
+												onPress={() => {
+													if (backgroundPhotoId) {
+														onBackground({
+															photoId: backgroundPhotoId,
+															dim: level.value,
+														});
+													} else if (preference?.wallpaperImage) {
+														void onBackgroundPhoto(
+															preference.wallpaperImage,
+															level.value,
+														);
+													}
+												}}
+												style={{
+													height: 34,
+													paddingHorizontal: 10,
+													borderRadius: 17,
+													justifyContent: "center",
+													borderWidth: 1,
+													borderColor: selected ? colors.accent : colors.border,
+													backgroundColor: selected
+														? colors.accentSoft
+														: "transparent",
+												}}
+											>
+												<Text
+													variant="meta"
+													tone={selected ? "accent" : "muted"}
+												>
+													{level.label}
+												</Text>
+											</PressableScale>
+										);
+									})}
+								</View>
+							)}
 					</View>
 					<View className="gap-2">
 						<Text variant="label" accessibilityRole="header">
