@@ -64,9 +64,10 @@ export function unreadTotal(userId: string) {
 export async function sendExpoPush(
 	items: PushDispatchItem[],
 	refId: string,
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; ticketIds?: string[] }> {
 	if (!items.length) return { ok: true };
 	let lastError: string | undefined;
+	const ticketIds: string[] = [];
 	for (let i = 0; i < items.length; i += 100) {
 		const batch = items.slice(i, i + 100);
 		const request: RequestInit = {
@@ -104,6 +105,7 @@ export async function sendExpoPush(
 		const result = (await response.json().catch(() => null)) as {
 			data?: {
 				status: string;
+				id?: string;
 				message?: string;
 				details?: { error?: string };
 			}[];
@@ -126,6 +128,15 @@ export async function sendExpoPush(
 			continue;
 		}
 		const { data } = result;
+		// TEMP-DIAG: keep the ticket ids so the delivery receipt can be checked.
+		for (const ticket of data) {
+			console.log("[push-diag]", refId, "ticket", {
+				status: ticket.status,
+				id: ticket.id ?? null,
+				error: ticket.details?.error ?? ticket.message ?? null,
+			});
+			if (ticket.id) ticketIds.push(ticket.id);
+		}
 		const invalid = batch
 			.filter(
 				(_, index) => data[index]?.details?.error === "DeviceNotRegistered",
@@ -147,7 +158,54 @@ export async function sendExpoPush(
 			});
 		}
 	}
-	return lastError ? { ok: false, error: lastError } : { ok: true };
+	return lastError
+		? { ok: false, error: lastError, ticketIds }
+		: { ok: true, ticketIds };
+}
+
+/**
+ * TEMP-DIAG (Dec 2026): a push ticket only means Expo queued the message.
+ * Fetch the delivery receipt and log what actually happened to it.
+ * Remove with the knock tracing.
+ */
+export async function logExpoPushReceipts(
+	refId: string,
+	ticketIds: string[],
+): Promise<void> {
+	if (!ticketIds.length) {
+		console.log("[push-diag]", refId, "receipt: no tickets to check");
+		return;
+	}
+	try {
+		const response = await fetch(
+			"https://exp.host/--/api/v2/push/getReceipts",
+			{
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					...(process.env.EXPO_ACCESS_TOKEN && {
+						Authorization: `Bearer ${process.env.EXPO_ACCESS_TOKEN}`,
+					}),
+				},
+				body: JSON.stringify({ ids: ticketIds }),
+				signal: AbortSignal.timeout(10000),
+			},
+		);
+		const result = (await response.json().catch(() => null)) as {
+			data?: Record<
+				string,
+				{ status: string; message?: string; details?: { error?: string } }
+			>;
+			errors?: { code?: string; message?: string }[];
+		} | null;
+		console.log("[push-diag]", refId, "receipts", {
+			http: response.status,
+			receipts: result?.data ?? null,
+			errors: result?.errors ?? null,
+		});
+	} catch (error) {
+		console.error("[push-diag]", refId, "receipt check failed", error);
+	}
 }
 
 async function sendPush(message: MessageFull, senderId: string) {

@@ -6,6 +6,7 @@ import { Sheet } from "@/components/ui/Sheet";
 import { Text } from "@/components/ui/Text";
 import { enableNotifications, usePushStatus } from "@/hooks/useMobileServices";
 import { useNow } from "@/hooks/useNow";
+import { describeError, logError, logInfo } from "@/lib/logger";
 import { useTheme } from "@/lib/theme";
 import { toast } from "@/lib/toast";
 import { trpc } from "@/lib/trpc-client";
@@ -57,6 +58,8 @@ export default function SecretKnockSheet({
 	});
 	const knock = trpc.play.knock.useMutation({
 		onSuccess: ({ nextKnockAt }, { pattern: sent }) => {
+			// TEMP-DIAG (Dec 2026): knock tracing. Remove once delivery is proven.
+			logInfo("knock", `Sent ${sent} knock`, `chat ${chatId}`);
 			// The long rumble shakes both phones together.
 			if (sent === "rumble") buzz(sent);
 			utils.play.knocks.setData(
@@ -66,7 +69,14 @@ export default function SecretKnockSheet({
 			toast.success("Knock sent");
 		},
 		onSettled: () => void utils.play.knocks.invalidate(input),
-		onError: (error) => toast.error(error.message),
+		onError: (error, { pattern: tried }) => {
+			logError(
+				"knock",
+				"Send failed",
+				`${tried} · ${describeError(error)} · chat ${chatId}`,
+			);
+			toast.error(error.message);
+		},
 	});
 	const remaining = Math.max(
 		0,
