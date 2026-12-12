@@ -168,15 +168,18 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 			const received = notifications.addNotificationReceivedListener(
 				(notification) => {
 					const data = notification.request.content.data;
+					// Android channels vibrate on their own; iOS needs the app to buzz.
+					const pattern = knockPattern.safeParse(data?.pattern).data;
+					// TEMP-DIAG (Dec 2026): knock tracing. Remove once delivery is proven.
 					logInfo(
 						"push",
 						"Notification received",
 						`${AppState.currentState}, ${
 							typeof data?.type === "string" ? data.type : "message"
+						} · pattern=${pattern ?? "none"} · muted=${
+							typeof data?.chatId === "string" && muted.includes(data.chatId)
 						}`,
 					);
-					// Android channels vibrate on their own; iOS needs the app to buzz.
-					const pattern = knockPattern.safeParse(data?.pattern).data;
 					if (
 						Platform.OS === "ios" &&
 						data?.type === "knock" &&
@@ -274,7 +277,12 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 				});
 				registration = write.catch(() => {});
 				await write;
-				logInfo("push", "Push token registered", `muted=${muted.length}`);
+				// TEMP-DIAG (Dec 2026): knock tracing. Remove once delivery is proven.
+				logInfo(
+					"push",
+					"Push token registered",
+					`muted=${muted.length} · knocks=${knockModes.join(",") || "none"}`,
+				);
 				setStatus(messagesDisabled ? "channel-disabled" : "registered");
 			};
 			let pending = false;
