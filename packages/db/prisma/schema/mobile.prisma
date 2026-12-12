@@ -39,15 +39,24 @@ model LiveLocationPoint {
   @@index([sampledAt])
 }
 
+/// One registered push token. Version fields are reported by the app on
+/// every push registration and on the version heartbeat, so the telemetry
+/// dashboard can show per-device builds and nudge behind devices.
 model PushDevice {
   token        String   @id
   sessionId    String
   mutedChatIds String[] @default([])
   knocksEnabled Boolean @default(false)
   knockModes    String[] @default([])
+  appVersion   String?
+  versionCode  Int?
+  updateId     String?
+  lastSeenAt   DateTime?
+  lastNudgedAt DateTime?
   session      Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([sessionId])
+  @@index([versionCode])
 }
 
 /// A place both people in a chat know by name, like Home or Work. Arriving and leaving can alert the other person.

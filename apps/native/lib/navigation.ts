@@ -12,6 +12,10 @@ export function pushOnce(key: string, navigate: () => void) {
 	return true;
 }
 
+export function openSettings() {
+	return pushOnce("settings", () => router.navigate("/settings"));
+}
+
 export function openChat(chatId: string) {
 	if (!chatId || activeChat.isReading(chatId)) return false;
 	return pushOnce(`chat:${chatId}`, () =>
