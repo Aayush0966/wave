@@ -431,11 +431,21 @@ export default function ConversationWallpaper({
 	const { dark, colors } = useTheme();
 	const reduceMotion = useReducedMotion();
 	const [size, setSize] = useState<Size | null>(null);
+	// Tallest height this layer has ever had (keyboard closed). The keyboard
+	// shrinks the chat area on every open/close, and resizing the layer makes
+	// expo-image drop the photo and reload it at the new size — the screen
+	// flashes black until it comes back. Freezing the layer at its full height
+	// keeps the image at one size, so the keyboard can resize everything else
+	// around it without ever touching the background.
+	const [fullHeight, setFullHeight] = useState<number | null>(null);
 	const mode: Mode = dark ? "dark" : "light";
 	const onLayout = (event: LayoutChangeEvent) => {
 		const { width, height } = event.nativeEvent.layout;
 		if (!size || size.width !== width || size.height !== height)
 			setSize({ width, height });
+		setFullHeight((current) =>
+			current === null || height > current ? height : current,
+		);
 	};
 	const selected = wallpaper ?? "plain";
 	const themed = !wallpaper && isAnimatedChatTheme(theme) ? theme : null;
@@ -452,12 +462,20 @@ export default function ConversationWallpaper({
 			key={themed ?? selected}
 			accessible={false}
 			pointerEvents="none"
-			onLayout={scene ? onLayout : undefined}
+			onLayout={onLayout}
 			entering={
 				animate && !photo && !reduceMotion ? FadeIn.duration(200) : undefined
 			}
 			style={[
-				StyleSheet.absoluteFill,
+				fullHeight === null
+					? StyleSheet.absoluteFill
+					: {
+							position: "absolute",
+							top: 0,
+							left: 0,
+							right: 0,
+							height: fullHeight,
+						},
 				{
 					overflow: "hidden",
 					backgroundColor:
