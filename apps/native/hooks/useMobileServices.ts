@@ -168,7 +168,10 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 			const received = notifications.addNotificationReceivedListener(
 				(notification) => {
 					const data = notification.request.content.data;
-					// Android channels vibrate on their own; iOS needs the app to buzz.
+					// Android channels vibrate on their own in the background, but not
+					// reliably while the app is open — and iOS has no channel buzz at
+					// all. So buzz here whenever a knock lands and the app is active;
+					// the channel still handles it when the app is in the background.
 					const pattern = knockPattern.safeParse(data?.pattern).data;
 					// TEMP-DIAG (Dec 2026): knock tracing. Remove once delivery is proven.
 					logInfo(
@@ -181,10 +184,10 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 						}`,
 					);
 					if (
-						Platform.OS === "ios" &&
 						data?.type === "knock" &&
 						data.userId === userId &&
-						pattern
+						pattern &&
+						(Platform.OS === "ios" || AppState.currentState === "active")
 					)
 						Vibration.vibrate(knockPatterns[pattern].timings);
 				},
@@ -203,6 +206,13 @@ export function useMobileServices(userId: string, mutedChatIds: string | null) {
 								await Promise.all(
 									knockPattern.options.map(async (pattern) => {
 										const settings = knockPatterns[pattern];
+										// Android freezes a channel's settings at creation: calling
+										// setNotificationChannelAsync again never fixes a channel
+										// that was created without vibration (or had it turned off).
+										// Delete it first so it is rebuilt with the vibration pattern.
+										await notifications
+											.deleteNotificationChannelAsync(knockChannel(pattern))
+											.catch(() => {});
 										const channel =
 											await notifications.setNotificationChannelAsync(
 												knockChannel(pattern),
