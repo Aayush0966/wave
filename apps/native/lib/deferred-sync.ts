@@ -1,6 +1,12 @@
-import { describeError, logWarn } from "./logger";
+import * as Updates from "expo-updates";
+import { describeError, logInfo, logWarn } from "./logger";
 import { checkForNativeUpdate } from "./native-update";
-import { initTelemetry, sendHeartbeat, sendPendingErrorReport } from "./telemetry";
+import { checkForOtaUpdate } from "./ota-update";
+import {
+	initTelemetry,
+	sendHeartbeat,
+	sendPendingErrorReport,
+} from "./telemetry";
 
 /** How long after the app finishes loading before background sync runs. */
 const IDLE_DELAY_MS = 5_000;
@@ -48,6 +54,15 @@ async function runDeferredTasks(userId: string | null): Promise<void> {
 		// Silent check: fills the update offer store if a newer APK exists.
 		// Failures are already logged by the update check itself.
 		await checkForNativeUpdate();
+		// Silent OTA check: download any update, then restart straight into
+		// it — no tap on Restart in Settings needed. Only a freshly
+		// downloaded update reports "ready": an update that previously
+		// failed to start reports "failed", so this can never reload-loop.
+		const ota = await checkForOtaUpdate();
+		if (ota.status === "ready") {
+			logInfo("updates", "OTA update downloaded — restarting into it");
+			await Updates.reloadAsync();
+		}
 	} catch (error) {
 		logWarn("telemetry", "Deferred sync failed", describeError(error));
 	}

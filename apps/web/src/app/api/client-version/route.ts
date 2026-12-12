@@ -41,6 +41,13 @@ export async function POST(request: Request) {
 		return Response.json({ error: "Unknown user." }, { status: 400 });
 	}
 	const now = new Date();
+	// The heartbeat means this user's app is open: refresh last-seen on
+	// their registered devices too, so the dashboard's device table stays
+	// current even for devices whose push registration hasn't re-run yet.
+	await prisma.pushDevice.updateMany({
+		where: { session: { userId: data.userId } },
+		data: { lastSeenAt: now },
+	});
 	await prisma.clientVersion.upsert({
 		where: {
 			userId_platform: { userId: data.userId, platform: data.platform },

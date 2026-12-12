@@ -17,18 +17,37 @@ export const push = router({
 					.array(knockPattern)
 					.max(knockPattern.options.length)
 					.optional(),
+				// Build the device is running, so the telemetry dashboard can
+				// show per-device versions. Optional: older apps don't send them.
+				appVersion: z.string().min(1).max(40).optional(),
+				versionCode: z.number().int().positive().optional(),
+				updateId: z.string().max(64).optional(),
 			}),
 		)
 		.mutation(
 			async ({
 				ctx,
-				input: { token, mutedChatIds, knocksEnabled, knockModes },
+				input: {
+					token,
+					mutedChatIds,
+					knocksEnabled,
+					knockModes,
+					appVersion,
+					versionCode,
+					updateId,
+				},
 			}) => {
 				const data = {
 					sessionId: ctx.session.session.id,
 					mutedChatIds,
 					knocksEnabled: knocksEnabled ?? false,
 					knockModes: knockModes ?? [],
+					// Only overwrite the reported build when the app sent one,
+					// so an older client never wipes a newer report.
+					...(appVersion !== undefined ? { appVersion } : {}),
+					...(versionCode !== undefined ? { versionCode } : {}),
+					...(updateId !== undefined ? { updateId } : {}),
+					lastSeenAt: new Date(),
 				};
 				await prisma.pushDevice.upsert({
 					where: { token },
