@@ -48,15 +48,38 @@ export default function PeerAbout({
 					: described?.kind === "background"
 						? "moon-outline"
 						: "time-outline",
-		label: described?.kind === "offline" ? "Last seen" : "Status",
+		label: "Status",
 		value:
-			described?.kind === "offline"
-				? described.detail.replace(/^Last seen /, "")
-				: (described?.detail ?? ""),
+			described?.kind === "offline" ? "Offline" : (described?.detail ?? ""),
 		live: described?.live,
 	};
 	const rows = [
 		status,
+		...(
+			[
+				[
+					"Online since",
+					"radio-button-on",
+					described?.kind === "offline" ? null : peer.onlineSince,
+				],
+				["Last opened Wave", "phone-portrait-outline", peer.lastOpenedAt],
+				["Last went to background", "moon-outline", peer.lastBackgroundAt],
+				["Last seen", "time-outline", peer.lastSeenAt],
+			] as const
+		).flatMap(([label, icon, at]) =>
+			at
+				? [
+						{
+							label,
+							icon,
+							value: new Date(at).toLocaleString([], {
+								dateStyle: "medium",
+								timeStyle: "medium",
+							}),
+						},
+					]
+				: [],
+		),
 		...(local
 			? [
 					{

@@ -107,6 +107,7 @@ type ChatStore = {
 		participantId: string,
 	) => void;
 	updateMessage: (message: MessageFull) => void;
+	cacheMessages: (messages: MessageFull[]) => void;
 	hideMessage: (chatId: string, messageId: string) => void;
 	setChats: (chats: Chat[]) => void;
 	addChat: (chat: Chat) => void;
@@ -369,6 +370,8 @@ export const useChatStore = create<ChatStore>()(
 			set((state) => hideMessage(state, chatId, messageId)),
 		updateMessage: (message) =>
 			set((state) => applyMessageUpdates(state, [message])),
+		cacheMessages: (messages) =>
+			set((state) => applyMessageUpdates(state, messages)),
 		mergeMessages: (chatId, messages, participantId) =>
 			set((state) => {
 				let next = state;

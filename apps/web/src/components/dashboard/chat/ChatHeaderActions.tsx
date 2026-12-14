@@ -25,6 +25,7 @@ export default function ChatHeaderActions({
 	return (
 		<ChatItemMenu
 			chat={resolved}
+			detailsUserId={userId}
 			label={resolved.name || resolved.title || "Conversation"}
 			preference={preferences[resolved.id]}
 			onUpdate={(change) => update(resolved.id, change)}

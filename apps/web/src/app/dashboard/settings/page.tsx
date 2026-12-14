@@ -2,6 +2,7 @@ import ChatNotifications from "@/components/dashboard/chat/ChatNotifications";
 import PageContent from "@/components/dashboard/PageContent";
 import AppearanceSetting from "@/components/dashboard/settings/AppearanceSetting";
 import BlockedPeople from "@/components/dashboard/settings/BlockedPeople";
+import PresenceSetting from "@/components/dashboard/settings/PresenceSetting";
 import LogoutButton from "@/components/LogoutButton";
 
 export default function SettingsPage() {
@@ -20,6 +21,9 @@ export default function SettingsPage() {
 						</p>
 					</div>
 					<ChatNotifications className="m-0 shrink-0" />
+				</section>
+				<section className="border-gray-100 border-t pt-6 dark:border-gray-700">
+					<PresenceSetting />
 				</section>
 				<section className="border-gray-100 border-t pt-6 dark:border-gray-700">
 					<h2 className="font-medium text-sm">Blocked people</h2>

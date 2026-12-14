@@ -1,3 +1,4 @@
+import { PRESENCE_FRESH_MS } from "@wave/db/schemas/together.schemas";
 import { formatLastSeen, useChatStore } from "@wave/state";
 import { useEffect, useRef } from "react";
 import { AppState, Platform } from "react-native";
@@ -6,8 +7,6 @@ import { trpc } from "@/lib/trpc-client";
 
 const HEARTBEAT_MS = 60_000;
 const VIEWING_MS = 30_000;
-/** Matches the server's freshness window for heartbeats. */
-const STALE_MS = 150_000;
 const client =
 	Platform.OS === "ios" || Platform.OS === "android" ? Platform.OS : "web";
 const timeZone = (() => {
@@ -103,6 +102,9 @@ export type PeerPresence = {
 	lastSeenAt: Date | null;
 	/** When they last had Wave open in front of them, not merely running. */
 	lastActiveAt: Date | null;
+	onlineSince?: string | Date | null;
+	lastOpenedAt?: string | Date | null;
+	lastBackgroundAt?: string | Date | null;
 	client: string | null;
 	timeZone: string | null;
 	typicalReplySeconds: number | null;
@@ -148,6 +150,9 @@ export function usePeerPresence(
 		hidden: false,
 		state,
 		lastSeenAt: useLive ? liveAt : serverAt,
+		onlineSince: data.onlineSince,
+		lastOpenedAt: data.lastOpenedAt,
+		lastBackgroundAt: data.lastBackgroundAt,
 		lastActiveAt:
 			liveActiveAt && (!serverActiveAt || liveActiveAt > serverActiveAt)
 				? liveActiveAt
@@ -204,7 +209,8 @@ export function describePresence(
 	// A realtime "online" can outlive the app if it was killed before saying goodbye;
 	// heartbeats arrive every minute, so silence this long means it's gone.
 	const stale =
-		!!peer.lastSeenAt && now.getTime() - peer.lastSeenAt.getTime() > STALE_MS;
+		!!peer.lastSeenAt &&
+		now.getTime() - peer.lastSeenAt.getTime() >= PRESENCE_FRESH_MS;
 	const state = stale ? "offline" : peer.state;
 	if (state === "active")
 		return {

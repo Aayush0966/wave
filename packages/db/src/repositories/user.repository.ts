@@ -1,5 +1,9 @@
 import type { PrismaClient } from "@prisma/client";
-import type { ActiveState, ClientKind } from "../schemas/together.schemas";
+import {
+	type ActiveState,
+	type ClientKind,
+	PRESENCE_FRESH_MS,
+} from "../schemas/together.schemas";
 import CreateRepository from "./base.repository";
 
 export const publicProfile = {
@@ -66,27 +70,49 @@ export const CreateUserRepository = (db: PrismaClient) => {
 			return saved.nickname;
 		},
 		/** Records that the person is using Wave right now. Returns the previous state so callers announce only changes. */
-		heartbeat: async (
+		heartbeat: (
 			userId: string,
 			data: { state: ActiveState; client: ClientKind; timeZone?: string },
-		) => {
-			const now = new Date();
-			const previous = await db.user.findUnique({
-				where: { id: userId },
-				select: { activeState: true, lastClient: true, showLastSeen: true },
-			});
-			await db.user.update({
-				where: { id: userId },
-				data: {
-					lastSeenAt: now,
-					activeState: data.state,
-					lastClient: data.client,
-					...(data.state === "active" && { lastActiveAt: now }),
-					...(data.timeZone && { timeZone: data.timeZone }),
-				},
-			});
-			return { previous, at: now };
-		},
+		) =>
+			db.$transaction(async (tx) => {
+				// Record transitions against the last committed heartbeat, including when tabs report together.
+				const [previous] = await tx.$queryRaw<
+					{
+						activeState: string | null;
+						lastClient: string | null;
+						lastSeenAt: Date | null;
+						onlineSince: Date | null;
+						showLastSeen: boolean;
+					}[]
+				>`
+				SELECT "activeState", "lastClient", "lastSeenAt", "onlineSince", "showLastSeen"
+				FROM "user" WHERE "_id" = ${userId} FOR UPDATE
+			`;
+				const now = new Date();
+				const reconnected =
+					!previous?.lastSeenAt ||
+					now.getTime() - previous.lastSeenAt.getTime() >= PRESENCE_FRESH_MS;
+				const transitioned =
+					reconnected || previous?.activeState !== data.state;
+				await tx.user.update({
+					where: { id: userId },
+					data: {
+						lastSeenAt: now,
+						activeState: data.state,
+						lastClient: data.client,
+						...((reconnected || !previous?.onlineSince) && {
+							onlineSince: now,
+						}),
+						...(transitioned &&
+							data.state === "active" && { lastOpenedAt: now }),
+						...(transitioned &&
+							data.state === "background" && { lastBackgroundAt: now }),
+						...(data.state === "active" && { lastActiveAt: now }),
+						...(data.timeZone && { timeZone: data.timeZone }),
+					},
+				});
+				return { previous, at: now };
+			}),
 		presenceOf: (userId: string) =>
 			db.user.findUnique({
 				where: { id: userId },
@@ -94,6 +120,9 @@ export const CreateUserRepository = (db: PrismaClient) => {
 					id: true,
 					lastSeenAt: true,
 					lastActiveAt: true,
+					onlineSince: true,
+					lastOpenedAt: true,
+					lastBackgroundAt: true,
 					activeState: true,
 					lastClient: true,
 					timeZone: true,

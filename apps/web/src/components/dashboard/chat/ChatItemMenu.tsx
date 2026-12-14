@@ -2,10 +2,12 @@
 import type { Chat } from "@wave/state";
 import { useChatStore } from "@wave/state";
 import {
+	Activity,
 	Ban,
 	Bell,
 	BellOff,
 	CheckCheck,
+	Images,
 	MoreHorizontal,
 	Pin,
 	PinOff,
@@ -13,10 +15,11 @@ import {
 } from "lucide-react";
 import { useParams, useRouter } from "next/navigation";
 import { AlertDialog, DropdownMenu } from "radix-ui";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { ChatPreference } from "@/hooks/useChatPreferences";
 import { trpc } from "@/lib/trpc-client";
+import ChatSettingsDetails, { type DetailsView } from "./ChatSettingsDetails";
 
 export default function ChatItemMenu({
 	chat,
@@ -24,15 +27,19 @@ export default function ChatItemMenu({
 	preference,
 	onUpdate,
 	trigger,
+	detailsUserId,
 }: {
 	chat: Chat;
 	label: string;
 	preference?: ChatPreference;
 	onUpdate: (change: Partial<ChatPreference>) => void;
 	trigger?: ReactNode;
+	detailsUserId?: string;
 }) {
 	const router = useRouter();
 	const { chatId: activeChatId } = useParams<{ chatId?: string }>();
+	const [details, setDetails] = useState<DetailsView | null>(null);
+	const triggerRef = useRef<HTMLButtonElement>(null);
 	const [confirmation, setConfirmation] = useState<"remove" | "block" | null>(
 		null,
 	);
@@ -97,7 +104,7 @@ export default function ChatItemMenu({
 	return (
 		<>
 			<DropdownMenu.Root>
-				<DropdownMenu.Trigger asChild>
+				<DropdownMenu.Trigger asChild ref={triggerRef}>
 					{trigger ?? (
 						<button
 							type="button"
@@ -115,8 +122,32 @@ export default function ChatItemMenu({
 						align="end"
 						sideOffset={4}
 						collisionPadding={12}
+						onCloseAutoFocus={(event) => {
+							if (details) event.preventDefault();
+						}}
 						className="z-50 min-w-44 rounded-lg border border-gray-200 bg-white p-1 text-night-800 shadow-[0_4px_12px_rgb(0_0_0_/0.12)] outline-none dark:border-gray-700 dark:bg-background-secondary dark:text-text-primary"
 					>
+						{detailsUserId && (
+							<>
+								<DropdownMenu.Item
+									className={item}
+									onSelect={() => setDetails("shared")}
+								>
+									<Images size={14} />
+									Shared media and links
+								</DropdownMenu.Item>
+								{chat.otherUserId && !chat.isBlocked && (
+									<DropdownMenu.Item
+										className={item}
+										onSelect={() => setDetails("activity")}
+									>
+										<Activity size={14} />
+										Online activity
+									</DropdownMenu.Item>
+								)}
+								<DropdownMenu.Separator className="my-1 h-px bg-gray-100 dark:bg-gray-700" />
+							</>
+						)}
 						<DropdownMenu.Item
 							className={item}
 							onSelect={() => onUpdate({ pinned: !preference?.pinned })}
@@ -168,6 +199,17 @@ export default function ChatItemMenu({
 					</DropdownMenu.Content>
 				</DropdownMenu.Portal>
 			</DropdownMenu.Root>
+			{detailsUserId && (
+				<ChatSettingsDetails
+					view={details}
+					chatId={chat.id}
+					userId={detailsUserId}
+					peerId={chat.otherUserId}
+					name={label}
+					close={() => setDetails(null)}
+					restoreFocus={() => triggerRef.current?.focus()}
+				/>
+			)}
 			<AlertDialog.Root
 				open={confirmation !== null}
 				onOpenChange={(open) => {

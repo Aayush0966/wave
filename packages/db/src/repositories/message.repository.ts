@@ -64,6 +64,14 @@ export const createMessageRepository = (db: PrismaClient) => ({
 	...createRepository(db.message),
 	async browse(userId: string, input: z.infer<typeof browseMessagesSchema>) {
 		const { view, chatId, query, personId, from, before, kind, cursor } = input;
+		const mediaTypes =
+			kind === "photos"
+				? (["IMAGE"] as const)
+				: kind === "videos"
+					? (["VIDEO"] as const)
+					: kind === "media"
+						? (["IMAGE", "VIDEO"] as const)
+						: null;
 		const where: Prisma.MessageWhereInput = {
 			...readableMessages(userId),
 			chatId,
@@ -71,8 +79,8 @@ export const createMessageRepository = (db: PrismaClient) => ({
 			...(personId && { sender: { userId: personId } }),
 			...(query && { content: { contains: query, mode: "insensitive" } }),
 			...((from || before) && { createdAt: { gte: from, lt: before } }),
-			...(kind === "media" && {
-				messageType: { in: ["IMAGE", "VIDEO"] },
+			...(mediaTypes && {
+				messageType: { in: [...mediaTypes] },
 				MessageAttachment: { some: {} },
 			}),
 			...(kind === "links" && {
@@ -93,14 +101,64 @@ export const createMessageRepository = (db: PrismaClient) => ({
 				createdAt: true,
 				messageType: true,
 				content: true,
-				sender: { select: { user: { select: { name: true } } } },
-				MessageAttachment: { take: 1, select: { attachmentUrl: true } },
+				sender: { select: { user: { select: { id: true, name: true } } } },
+				MessageAttachment: { select: { id: true, attachmentUrl: true } },
 			},
 		});
 		const page = messages.slice(0, 30);
 		return {
 			messages: page,
 			nextCursor: messages.length > 30 ? page.at(-1)?.id : null,
+		};
+	},
+	async context(
+		chatId: string,
+		participantId: string,
+		messageId: string,
+		direction: "around" | "older" | "newer",
+	) {
+		const where = { chatId, ...visible(participantId) };
+		const pivot = await db.message.findFirst({
+			where:
+				direction === "around"
+					? { id: messageId, ...where }
+					: { id: messageId, chatId },
+			include,
+		});
+		if (
+			!pivot ||
+			(direction === "around" &&
+				pivot.deletedBy.some((item) => item.deleteType === "EVERYONE"))
+		)
+			return null;
+		const limit = 20;
+		const side = (order: "asc" | "desc") => {
+			const comparison = order === "asc" ? "gt" : "lt";
+			return db.message.findMany({
+				where: {
+					...where,
+					OR: [
+						{ createdAt: { [comparison]: pivot.createdAt } },
+						{ createdAt: pivot.createdAt, id: { [comparison]: pivot.id } },
+					],
+				},
+				take: limit + 1,
+				orderBy: [{ createdAt: order }, { id: order }],
+				include,
+			});
+		};
+		const [older, newer] = await Promise.all([
+			direction === "newer" ? [] : side("desc"),
+			direction === "older" ? [] : side("asc"),
+		]);
+		return {
+			messages: [
+				...older.slice(0, limit).reverse(),
+				...(direction === "around" ? [pivot] : []),
+				...newer.slice(0, limit),
+			].map((message) => format(message, participantId)),
+			hasOlder: older.length > limit,
+			hasNewer: newer.length > limit,
 		};
 	},
 	async getSavedStatus(userId: string, messageId: string) {

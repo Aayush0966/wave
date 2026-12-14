@@ -1,12 +1,11 @@
 import { TRPCError } from "@trpc/server";
 import { heartbeatSchema, peerActivitySchema, prisma } from "@wave/db";
+import { PRESENCE_FRESH_MS } from "@wave/db/schemas/together.schemas";
 import { z } from "zod";
 import { requireChatParticipant } from "../chat-access";
 import { broadcast, broadcastToChannels, chatChannel } from "../chat-events";
 import { protectedProcedure, router } from "../trpc";
 
-/** A heartbeat older than this means the app stopped reporting: closed, killed or offline. */
-const FRESH_MS = 150_000;
 const REPLY_SAMPLE = 400;
 
 /** The middle of how long they took to answer you, across recent back-and-forth. */
@@ -80,6 +79,8 @@ export const presence = router({
 			const shared = await ctx.repos.chat.getSharedChat(viewerId, input.userId);
 			if (!shared || input.userId === viewerId)
 				throw new TRPCError({ code: "NOT_FOUND" });
+			if ((await ctx.repos.chat.getBlockStatus(shared.id, viewerId)).isBlocked)
+				throw new TRPCError({ code: "NOT_FOUND" });
 			const [them, me] = await Promise.all([
 				ctx.repos.user.presenceOf(input.userId),
 				ctx.repos.user.presenceOf(viewerId),
@@ -100,12 +101,16 @@ export const presence = router({
 					typicalReplySeconds: replySeconds,
 				};
 			const fresh =
-				!!them.lastSeenAt && Date.now() - them.lastSeenAt.getTime() < FRESH_MS;
+				!!them.lastSeenAt &&
+				Date.now() - them.lastSeenAt.getTime() < PRESENCE_FRESH_MS;
 			return {
 				hidden: false as const,
 				state: fresh ? (them.activeState ?? "active") : "offline",
 				lastSeenAt: them.lastSeenAt,
 				lastActiveAt: them.lastActiveAt,
+				onlineSince: them.onlineSince,
+				lastOpenedAt: them.lastOpenedAt,
+				lastBackgroundAt: them.lastBackgroundAt,
 				client: them.lastClient,
 				timeZone: them.timeZone,
 				typicalReplySeconds: replySeconds,
