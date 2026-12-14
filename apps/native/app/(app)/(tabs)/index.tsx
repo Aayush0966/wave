@@ -342,11 +342,12 @@ export default function ChatsScreen() {
 									setMenuChat(chat);
 									setMenuOpen(true);
 								}}
-								className={
-									landscape
-										? "active:bg-raised"
-										: "bg-background active:bg-raised"
-								}
+								className="overflow-hidden rounded-[20px] border px-1.5 hover:bg-raised active:bg-raised"
+								style={{
+									borderColor: landscape
+										? `${colors.foreground}28`
+										: colors.border,
+								}}
 							>
 								<ChatBox
 									chat={chat}

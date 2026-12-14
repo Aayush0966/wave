@@ -4,7 +4,9 @@ import {
 	cameraZoom,
 	clipZoom,
 	fittedPhoto,
+	pinchHit,
 	scaleSticker,
+	shutterAction,
 	trimAt,
 	videoDurationLabel,
 } from "../lib/camera-capture.ts";
@@ -91,4 +93,52 @@ test("trim handles can move both ways without losing the opposite edge", () => {
 		startMs: 500,
 		endMs: 1000,
 	});
+});
+
+test("either finger can anchor a small sticker while the other is outside the media", () => {
+	const frame = { pageX: 60, pageY: 210, width: 240, height: 160 };
+	const item = { id: 1, emoji: "⭐", x: 0.5, y: 0.5, size: 0.08 };
+	const onSticker = { absoluteX: 198, absoluteY: 290 };
+	const outside = { absoluteX: 24, absoluteY: 650 };
+	for (const fingers of [
+		[onSticker, outside],
+		[outside, onSticker],
+	]) {
+		assert.equal(pinchHit([item], fingers, frame).item, item);
+	}
+	assert.equal(
+		pinchHit([item, { ...item, id: 2 }], [onSticker, outside], frame).item.id,
+		2,
+	);
+	assert.deepEqual(
+		pinchHit([item], [outside, { absoluteX: 80, absoluteY: 240 }], frame),
+		{ inside: true, item: null },
+	);
+	assert.deepEqual(pinchHit([item], [outside, outside], frame), {
+		inside: false,
+		item: null,
+	});
+});
+
+const tap = {
+	tapVideo: false,
+	recording: false,
+	held: false,
+	dragged: false,
+	cancelled: false,
+};
+test("video zoom drags do not toggle tap-to-record capture", () => {
+	const video = { ...tap, tapVideo: true };
+	const recording = { ...video, recording: true };
+	assert.equal(shutterAction(video), "start");
+	assert.equal(shutterAction(recording), "stop");
+	assert.equal(shutterAction({ ...recording, dragged: true }), "none");
+	assert.equal(shutterAction({ ...recording, cancelled: true }), "none");
+});
+test("a held capture stops on release or interruption and never takes a photo", () => {
+	const hold = { ...tap, held: true };
+	assert.equal(shutterAction({ ...hold, dragged: true }), "stop");
+	assert.equal(shutterAction({ ...hold, cancelled: true }), "stop");
+	assert.equal(shutterAction(tap), "photo");
+	assert.equal(shutterAction({ ...tap, cancelled: true }), "none");
 });
