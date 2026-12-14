@@ -6,6 +6,7 @@ import { type ReactNode, useState } from "react";
 import { FlatList, Linking, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ConversationThemeScope } from "@/components/chat/ConversationThemeScope";
+import MessageMedia from "@/components/chat/MessageMedia";
 import { ModalHeader } from "@/components/modal/ModalHeader";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -410,39 +411,15 @@ export default function MessageLibrary() {
 								</Text>
 							</Pressable>
 							{view === "shared" && media && attachment && kind !== "links" && (
-								<Pressable
-									accessibilityRole="button"
-									accessibilityLabel={
-										item.messageType === "IMAGE"
-											? "Open shared photo"
-											: "Play shared video"
-									}
-									onPress={() =>
-										router.push({
-											pathname: "/media",
-											params: {
-												url: attachment,
-												kind: item.messageType === "IMAGE" ? "image" : "video",
-												chatId: item.chatId,
-												messageId: item.id,
-											},
-										})
-									}
-								>
-									{item.messageType === "IMAGE" ? (
-										<Image
-											source={mediaSource(attachment)}
-											contentFit="cover"
-											style={{ height: 148, borderRadius: 10 }}
-										/>
-									) : (
-										<Text variant="label" tone="accent">
-											Play video
-										</Text>
-									)}
-								</Pressable>
-							)}
-							{link && (
+							<MessageMedia
+								attachments={item.MessageAttachment}
+								kind={item.messageType === "VIDEO" ? "VIDEO" : "IMAGE"}
+								alt={item.content || mediaLabel(item.messageType) || "Shared media"}
+								messageId={item.id}
+								chatId={item.chatId}
+							/>
+						)}
+						{link && (
 								<Button
 									label="Open link"
 									compact
