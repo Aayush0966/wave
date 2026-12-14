@@ -23,7 +23,8 @@ function getQueryClient() {
 		return new QueryClient({
 			defaultOptions: baseOptions.getDefaultOptions(),
 			queryCache: new QueryCache({
-				onError: (error: any) => {
+				onError: (error: any, query) => {
+					if (query.meta?.suppressErrorToast) return;
 					toast.error(error.message ?? "An error occurred");
 				},
 			}),
@@ -35,7 +36,8 @@ function getQueryClient() {
 		clientQueryClientSingleton = new QueryClient({
 			defaultOptions: baseOptions.getDefaultOptions(),
 			queryCache: new QueryCache({
-				onError: (error: any) => {
+				onError: (error: any, query) => {
+					if (query.meta?.suppressErrorToast) return;
 					toast.error(error.message ?? "An error occurred", {
 						action: {
 							label: "Retry",

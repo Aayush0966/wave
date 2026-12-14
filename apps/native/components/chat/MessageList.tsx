@@ -3,6 +3,7 @@ import type { MessageFull } from "@wave/db";
 import { useChatStore, useShallow } from "@wave/state";
 import {
 	memo,
+	useCallback,
 	useEffect,
 	useLayoutEffect,
 	useMemo,
@@ -32,6 +33,8 @@ import { useChatRoom } from "@/hooks/useChatRoom";
 import { useLoadOlderMessages } from "@/hooks/useLoadOlderMessages";
 import { useMessageEffects } from "@/hooks/useMessageEffects";
 import { useMessageJump } from "@/hooks/useMessageJump";
+import { apiClient } from "@/lib/api-client";
+import { deserializeMessage } from "@/lib/deserialize-message";
 import { haptics } from "@/lib/haptics";
 import {
 	formatDay,
@@ -40,6 +43,7 @@ import {
 	sameDay,
 } from "@/lib/message-format";
 import { useTheme } from "@/lib/theme";
+import { toast } from "@/lib/toast";
 import Message, { type BubbleRect } from "./Message";
 import TypingIndicator from "./TypingIndicator";
 
@@ -79,6 +83,13 @@ function DaySeparator({ date }: { date: Date }) {
 		</View>
 	);
 }
+
+type History = {
+	target: string;
+	ids: string[];
+	hasOlder: boolean;
+	hasNewer: boolean;
+};
 
 type MessageListProps = {
 	initialMessages: MessageFull[];
@@ -141,21 +152,98 @@ const MessageList = ({
 		};
 	}, [chatId, initialMessages]);
 	const messages = useChatStore(useShallow(selectMessages));
+	const [history, setHistory] = useState<History | null>(null);
+	const [paging, setPaging] = useState<"older" | "newer" | null>(null);
+	const historyRequest = useRef<AbortController | null>(null);
+	useEffect(() => () => historyRequest.current?.abort(), []);
+	const historyMessages = useChatStore(
+		useShallow(
+			(state) =>
+				history?.ids.flatMap((id) => {
+					const message = state.messagesById[id];
+					return message && !state.hiddenMessageIds[id] ? [message] : [];
+				}) ?? [],
+		),
+	);
+	const loadMessage = useCallback(
+		async (messageId: string, signal: AbortSignal) => {
+			historyRequest.current?.abort();
+			setPaging(null);
+			const page = await apiClient.message.context.query(
+				{ chatId, messageId },
+				{ signal },
+			);
+			if (
+				!page ||
+				signal.aborted ||
+				useChatStore.getState().hiddenMessageIds[messageId]
+			)
+				return false;
+			useChatStore
+				.getState()
+				.cacheMessages(page.messages.map(deserializeMessage));
+			setHistory({
+				target: messageId,
+				ids: page.messages.map((message) => message.id),
+				hasOlder: page.hasOlder,
+				hasNewer: page.hasNewer,
+			});
+			return true;
+		},
+		[chatId],
+	);
+
+	const pageHistory = async (direction: "older" | "newer") => {
+		if (!history || paging || jumping) return;
+		const messageId =
+			direction === "older" ? history.ids[0] : history.ids.at(-1);
+		if (!messageId) return;
+		const controller = new AbortController();
+		historyRequest.current = controller;
+		setPaging(direction);
+		try {
+			const page = await apiClient.message.context.query(
+				{ chatId, messageId, direction },
+				{ signal: controller.signal },
+			);
+			if (controller.signal.aborted) return;
+			if (!page) throw new Error("Missing history");
+			useChatStore
+				.getState()
+				.cacheMessages(page.messages.map(deserializeMessage));
+			const ids = page.messages.map((message) => message.id);
+			setHistory({
+				...history,
+				ids:
+					direction === "older"
+						? [...ids, ...history.ids]
+						: [...history.ids, ...ids],
+				hasOlder: direction === "older" ? page.hasOlder : history.hasOlder,
+				hasNewer: direction === "newer" ? page.hasNewer : history.hasNewer,
+			});
+		} catch {
+			if (!controller.signal.aborted)
+				toast.error("Couldn’t load more messages.");
+		} finally {
+			if (!controller.signal.aborted) setPaging(null);
+		}
+	};
+	const showing = history ? historyMessages : messages;
 	// Inverted list: newest first, so the conversation sits on the composer.
-	const data = useMemo(() => [...messages].reverse(), [messages]);
+	const data = useMemo(() => [...showing].reverse(), [showing]);
 	const readReceipts = useMemo(
 		() => latestReadReceipts(data, senderId),
 		[data, senderId],
 	);
 
 	useChatRoom(chatId, senderId, messages);
-	useMessageEffects(senderId, data);
-	const { loadMore, loadUntilMessage, hasMore, isLoading, loadFailed } =
-		useLoadOlderMessages({
-			chatId,
-			initialNextCursor: cursor,
-			initialHasMore,
-		});
+	const liveData = useMemo(() => [...messages].reverse(), [messages]);
+	useMessageEffects(senderId, liveData);
+	const { loadMore, hasMore, isLoading, loadFailed } = useLoadOlderMessages({
+		chatId,
+		initialNextCursor: cursor,
+		initialHasMore,
+	});
 
 	const [openedAt] = useState(() => Date.now());
 	const [entered] = useState(() => new Set(data.map(messageKey)));
@@ -171,18 +259,18 @@ const MessageList = ({
 		messages: data,
 		list: listRef,
 		offset,
-		loadUntilMessage,
+		loadMessage,
 	});
 	const [away, setAway] = useState(false);
 	const [missed, setMissed] = useState(0);
-	const newest = data[0];
+	const newest = liveData[0];
 	const newestKey = newest ? messageKey(newest) : null;
 	const newestSenderId = newest?.senderId;
 	const previousNewest = useRef(newestKey);
 	useEffect(() => {
 		if (newestKey === previousNewest.current) return;
 		previousNewest.current = newestKey;
-		if (!newestKey || jumping) return;
+		if (!newestKey || jumping || history) return;
 		// Sending always brings the conversation back to the newest message; an incoming
 		// one does too unless you've scrolled up to read history. Don't rely on
 		// maintainVisibleContentPosition's autoscroll: it's unreliable on inverted
@@ -203,7 +291,7 @@ const MessageList = ({
 			};
 		}
 		setMissed((count) => count + 1);
-	}, [jumping, newestKey, newestSenderId, senderId]);
+	}, [history, jumping, newestKey, newestSenderId, senderId]);
 
 	const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
 		offset.current = event.nativeEvent.contentOffset.y;
@@ -220,7 +308,30 @@ const MessageList = ({
 				textInputNativeID: `message-input:${chatId}`,
 			})}
 		>
+			{history && (
+				<View className="flex-row items-center justify-between gap-2 border-border border-b px-4 py-1">
+					<Text variant="caption" tone="muted">
+						Viewing earlier messages
+					</Text>
+					<Button
+						label="Back to latest"
+						compact
+						variant="ghost"
+						disabled={jumping}
+						onPress={() => {
+							historyRequest.current?.abort();
+							setPaging(null);
+							setHistory(null);
+							setAway(false);
+							setMissed(0);
+							offset.current = 0;
+						}}
+					/>
+				</View>
+			)}
 			<FlatList
+				key={history?.target ?? "latest"}
+				initialNumToRender={history ? 21 : undefined}
 				ref={listRef}
 				data={data}
 				inverted
@@ -235,7 +346,8 @@ const MessageList = ({
 					paddingBottom: 12,
 				}}
 				onEndReached={() => {
-					if (hasMore && !isLoading && !jumping && !loadFailed) void loadMore();
+					if (!history && hasMore && !isLoading && !jumping && !loadFailed)
+						void loadMore();
 				}}
 				onEndReachedThreshold={0.4}
 				maintainVisibleContentPosition={{
@@ -245,24 +357,46 @@ const MessageList = ({
 				onScrollToIndexFailed={onScrollToIndexFailed}
 				onViewableItemsChanged={onViewableItemsChanged}
 				ListHeaderComponent={
-					<TypingIndicator chatId={chatId} senderId={senderId} />
+					history ? (
+						history.hasNewer ? (
+							<Button
+								label="Load newer messages"
+								compact
+								variant="ghost"
+								disabled={!!paging || jumping}
+								pending={paging === "newer"}
+								onPress={() => void pageHistory("newer")}
+							/>
+						) : undefined
+					) : (
+						<TypingIndicator chatId={chatId} senderId={senderId} />
+					)
 				}
 				ListFooterComponent={
-					isLoading || finding ? (
+					(isLoading && !history) || finding ? (
 						<View className="flex-row items-center justify-center gap-2 py-4">
 							<ActivityIndicator size="small" color={colors.muted} />
 							<Text variant="caption" tone="muted">
 								{finding ? "Finding message…" : "Loading older messages…"}
 							</Text>
 						</View>
-					) : loadFailed ? (
+					) : history?.hasOlder ? (
+						<Button
+							label="Load older messages"
+							compact
+							variant="ghost"
+							disabled={!!paging || jumping}
+							pending={paging === "older"}
+							onPress={() => void pageHistory("older")}
+						/>
+					) : !history && loadFailed ? (
 						<View className="items-center gap-2 py-4">
 							<Text variant="caption" tone="muted">
 								Couldn’t load older messages.
 							</Text>
 							<Button label="Retry" compact onPress={() => void loadMore()} />
 						</View>
-					) : !hasMore && messages.length ? (
+					) : !(history ? history.hasOlder : hasMore) && data.length ? (
 						<View className="items-center px-8 pt-10 pb-2">
 							<Text variant="caption" tone="subtle" className="text-center">
 								This is the start of your conversation with {otherName}.
@@ -293,6 +427,7 @@ const MessageList = ({
 					const readers = readReceipts.get(item.id);
 					const key = messageKey(item);
 					const fresh =
+						!history &&
 						index < 3 &&
 						new Date(item.createdAt).getTime() >= openedAt &&
 						!entered.has(key);
@@ -301,7 +436,9 @@ const MessageList = ({
 						<View>
 							{(older
 								? !sameDay(older.createdAt, item.createdAt)
-								: !hasMore) && <DaySeparator date={new Date(item.createdAt)} />}
+								: !(history ? history.hasOlder : hasMore)) && (
+								<DaySeparator date={new Date(item.createdAt)} />
+							)}
 							{item.messageType === "SYSTEM" ? (
 								<SystemNotice text={item.content ?? ""} />
 							) : (
@@ -343,7 +480,7 @@ const MessageList = ({
 					);
 				}}
 			/>
-			{away && (
+			{away && !history && (
 				<Animated.View
 					entering={ZoomIn.duration(180).easing(Easing.out(Easing.cubic))}
 					exiting={ZoomOut.duration(140)}

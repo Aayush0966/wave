@@ -19,7 +19,9 @@ export function useLoadOlderMessages({
 	const active = useRef(true);
 	const inFlight = useRef<Promise<boolean> | null>(null);
 	const scrollVersion = useRef(0);
-	const jumpVersion = useRef(0);
+	const cancelScrollRestore = useCallback(() => {
+		scrollVersion.current++;
+	}, []);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: Chat changes reset pagination even if the cursor is identical.
 	useEffect(() => {
 		active.current = true;
@@ -28,18 +30,14 @@ export function useLoadOlderMessages({
 		setHasMore(initialHasMore);
 		return () => {
 			active.current = false;
-			jumpVersion.current++;
 			scrollVersion.current++;
 		};
 	}, [chatId, initialNextCursor, initialHasMore]);
 	const utils = trpc.useUtils();
 	const loadMore = useCallback(
-		(
-			container: HTMLElement | null,
-			preservePosition = true,
-		): Promise<boolean> => {
+		(container: HTMLElement): Promise<boolean> => {
 			if (inFlight.current) return inFlight.current;
-			if (!active.current || !more.current || !cursor.current || !container)
+			if (!active.current || !more.current || !cursor.current)
 				return Promise.resolve(false);
 			const previousHeight = container.scrollHeight;
 			const previousTop = container.scrollTop;
@@ -62,21 +60,18 @@ export function useLoadOlderMessages({
 					cursor.current = page.nextCursor;
 					more.current = page.hasMore;
 					setHasMore(page.hasMore);
-					if (preservePosition)
-						requestAnimationFrame(() => {
-							if (!active.current || version !== scrollVersion.current) return;
-							const newest = useChatStore
-								.getState()
-								.chatMessages[chatId]?.at(-1);
-							if (newest !== previousNewest)
-								container.scrollTo({
-									top: container.scrollHeight,
-									behavior: "instant",
-								});
-							else
-								container.scrollTop =
-									container.scrollHeight - previousHeight + previousTop;
-						});
+					requestAnimationFrame(() => {
+						if (!active.current || version !== scrollVersion.current) return;
+						const newest = useChatStore.getState().chatMessages[chatId]?.at(-1);
+						if (newest !== previousNewest)
+							container.scrollTo({
+								top: container.scrollHeight,
+								behavior: "instant",
+							});
+						else
+							container.scrollTop =
+								container.scrollHeight - previousHeight + previousTop;
+					});
 					return page.messages.length > 0;
 				} catch (error) {
 					console.error("Error loading older messages:", error);
@@ -91,18 +86,5 @@ export function useLoadOlderMessages({
 		},
 		[chatId, utils],
 	);
-	const loadUntilMessage = useCallback(
-		async (messageId: string, container: HTMLElement | null) => {
-			const version = ++jumpVersion.current;
-			scrollVersion.current++;
-			while (active.current && version === jumpVersion.current) {
-				if (useChatStore.getState().chatMessages[chatId]?.includes(messageId))
-					return true;
-				if (!(await loadMore(container, false))) return false;
-			}
-			return false;
-		},
-		[chatId, loadMore],
-	);
-	return { loadMore, loadUntilMessage, isLoading, hasMore };
+	return { loadMore, isLoading, hasMore, cancelScrollRestore };
 }
