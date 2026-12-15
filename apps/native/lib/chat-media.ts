@@ -34,7 +34,7 @@ export type PickedMedia = {
 	cameraVideo?: boolean;
 };
 
-type PickResult = { media: PickedMedia } | { error: string } | null;
+type PickResult = { media: PickedMedia; medias: PickedMedia[] } | { error: string } | null;
 type SelectedAsset = Pick<
 	ImagePicker.ImagePickerAsset,
 	"uri" | "fileName" | "mimeType" | "fileSize" | "file" | "duration"
@@ -140,6 +140,7 @@ export async function pickMedia(gifOnly = false): Promise<PickResult> {
 	}
 	const result = await ImagePicker.launchImageLibraryAsync({
 		mediaTypes: gifOnly ? ["images"] : ["images", "videos"],
+		allowsMultipleSelection: !gifOnly,
 		quality: 1,
 		// Ask iOS for formats that play on more devices.
 		preferredAssetRepresentationMode: gifOnly
@@ -147,8 +148,15 @@ export async function pickMedia(gifOnly = false): Promise<PickResult> {
 			: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
 		videoExportPreset: ImagePicker.VideoExportPreset.H264_1920x1080,
 	});
-	const asset = result.assets?.[0];
-	return asset ? readSelectedMedia(asset, gifOnly) : null;
+	const assets = result.assets ?? [];
+	if (!assets.length) return null;
+	const medias: PickedMedia[] = [];
+	for (const asset of assets) {
+		const picked = readSelectedMedia(asset, gifOnly);
+		if ("error" in picked) return picked;
+		medias.push(picked.media);
+	}
+	return { media: medias[0], medias };
 }
 
 /** Capture files come from Wave's CameraView and live in the OS cache until sent. */
