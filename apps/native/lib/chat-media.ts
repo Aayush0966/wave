@@ -156,7 +156,8 @@ export async function pickMedia(gifOnly = false): Promise<PickResult> {
 		if ("error" in picked) return picked;
 		medias.push(picked.media);
 	}
-	return { media: medias[0], medias };
+	const [media] = medias;
+	return media ? { media, medias } : null;
 }
 
 /** Capture files come from Wave's CameraView and live in the OS cache until sent. */
