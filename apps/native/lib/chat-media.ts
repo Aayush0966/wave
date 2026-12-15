@@ -264,8 +264,7 @@ export function readSelectedMedia(
 	const error = validatePickerMedia(type, size ?? 1);
 	if (error) return { error };
 	const validType = type as MediaType;
-	return {
-		media: {
+	const media: PickedMedia = {
 			uri: asset.uri,
 			name: asset.fileName || `upload.${MEDIA_TYPES[validType]}`,
 			type: validType,
@@ -273,8 +272,8 @@ export function readSelectedMedia(
 			file: asset.file,
 			durationMs: asset.duration ?? undefined,
 			size,
-		},
 	};
+	return { media, medias: [media] };
 }
 
 export async function uploadMedia(
