@@ -214,8 +214,14 @@ jobs:
           "$tools/apksigner" verify --verbose --print-certs wave-production.apk > "$keydir/new-certs"
           expected='895f5ccf9d4eeeeb34b4badba6bbeadf1bccb77ac604689e1d9f5d259911adab'
           [[ "$expected" =~ ^[[:xdigit:]]{64}$ ]]
-          mapfile -t actual < <(sed -n 's/^V2 Signer: certificate SHA-256 digest: //p' "$keydir/new-certs")
-          [[ "${#actual[@]}" == 1 && "${actual[0]}" == "$expected" ]]
+          mapfile -t actual < <(sed -n 's/^.*[Ss]igner[^:]*: certificate SHA-256 digest: //p' "$keydir/new-certs" | sort -u)
+          echo "Signer certificate SHA-256: ${actual[*]:-none found}"
+          echo "Expected certificate SHA-256: $expected"
+          if [[ "${#actual[@]}" != 1 || "${actual[0]}" != "$expected" ]]; then
+            echo "::error::Signed APK certificate does not match the existing Wave production signer; refusing to publish."
+            grep -i 'certificate' "$keydir/new-certs" || true
+            exit 1
+          fi
           "$tools/aapt" dump badging wave-production.apk | sed -n '1p' > "$keydir/package"
           code=$(sed -n "s/^package: name='com\.aayush\.wave' versionCode='\([0-9]*\)'.*/\1/p" "$keydir/package")
           version=$(sed -n "s/.* versionName='\([^']*\)'.*/\1/p" "$keydir/package")
