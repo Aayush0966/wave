@@ -25,6 +25,7 @@ jobs:
           distribution: temurin
           java-version: '17'
       - name: Read the baseline production signing certificate
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -37,7 +38,7 @@ jobs:
           curl --fail --location --retry 3 -H 'Accept: application/octet-stream' -H "Authorization: Bearer $GH_TOKEN" \
             https://api.github.com/repos/Aayush0966/wave/releases/assets/867023251 -o baseline.apk
           echo '2f865844cb712635adfca5613b042b4ff46ad41f9bc8b91f4da43e69ef8cf391  baseline.apk' | sha256sum -c
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs baseline.apk | grep -E '^Signer #[0-9]+ certificate SHA-256 digest:'
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs baseline.apk
 
   test:
     runs-on: ubuntu-latest
