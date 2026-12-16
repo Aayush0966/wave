@@ -1,67 +1,43 @@
 name: Release
-
-# On every push to main, run checks and publish a production OTA update.
-# Native changes also build a production APK for the rolling `latest` release.
 on:
   push:
-    branches: [main]
-
+    branches: [main, ci/wave-github-apk]
+  workflow_dispatch:
+    inputs:
+      publish_apk:
+        type: boolean
+        default: false
+        description: Publish a signed production APK and its update manifest (main only)
 permissions:
-  contents: write
+  contents: read
+concurrency:
+  group: wave-release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  changes:
-    runs-on: ubuntu-latest
-    outputs:
-      needs_build: ${{ steps.native.outputs.needs_build }}
+  baseline_signer:
+    if: github.ref == 'refs/heads/ci/wave-github-apk'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
-          fetch-depth: 0
-      - name: Check for native changes in the push
-        id: native
+          distribution: temurin
+          java-version: '17'
+      - name: Read the baseline production signing certificate
         env:
-          BEFORE: ${{ github.event.before }}
-        shell: bash
+          GH_TOKEN: ${{ github.token }}
         run: |
-          native_paths=(
-            apps/native/app.json
-            'apps/native/app.config.*'
-            apps/native/package.json
-            apps/native/android/
-            apps/native/ios/
-            apps/native/modules/
-            apps/native/plugins/
-            apps/native/eas.json
-            eas.json
-            apps/native/google-services.json
-            apps/native/GoogleService-Info.plist
-            apps/native/assets/images/icon.png
-            'apps/native/assets/images/android-icon-*.png'
-            packages/ui/src/assets/icons/dark-logo.png
-            packages/ui/src/assets/icons/light-logo.png
-            .npmrc
-            pnpm-workspace.yaml
-            'patches/react-native-*.patch'
-            'patches/expo-camera-*.patch'
-          )
-
-          # Compare the whole push. A newly created branch has no previous tree.
-          base=$BEFORE
-          if [[ $base =~ ^0+$ ]]; then
-            base=$(git hash-object -w -t tree /dev/null)
-          elif ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
-            # A force push can leave the previous tip outside checkout's history.
-            git fetch --no-tags origin "$base"
-          fi
-
-          changed=$(git diff --name-only --no-renames "$base" "$GITHUB_SHA" -- "${native_paths[@]}")
-          needs_build=false
-          if [[ -n $changed ]]; then
-            printf '%s\n' "$changed"
-            needs_build=true
-          fi
-          printf 'needs_build=%s\n' "$needs_build" >> "$GITHUB_OUTPUT"
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
+          yes | "$sdk" --licenses >/dev/null
+          set -o pipefail
+          "$sdk" --channel=3 'build-tools;37.0.0'
+          # Fetch the pinned baseline by asset ID; rolling-release paths can change.
+          curl --fail --location --retry 3 -H 'Accept: application/octet-stream' -H "Authorization: Bearer $GH_TOKEN" \
+            https://api.github.com/repos/Aayush0966/wave/releases/assets/867023251 -o baseline.apk
+          echo '2f865844cb712635adfca5613b042b4ff46ad41f9bc8b91f4da43e69ef8cf391  baseline.apk' | sha256sum -c
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs baseline.apk | grep -E '^Signer #[0-9]+ certificate SHA-256 digest:'
 
   test:
     runs-on: ubuntu-latest
@@ -98,7 +74,8 @@ jobs:
       - run: pnpm --filter native run check-types
       - run: pnpm --filter native test
 
-  ota:
+  ios_ota:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: test
     runs-on: ubuntu-latest
     steps:
@@ -115,7 +92,7 @@ jobs:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
       - run: pnpm install --frozen-lockfile
-      - name: Publish OTA update to production
+      - name: Publish iOS OTA update to production
         working-directory: apps/native
         env:
           COMMIT_MSG: ${{ github.event.head_commit.message }}
@@ -123,17 +100,22 @@ jobs:
           EXPO_PUBLIC_PUSHER_KEY: ${{ secrets.EXPO_PUBLIC_PUSHER_KEY }}
           EXPO_PUBLIC_PUSHER_CLUSTER: ${{ secrets.EXPO_PUBLIC_PUSHER_CLUSTER }}
           EXPO_PUBLIC_GIPHY_API_KEY: ${{ secrets.EXPO_PUBLIC_GIPHY_API_KEY }}
-        run: eas update --branch production --non-interactive --message "$COMMIT_MSG"
+        run: eas update --platform ios --branch production --non-interactive --message "$COMMIT_MSG"
 
-  build:
-    needs: [test, changes]
-    if: needs.changes.outputs.needs_build == 'true'
-    runs-on: ubuntu-latest
-    concurrency:
-      group: wave-production-apk
-      queue: max
+
+  build_android:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_apk && github.ref == 'refs/heads/main' && 'wave-android-production' || 'wave-android-ci' }}
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      WAVE_ANDROID_APK_ONLY: '1'
+      NODE_OPTIONS: --max-old-space-size=6144
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
         with:
           version: 10.17.1
@@ -141,52 +123,172 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - uses: expo/expo-github-action@v8
+      - uses: actions/setup-java@v4
         with:
-          eas-version: latest
-          token: ${{ secrets.EXPO_TOKEN }}
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
+          yes | "$sdk" --licenses >/dev/null
+          set -o pipefail
+          "$sdk" --channel=3 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
       - run: pnpm install --frozen-lockfile
-      - name: Build production APK on EAS
+      - name: Configure and generate Android project
         working-directory: apps/native
-        run: eas build --platform android --profile production --non-interactive --wait --json > build.json
-      - name: Download APK
+        env:
+          RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_apk && github.ref == 'refs/heads/main' }}
+          EXPO_PUBLIC_SERVER_URL: ${{ secrets.EXPO_PUBLIC_SERVER_URL }}
+          EXPO_PUBLIC_PUSHER_KEY: ${{ secrets.EXPO_PUBLIC_PUSHER_KEY }}
+          EXPO_PUBLIC_PUSHER_CLUSTER: ${{ secrets.EXPO_PUBLIC_PUSHER_CLUSTER }}
+          EXPO_PUBLIC_GIPHY_API_KEY: ${{ secrets.EXPO_PUBLIC_GIPHY_API_KEY }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.WAVE_GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [[ "$RELEASE" == true ]]; then
+            : "${EXPO_PUBLIC_SERVER_URL:?Missing production API URL}" "${EXPO_PUBLIC_PUSHER_KEY:?Missing Pusher key}" \
+              "${EXPO_PUBLIC_PUSHER_CLUSTER:?Missing Pusher cluster}" "${GOOGLE_SERVICES_JSON_BASE64:?Missing Wave Firebase config}"
+            [[ "$EXPO_PUBLIC_SERVER_URL" == https://* ]]
+            umask 077
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > google-services.json
+            jq -e 'any(.client[]; .client_info.android_client_info.package_name == "com.aayush.wave")' google-services.json >/dev/null
+          else
+            export EXPO_PUBLIC_SERVER_URL=https://example.invalid
+            export EXPO_PUBLIC_PUSHER_KEY=ci-placeholder
+            export EXPO_PUBLIC_PUSHER_CLUSTER=mt1
+            unset EXPO_PUBLIC_GIPHY_API_KEY
+          fi
+          jq -n 'env | with_entries(select(.key | test("^EXPO_PUBLIC_(SERVER_URL|PUSHER_KEY|PUSHER_CLUSTER|GIPHY_API_KEY)$"))) | to_entries[] | "\(.key)=\(.value | @json)"' -r > .env
+          node <<'NODE'
+          const fs = require('node:fs');
+          const config = JSON.parse(fs.readFileSync('app.json', 'utf8'));
+          config.expo.android.versionCode = 100 + Number(process.env.GITHUB_RUN_NUMBER);
+          fs.writeFileSync('app.json', JSON.stringify(config));
+          NODE
+          pnpm exec expo prebuild --platform android --no-install
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/build.gradle")
+          original = p.read_text()
+          start, release = original.split("        release {", 1)
+          debug = "signingConfig signingConfigs.debug"
+          assert debug in release
+          p.write_text(start + "        release {" + release.replace(debug, "", 1))
+          PY
+      - name: Assemble Android release APK
+        working-directory: apps/native/android
+        run: ./gradlew :app:assembleRelease --console=plain --max-workers=2
+      - name: Verify production package
         working-directory: apps/native
         run: |
-          BUILD=$(jq -ce '.[0] | select(.status == "FINISHED" and .platform == "ANDROID")' build.json)
-          URL=$(jq -er '.artifacts.applicationArchiveUrl // .artifacts.buildUrl | select(startswith("https://"))' <<< "$BUILD")
-          curl --fail --location --retry 3 --output wave-production.apk "$URL"
-      - name: Upload APK to Cloudflare R2
-        working-directory: apps/native
+          apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/wave-apk-info.txt"
+          grep -F "package: name='com.aayush.wave' versionCode='$((100 + GITHUB_RUN_NUMBER))'" "$RUNNER_TEMP/wave-apk-info.txt"
+          if grep -q 'application-debuggable' "$RUNNER_TEMP/wave-apk-info.txt"; then exit 1; fi
+          unzip -Z1 "$apk" > "$RUNNER_TEMP/wave-apk-files.txt"
+          grep -Fx 'assets/index.android.bundle' "$RUNNER_TEMP/wave-apk-files.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wave-android-unsigned
+          path: apps/native/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 3
+
+  sign_android:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_apk && github.ref == 'refs/heads/main'
+    needs: build_android
+    runs-on: ubuntu-24.04
+    environment: wave-android-production
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: wave-android-unsigned
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android signing tools
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
+          yes | "$sdk" --licenses >/dev/null
+          set -o pipefail
+          "$sdk" --channel=3 'build-tools;37.0.0'
+      - name: Sign and verify
+        env:
+          WAVE_KEYSTORE_BASE64: ${{ secrets.WAVE_KEYSTORE_BASE64 }}
+          WAVE_KEY_ALIAS: ${{ secrets.WAVE_KEY_ALIAS }}
+          WAVE_STORE_PASSWORD: ${{ secrets.WAVE_STORE_PASSWORD }}
+          WAVE_KEY_PASSWORD: ${{ secrets.WAVE_KEY_PASSWORD }}
+        run: |
+          : "${WAVE_KEYSTORE_BASE64:?Missing existing production key}" "${WAVE_KEY_ALIAS:?Missing key alias}" \
+            "${WAVE_STORE_PASSWORD:?Missing store password}" "${WAVE_KEY_PASSWORD:?Missing key password}"
+          umask 077
+          keydir=$(mktemp -d "$RUNNER_TEMP/wave-key.XXXXXX")
+          trap 'rm -rf -- "$keydir"' EXIT
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          printf '%s' "$WAVE_KEYSTORE_BASE64" | base64 -d > "$keydir/release.jks"
+          "$tools/zipalign" -f -P 16 4 app-release-unsigned.apk "$keydir/aligned.apk"
+          "$tools/apksigner" sign --ks "$keydir/release.jks" --ks-key-alias "$WAVE_KEY_ALIAS" \
+            --ks-pass env:WAVE_STORE_PASSWORD --key-pass env:WAVE_KEY_PASSWORD \
+            --out wave-production.apk "$keydir/aligned.apk"
+          "$tools/apksigner" verify --print-certs wave-production.apk > "$keydir/new-certs"
+          expected='PENDING_BASELINE_VERIFICATION'
+          [[ "$expected" =~ ^[[:xdigit:]]{64}$ ]]
+          mapfile -t actual < <(sed -n 's/^Signer #[0-9]\+ certificate SHA-256 digest: //p' "$keydir/new-certs")
+          [[ "${#actual[@]}" == 1 && "${actual[0]}" == "$expected" ]]
+          "$tools/aapt" dump badging wave-production.apk | sed -n '1p' > "$keydir/package"
+          code=$(sed -n "s/^package: name='com\.aayush\.wave' versionCode='\([0-9]*\)'.*/\1/p" "$keydir/package")
+          version=$(sed -n "s/.* versionName='\([^']*\)'.*/\1/p" "$keydir/package")
+          [[ "$code" == "$((100 + GITHUB_RUN_NUMBER))" && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          jq -n --arg version "$version" --argjson versionCode "$code" --argjson apkSize "$(wc -c < wave-production.apk)" \
+            --arg apkUrl 'https://dl.lowkeybuilds.dev/wave-production.apk' --arg publishedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{version:$version,versionCode:$versionCode,apkUrl:$apkUrl,apkSize:$apkSize,publishedAt:$publishedAt}' > latest.json
+          sha256sum wave-production.apk > wave-production.apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wave-android-signed
+          path: |
+            wave-production.apk
+            wave-production.apk.sha256
+            latest.json
+          if-no-files-found: error
+
+  publish_android:
+    needs: sign_android
+    runs-on: ubuntu-24.04
+    environment: wave-android-production
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: wave-android-signed
+      - name: Verify release is newer than both live manifests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WAVE_SERVER_URL: ${{ secrets.EXPO_PUBLIC_SERVER_URL }}
+        run: |
+          sha256sum -c wave-production.apk.sha256
+          [[ "$WAVE_SERVER_URL" == https://* ]]
+          gh release download latest --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir "$RUNNER_TEMP"
+          curl --fail --silent --show-error --retry 3 "${WAVE_SERVER_URL%/}/api/updates/latest" > "$RUNNER_TEMP/wave-live.json"
+          current=$(jq -er '.versionCode | select(type == "number" and . > 0)' "$RUNNER_TEMP/latest.json")
+          live=$(jq -er '.versionCode | select(type == "number" and . > 0)' "$RUNNER_TEMP/wave-live.json")
+          next=$(jq -er '.versionCode' latest.json)
+          (( next > current && next > live ))
+      - name: Publish APK to R2, GitHub and the Wave update endpoint
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: auto
-        run: |
-          # aws CLI is preinstalled on GitHub-hosted ubuntu runners.
-          aws s3 cp wave-production.apk s3://wave-apk/wave-production.apk --endpoint-url https://3842aea42088c5553e7d8ea9e349c545.r2.cloudflarestorage.com --content-type application/vnd.android.package-archive --no-progress
-      - name: Write update manifest
-        working-directory: apps/native
-        run: |
-          BUILD=$(jq -ce '.[0] | select(.status == "FINISHED" and .platform == "ANDROID")' build.json)
-          VERSION_CODE=$(jq -er '.appBuildVersion | tonumber | select(. > 0 and . == floor)' <<< "$BUILD")
-          VERSION=$(jq -er '.expo.version' app.json)
-          jq -n --arg version "$VERSION" --argjson versionCode "$VERSION_CODE" \
-            --argjson apkSize "$(wc -c < wave-production.apk)" \
-            --arg apkUrl "https://dl.lowkeybuilds.dev/wave-production.apk" \
-            --arg publishedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            '{version: $version, versionCode: $versionCode, apkUrl: $apkUrl, apkSize: $apkSize, publishedAt: $publishedAt}' > latest.json
-      - name: Publish APK and manifest to rolling GitHub Release
-        env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          if ! gh release view latest >/dev/null 2>&1; then
-            gh release create latest --title "Latest production build" --notes "Production APK built from $GITHUB_SHA" --target main
-          fi
-          gh release upload latest apps/native/wave-production.apk --clobber
-          gh release upload latest apps/native/latest.json --clobber
-      - name: Publish update manifest to Wave server
-        env:
           WAVE_SERVER_URL: ${{ secrets.EXPO_PUBLIC_SERVER_URL }}
           UPDATE_PUBLISH_SECRET: ${{ secrets.UPDATE_PUBLISH_SECRET }}
         run: |
-          curl --fail --retry 3 -X POST "$WAVE_SERVER_URL/api/updates/latest" -H "Content-Type: application/json" -H "x-update-publish-secret: $UPDATE_PUBLISH_SECRET" --data @apps/native/latest.json
+          : "${UPDATE_PUBLISH_SECRET:?Missing manifest publish credential}"
+          aws s3 cp wave-production.apk s3://wave-apk/wave-production.apk --endpoint-url https://3842aea42088c5553e7d8ea9e349c545.r2.cloudflarestorage.com --content-type application/vnd.android.package-archive --no-progress
+          gh release upload latest --repo "$GITHUB_REPOSITORY" --clobber wave-production.apk wave-production.apk.sha256 latest.json
+          curl --fail --silent --show-error --retry 3 -X POST "${WAVE_SERVER_URL%/}/api/updates/latest" \
+            -H 'Content-Type: application/json' -H "x-update-publish-secret: $UPDATE_PUBLISH_SECRET" --data @latest.json >/dev/null
