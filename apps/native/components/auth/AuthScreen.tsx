@@ -2,6 +2,7 @@ import { View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import Animated, { Easing, FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { HorizonArt } from "@/components/ui/HorizonArt";
 import { Text } from "@/components/ui/Text";
 import { WaveMark } from "@/components/ui/WaveMark";
 import { useTheme } from "@/lib/theme";
@@ -30,7 +31,12 @@ export function AuthScreen({
 				paddingHorizontal: 24,
 			}}
 		>
-			<WaveMark />
+			<View className="flex-row items-center justify-between">
+				<WaveMark />
+				<Animated.View entering={FadeInDown.duration(500)}>
+					<HorizonArt />
+				</Animated.View>
+			</View>
 			<Animated.View
 				entering={FadeInDown.duration(160).easing(Easing.out(Easing.cubic))}
 			>

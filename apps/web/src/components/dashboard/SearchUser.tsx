@@ -39,7 +39,7 @@ export default function SearchUser() {
 					type="button"
 					aria-label="New message"
 					title="New message"
-					className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 dark:text-text-secondary dark:hover:bg-background-tertiary"
+					className="hz-button flex size-10 items-center justify-center rounded-full"
 				>
 					<SquarePen size={19} />
 				</button>
@@ -51,7 +51,7 @@ export default function SearchUser() {
 					sideOffset={8}
 					collisionPadding={12}
 					aria-label="New message"
-					className="z-50 w-72 max-w-(--radix-popover-content-available-width) overflow-hidden rounded-xl border border-gray-200 bg-white text-night-800 shadow-[0_4px_16px_rgb(0_0_0_/0.12)] outline-none dark:border-gray-700 dark:bg-background-secondary dark:text-text-primary"
+					className="z-50 w-72 max-w-(--radix-popover-content-available-width) overflow-hidden rounded-3xl border border-line bg-surface text-ink shadow-float outline-none"
 				>
 					<div className="flex items-center gap-2 border-gray-100 border-b px-3 dark:border-gray-700">
 						<Search size={16} aria-hidden="true" className="text-gray-400" />
@@ -65,7 +65,7 @@ export default function SearchUser() {
 						/>
 						<Popover.Close
 							aria-label="Close new message"
-							className="rounded p-1 text-gray-400 hover:bg-gray-100 dark:hover:bg-background-tertiary"
+							className="rounded p-1 text-gray-400 hover:bg-raised"
 						>
 							<X size={15} />
 						</Popover.Close>
@@ -110,7 +110,7 @@ export default function SearchUser() {
 									type="button"
 									disabled={create.isPending}
 									onClick={() => create.mutate({ userId: user.id })}
-									className="flex w-full items-center gap-3 px-3 py-2.5 text-left outline-none hover:bg-gray-100 focus-visible:bg-gray-100 disabled:opacity-50 dark:focus-visible:bg-background-tertiary dark:hover:bg-background-tertiary"
+									className="flex w-full items-center gap-3 px-3 py-2.5 text-left outline-none hover:bg-raised focus-visible:bg-raised disabled:opacity-50"
 								>
 									{user.image ? (
 										<img

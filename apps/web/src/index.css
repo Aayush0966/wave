@@ -6,71 +6,303 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/*
+ * Horizon: ivory + forest green + champagne gold, with terracotta as the rare
+ * warm accent. Dark mode is deep green (never black) with a desaturated gold.
+ */
 @layer base {
 	:root {
 		color-scheme: light dark;
-		background-color: light-dark(white, var(--color-background-secondary));
+
+		--hz-bg: #e9dfcb;
+		--hz-surface: #f8f2e6;
+		--hz-raised: #efe6d3;
+		--hz-card: #fffdf8;
+		--hz-border: #ddd0b5;
+		--hz-text: #0a2e25;
+		--hz-muted: #676352;
+		--hz-brand: #0e4234;
+		--hz-on-brand: #fdf2de;
+		--hz-gold: #855c17;
+		--hz-gold-bright: #c2913f;
+		--hz-terra: #b25236;
+		--hz-own-from: #13503f;
+		--hz-own-to: #06261e;
+		--hz-own-text: #fdf2de;
+		--hz-their: #fffdf8;
+		--hz-glow: rgb(194 145 63 / 0.22);
+		--hz-shadow: rgb(74 54 16 / 0.12);
+
+		background-color: var(--hz-surface);
 	}
 	.light {
 		color-scheme: light;
 	}
 	.dark {
 		color-scheme: dark;
+
+		--hz-bg: #030d0a;
+		--hz-surface: #091b15;
+		--hz-raised: #10281f;
+		--hz-card: #0e241c;
+		--hz-border: #21392e;
+		--hz-text: #f1eadb;
+		--hz-muted: #a5ab99;
+		--hz-brand: #d9b36a;
+		--hz-on-brand: #171105;
+		--hz-gold: #d9b36a;
+		--hz-gold-bright: #e8c988;
+		--hz-terra: #e08a6d;
+		--hz-own-from: #e3c37f;
+		--hz-own-to: #c0964b;
+		--hz-own-text: #171105;
+		--hz-their: #10281f;
+		--hz-glow: rgb(217 179 106 / 0.14);
+		--hz-shadow: rgb(0 0 0 / 0.4);
+	}
+	body {
+		color: var(--hz-text);
+		font-family: var(--font-sans);
+	}
+	::selection {
+		background: var(--hz-glow);
 	}
 }
 
 @theme {
-	/* Your existing colors - map to color palette */
-	--color-night-800: #131313;
-	--color-night-500: #202428;
-	--color-jet: #30343c;
-	--color-silver: #c2c2c2;
+	--color-night-800: #0a2e25;
+	--color-night-500: #091b15;
+	--color-jet: #10281f;
+	--color-silver: #a5ab99;
 
-	/* New elegant accent colors */
-	--color-emerald: #10b981;
-	--color-emerald-dark: #059669;
-	--color-amethyst: #8b5cf6;
-	--color-gold: #f59e0b;
-	--color-coral: #f97316;
+	/* Semantic colors, switched by the .dark class. */
+	--color-bg: var(--hz-bg);
+	--color-surface: var(--hz-surface);
+	--color-raised: var(--hz-raised);
+	--color-card: var(--hz-card);
+	--color-line: var(--hz-border);
+	--color-ink: var(--hz-text);
+	--color-muted-ink: var(--hz-muted);
+	--color-brand: var(--hz-brand);
+	--color-on-brand: var(--hz-on-brand);
+	--color-gold-ink: var(--hz-gold);
+	--color-gold-bright: var(--hz-gold-bright);
+	--color-terra: var(--hz-terra);
+	--color-own-text: var(--hz-own-text);
+	--color-their: var(--hz-their);
 
-	/* Map semantic colors to background, text, etc. */
-	--color-background-primary: var(--color-night-800);
-	--color-background-secondary: var(--color-night-500);
-	--color-background-tertiary: var(--color-jet);
+	--color-background-primary: var(--hz-bg);
+	--color-background-secondary: var(--hz-surface);
+	--color-background-tertiary: var(--hz-raised);
 
-	--color-text-primary: #ffffff;
-	--color-text-secondary: var(--color-silver);
-	--color-text-muted: #888888;
+	--color-text-primary: var(--hz-text);
+	--color-text-secondary: var(--hz-muted);
+	--color-text-muted: var(--hz-muted);
+	--color-border: var(--hz-border);
 
-	--color-border: #333333;
+	--color-primary: var(--hz-brand);
+	--color-primary-dark: color-mix(in srgb, var(--hz-brand) 85%, black);
+	--color-primary-foreground: var(--hz-on-brand);
 
-	/* Gradients */
-	--gradient-primary: linear-gradient(
-		135deg,
-		var(--color-emerald) 0%,
-		var(--color-amethyst) 100%
-	);
-	--gradient-jet: linear-gradient(
-		135deg,
-		var(--color-jet) 0%,
-		var(--color-night-500) 100%
-	);
+	/* Warm the stock scales so every existing utility lands in the palette. */
+	--color-gray-50: #fbf7ee;
+	--color-gray-100: #f2eadb;
+	--color-gray-200: #e3d7bd;
+	--color-gray-300: #cfbf9d;
+	--color-gray-400: #99927b;
+	--color-gray-500: #706c5a;
+	--color-gray-600: #4f5448;
+	--color-gray-700: #234033;
+	--color-gray-800: #132d23;
+	--color-gray-900: #0c2119;
+	--color-gray-950: #061510;
 
-	/* Extended color palette for Tailwind */
-	--color-primary: var(--color-emerald);
-	--color-primary-dark: var(--color-emerald-dark);
-	--color-secondary: var(--color-amethyst);
-	--color-accent: var(--color-gold);
+	--color-emerald-50: #f4ecd8;
+	--color-emerald-100: #eee0bf;
+	--color-emerald-200: #e2cd9c;
+	--color-emerald-300: #e3c27e;
+	--color-emerald-400: #d9b36a;
+	--color-emerald-500: #b8893b;
+	--color-emerald-600: #0e4234;
+	--color-emerald-700: #0a3328;
+	--color-emerald-800: #5d4821;
+	--color-emerald-900: #3b2f17;
+	--color-emerald-950: #2b2411;
 
-	/* Shadows */
-	--shadow-sm: 0 2px 4px rgba(0, 0, 0, 0.4);
-	--shadow-md: 0 4px 12px rgba(0, 0, 0, 0.5);
-	--shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.6);
+	--shadow-soft: 0 10px 30px -12px var(--hz-shadow);
+	--shadow-float: 0 18px 50px -18px var(--hz-shadow);
 
-	/* Border radius */
-	--radius-base: 12px;
-	--radius-sm: 8px;
+	--radius-base: 18px;
+	--radius-sm: 12px;
 
-	/* Font family */
-	--font-sans: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+	--font-sans:
+		"Instrument Sans Variable", -apple-system, BlinkMacSystemFont, sans-serif;
+	--font-display: "Instrument Serif", ui-serif, Georgia, serif;
+
+	--animate-rise: hz-rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+	--animate-pop: hz-pop 0.46s cubic-bezier(0.34, 1.45, 0.64, 1) both;
+	--animate-msg-in: hz-msg-in 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+	--animate-float: hz-float 7s ease-in-out infinite;
+	--animate-drift: hz-drift 18s linear infinite;
+	--animate-drift-reverse: hz-drift 26s linear infinite reverse;
+	--animate-sun: hz-sun 12s ease-in-out infinite;
+	--animate-twinkle: hz-twinkle 3.6s ease-in-out infinite;
+	--animate-bob: hz-bob 5s ease-in-out infinite;
+	--animate-beam: hz-beam 7s ease-in-out infinite;
+	--animate-shimmer: hz-shimmer 1.6s ease-in-out infinite;
+	--animate-ring: hz-ring 2.4s ease-out infinite;
+	--animate-bar: hz-bar 0.9s ease-in-out infinite;
+
+	@keyframes hz-rise {
+		from {
+			opacity: 0;
+			transform: translateY(14px);
+		}
+	}
+	@keyframes hz-pop {
+		from {
+			opacity: 0;
+			transform: scale(0.82);
+		}
+	}
+	@keyframes hz-msg-in {
+		from {
+			opacity: 0;
+			transform: translateY(16px) scale(0.96);
+		}
+	}
+	@keyframes hz-float {
+		50% {
+			transform: translateY(-10px);
+		}
+	}
+	@keyframes hz-drift {
+		to {
+			transform: translateX(-50%);
+		}
+	}
+	@keyframes hz-sun {
+		50% {
+			transform: translateY(-34px);
+		}
+	}
+	@keyframes hz-twinkle {
+		50% {
+			opacity: 0.2;
+		}
+	}
+	@keyframes hz-bob {
+		0%,
+		100% {
+			transform: translateY(0) rotate(-2.5deg);
+		}
+		50% {
+			transform: translateY(-5px) rotate(2.5deg);
+		}
+	}
+	@keyframes hz-beam {
+		0%,
+		100% {
+			transform: rotate(-14deg);
+		}
+		50% {
+			transform: rotate(16deg);
+		}
+	}
+	@keyframes hz-shimmer {
+		50% {
+			opacity: 0.45;
+		}
+	}
+	@keyframes hz-ring {
+		from {
+			opacity: 0.6;
+			transform: scale(1);
+		}
+		to {
+			opacity: 0;
+			transform: scale(2.3);
+		}
+	}
+	@keyframes hz-bar {
+		50% {
+			transform: scaleY(0.5);
+		}
+	}
+}
+
+@layer components {
+	.hz-own {
+		background-image: linear-gradient(
+			140deg,
+			var(--hz-own-from),
+			var(--hz-own-to)
+		);
+		color: var(--hz-own-text);
+	}
+	.hz-button {
+		background-image: linear-gradient(
+			140deg,
+			var(--hz-own-from),
+			var(--hz-own-to)
+		);
+		color: var(--hz-own-text);
+		box-shadow: var(--shadow-soft);
+		transition:
+			transform 0.2s ease,
+			box-shadow 0.2s ease,
+			opacity 0.2s ease;
+	}
+	.hz-button:hover:not(:disabled) {
+		transform: translateY(-1px);
+		box-shadow: var(--shadow-float);
+	}
+	.hz-button:active:not(:disabled) {
+		transform: scale(0.96);
+	}
+	.hz-paper {
+		background-image:
+			radial-gradient(90% 55% at 100% 0%, var(--hz-glow), transparent 70%),
+			url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='90' fill='none' stroke='%23b8893b' stroke-opacity='.09'%3E%3Cpath d='M0 30C40 6 80 6 120 30S200 54 240 30M0 75C40 51 80 51 120 75S200 99 240 75'/%3E%3C/svg%3E");
+	}
+	.hz-stagger > * {
+		animation: hz-rise 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+	}
+	.hz-stagger > :nth-child(2) {
+		animation-delay: 50ms;
+	}
+	.hz-stagger > :nth-child(3) {
+		animation-delay: 100ms;
+	}
+	.hz-stagger > :nth-child(4) {
+		animation-delay: 150ms;
+	}
+	.hz-stagger > :nth-child(5) {
+		animation-delay: 200ms;
+	}
+	.hz-stagger > :nth-child(6) {
+		animation-delay: 250ms;
+	}
+	.hz-stagger > :nth-child(n + 7) {
+		animation-delay: 300ms;
+	}
+}
+
+/* Circular reveal when switching between light and dark. */
+::view-transition-old(root),
+::view-transition-new(root) {
+	animation: none;
+	mix-blend-mode: normal;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		animation-delay: 0ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.01ms !important;
+		scroll-behavior: auto !important;
+	}
 }

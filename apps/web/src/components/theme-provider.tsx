@@ -25,8 +25,10 @@ function getSystemTheme(): "light" | "dark" {
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
 	const [theme, setThemeState] = useState<Theme>("system");
+	const [ready, setReady] = useState(false);
 
 	useEffect(() => {
+		setReady(true);
 		const storedTheme = localStorage.getItem("theme") as Theme | null;
 		if (
 			storedTheme === "light" ||
@@ -38,6 +40,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 	}, []);
 
 	useEffect(() => {
+		// The inline script in the root layout owns the class until storage is read.
+		if (!ready) return;
 		const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
 		const applyTheme = () => {
 			const resolvedTheme = theme === "system" ? getSystemTheme() : theme;
@@ -54,7 +58,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 		applyTheme();
 		mediaQuery.addEventListener("change", applyTheme);
 		return () => mediaQuery.removeEventListener("change", applyTheme);
-	}, [theme]);
+	}, [theme, ready]);
 
 	const setTheme = (nextTheme: Theme) => {
 		localStorage.setItem("theme", nextTheme);
@@ -68,18 +72,18 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 					<meta
 						name="theme-color"
 						media="(prefers-color-scheme: light)"
-						content="#ffffff"
+						content="#f8f2e6"
 					/>
 					<meta
 						name="theme-color"
 						media="(prefers-color-scheme: dark)"
-						content="#202428"
+						content="#091b15"
 					/>
 				</>
 			) : (
 				<meta
 					name="theme-color"
-					content={theme === "dark" ? "#202428" : "#ffffff"}
+					content={theme === "dark" ? "#091b15" : "#f8f2e6"}
 				/>
 			)}
 			{children}

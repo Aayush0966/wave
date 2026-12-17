@@ -52,7 +52,7 @@ export default function MessageReactions({
 					aria-pressed={ownReaction?.emoji === emoji}
 					aria-label={`${emoji}, ${count} ${count === 1 ? "reaction" : "reactions"}${ownReaction?.emoji === emoji ? ", remove your reaction" : ", react"}`}
 					onClick={() => react(emoji as ReactionEmoji)}
-					className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs disabled:opacity-50 ${ownReaction?.emoji === emoji ? "border-gray-400 bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-white" : "border-gray-200 bg-white text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"}`}
+					className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs disabled:opacity-50 ${ownReaction?.emoji === emoji ? "border-gray-400 bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-white" : "border-line bg-card text-gray-600 dark:text-gray-300"}`}
 				>
 					<span>{emoji}</span>
 					<span>{count}</span>
@@ -74,7 +74,7 @@ export default function MessageReactions({
 						side="top"
 						sideOffset={6}
 						aria-label="Choose a reaction"
-						className="z-50 flex gap-1 rounded-full border border-gray-200 bg-white p-2 shadow-lg dark:border-gray-700 dark:bg-gray-900"
+						className="z-50 flex gap-1 rounded-full border border-line bg-card p-2 shadow-lg"
 					>
 						{MESSAGE_REACTION_EMOJIS.map((emoji) => (
 							<button

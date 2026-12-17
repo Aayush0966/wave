@@ -62,10 +62,8 @@ export default function SignInForm() {
 	return (
 		<div className="w-full">
 			<div className="mb-8 text-center">
-				<h1 className="font-semibold text-2xl text-night-800 tracking-tight dark:text-text-primary">
-					Welcome back
-				</h1>
-				<p className="mt-1 text-silver text-sm">
+				<h1 className="font-display text-5xl text-ink">Welcome back</h1>
+				<p className="mt-1 text-muted-ink text-sm">
 					Sign in to your account to continue
 				</p>
 			</div>
@@ -83,7 +81,7 @@ export default function SignInForm() {
 						<div className="space-y-1.5">
 							<Label
 								htmlFor={field.name}
-								className="font-medium text-night-800 text-sm dark:text-text-primary"
+								className="font-medium text-ink text-sm"
 							>
 								Email
 							</Label>
@@ -95,7 +93,7 @@ export default function SignInForm() {
 								value={field.state.value}
 								onBlur={field.handleBlur}
 								onChange={(e) => field.handleChange(e.target.value)}
-								className="h-10 border-silver/30 bg-white text-night-800 placeholder:text-silver/60 focus-visible:ring-primary dark:border-jet dark:bg-background-secondary dark:text-text-primary"
+								className="h-12 rounded-2xl border-line bg-card px-4 text-ink placeholder:text-muted-ink/70 focus-visible:border-gold-bright focus-visible:ring-gold-bright/25"
 							/>
 							{field.state.meta.errors.map((error) => (
 								<p key={error?.message} className="text-destructive text-xs">
@@ -111,7 +109,7 @@ export default function SignInForm() {
 						<div className="space-y-1.5">
 							<Label
 								htmlFor={field.name}
-								className="font-medium text-night-800 text-sm dark:text-text-primary"
+								className="font-medium text-ink text-sm"
 							>
 								Password
 							</Label>
@@ -123,7 +121,7 @@ export default function SignInForm() {
 								value={field.state.value}
 								onBlur={field.handleBlur}
 								onChange={(e) => field.handleChange(e.target.value)}
-								className="h-10 border-silver/30 bg-white text-night-800 placeholder:text-silver/60 focus-visible:ring-primary dark:border-jet dark:bg-background-secondary dark:text-text-primary"
+								className="h-12 rounded-2xl border-line bg-card px-4 text-ink placeholder:text-muted-ink/70 focus-visible:border-gold-bright focus-visible:ring-gold-bright/25"
 							/>
 							{field.state.meta.errors.map((error) => (
 								<p key={error?.message} className="text-destructive text-xs">
@@ -138,7 +136,7 @@ export default function SignInForm() {
 					{(state) => (
 						<Button
 							type="submit"
-							className="mt-2 h-10 w-full cursor-pointer bg-primary font-medium text-text-primary hover:bg-primary-dark"
+							className="hz-button mt-2 h-12 w-full cursor-pointer rounded-full font-medium"
 							disabled={!state.canSubmit || state.isSubmitting}
 						>
 							{state.isSubmitting ? "Signing in..." : "Sign in"}
@@ -147,12 +145,12 @@ export default function SignInForm() {
 				</form.Subscribe>
 			</form>
 
-			<p className="mt-6 text-center text-silver text-sm">
+			<p className="mt-6 text-center text-muted-ink text-sm">
 				Don&apos;t have an account?{" "}
 				<button
 					type="button"
 					onClick={() => router.replace("/auth/signup")}
-					className="cursor-pointer font-medium text-primary underline-offset-4 hover:underline"
+					className="cursor-pointer font-medium text-gold-ink underline-offset-4 hover:underline"
 				>
 					Sign up
 				</button>

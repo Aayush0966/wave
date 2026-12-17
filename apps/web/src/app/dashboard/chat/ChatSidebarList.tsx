@@ -1,11 +1,12 @@
 "use client";
 import { mediaLabel } from "@wave/db/schemas/media.schemas";
 import { type Chat, useChatStore, useSharedChatList } from "@wave/state";
-import { MessageCircle, Search, X } from "lucide-react";
+import { Search, X } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
+import { BoatArt, LighthouseArt } from "@/components/brand/Illustrations";
 import ChatBox from "@/components/dashboard/chat/ChatBox";
 import ChatItemMenu from "@/components/dashboard/chat/ChatItemMenu";
 import ChatNotifications, {
@@ -118,7 +119,7 @@ export default function ChatSidebarList({
 		);
 	return (
 		<>
-			<div className="shrink-0 space-y-3 border-gray-100 border-b px-4 pb-4 dark:border-gray-800">
+			<div className="shrink-0 space-y-3 border-line border-b px-4 pb-4">
 				<div className="relative">
 					<Search
 						size={16}
@@ -131,14 +132,14 @@ export default function ChatSidebarList({
 						placeholder="Search conversations"
 						value={search}
 						onChange={(event) => setSearch(event.target.value)}
-						className="h-10 w-full rounded-xl border border-gray-200 bg-transparent pr-9 pl-9 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-gray-700"
+						className="h-11 w-full rounded-2xl border border-transparent bg-raised pr-9 pl-9 text-sm outline-none transition-all placeholder:text-muted-ink focus:border-gold-bright focus:bg-card focus:ring-4 focus:ring-gold-bright/15"
 					/>
 					{search && (
 						<button
 							type="button"
 							aria-label="Clear conversation search"
 							onClick={() => setSearch("")}
-							className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-1 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
+							className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-1 text-gray-500 hover:bg-raised"
 						>
 							<X size={14} />
 						</button>
@@ -151,7 +152,7 @@ export default function ChatSidebarList({
 							type="button"
 							aria-pressed={unreadOnly === unread}
 							onClick={() => setUnreadOnly(unread)}
-							className={`rounded-full px-3 py-1.5 font-medium text-xs transition-colors ${unreadOnly === unread ? "bg-emerald-600 text-white" : "bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-400"}`}
+							className={`rounded-full px-4 py-1.5 font-medium text-xs transition-all active:scale-95 ${unreadOnly === unread ? "hz-own shadow-soft" : "bg-raised text-muted-ink hover:text-ink"}`}
 						>
 							{unread ? `Unread (${unreadChats})` : `All (${allChats.length})`}
 						</button>
@@ -179,12 +180,16 @@ export default function ChatSidebarList({
 				className="min-h-0 flex-1 space-y-1 overflow-y-auto p-3"
 			>
 				{visibleChats.map((chat, index) => (
-					<div key={chat.id} className="group relative">
+					<div
+						key={chat.id}
+						className="group relative animate-rise"
+						style={{ animationDelay: `${Math.min(index, 8) * 40}ms` }}
+					>
 						<Link
 							href={`/dashboard/chat/${chat.id}`}
 							prefetch={index < 8 ? true : null}
 							aria-current={chatId === chat.id ? "page" : undefined}
-							className="block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+							className="block rounded-[20px] outline-none focus-visible:ring-2 focus-visible:ring-gold-bright"
 						>
 							<ChatBox
 								chat={chat}
@@ -207,12 +212,12 @@ export default function ChatSidebarList({
 						role="status"
 						className="flex flex-col items-center px-4 py-12 text-center"
 					>
-						<MessageCircle
-							size={28}
-							aria-hidden="true"
-							className="mb-3 text-emerald-500"
-						/>
-						<p className="font-medium text-gray-900 text-sm dark:text-gray-100">
+						{term ? (
+							<LighthouseArt className="mb-3 w-40" />
+						) : (
+							<BoatArt className="mb-3 w-40" />
+						)}
+						<p className="font-display text-2xl text-ink">
 							{term
 								? "No conversations found"
 								: unreadOnly
@@ -229,7 +234,7 @@ export default function ChatSidebarList({
 					</div>
 				)}
 			</nav>
-			<div className="shrink-0 border-gray-100 border-t dark:border-gray-800">
+			<div className="shrink-0 border-line border-t">
 				<ChatNotifications />
 			</div>
 		</>
