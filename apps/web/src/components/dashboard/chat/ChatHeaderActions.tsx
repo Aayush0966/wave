@@ -34,7 +34,7 @@ export default function ChatHeaderActions({
 					type="button"
 					aria-label="Chat settings"
 					title="Chat settings"
-					className="cursor-pointer rounded-full p-2 text-gray-500 transition-colors hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:text-text-secondary dark:hover:bg-background-tertiary"
+					className="cursor-pointer rounded-full p-2 text-gray-500 transition-colors hover:bg-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:text-text-secondary"
 				>
 					<Settings size={20} aria-hidden="true" />
 				</button>

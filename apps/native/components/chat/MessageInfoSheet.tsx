@@ -125,28 +125,29 @@ export default function MessageInfoSheet({
 					<Animated.View
 						key={row.label}
 						entering={FadeInDown.delay(index * 40).duration(200)}
-						className="flex-row items-center gap-3 rounded-2xl bg-raised px-3 py-3"
 					>
-						<View className="h-9 w-9 items-center justify-center rounded-full bg-surface">
-							<Ionicons
-								name={row.icon}
-								size={18}
-								color={row.tint ?? colors.foreground}
-							/>
+						<View className="flex-row items-center gap-3 rounded-2xl bg-raised px-3 py-3">
+							<View className="h-9 w-9 items-center justify-center rounded-full bg-surface">
+								<Ionicons
+									name={row.icon}
+									size={18}
+									color={row.tint ?? colors.foreground}
+								/>
+							</View>
+							<View className="flex-1">
+								<Text variant="caption" tone="muted">
+									{row.label}
+								</Text>
+								<Text variant="label" style={{ fontVariant: ["tabular-nums"] }}>
+									{row.value}
+								</Text>
+							</View>
+							{row.hint && (
+								<Text variant="meta" tone="subtle">
+									{row.hint}
+								</Text>
+							)}
 						</View>
-						<View className="flex-1">
-							<Text variant="caption" tone="muted">
-								{row.label}
-							</Text>
-							<Text variant="label" style={{ fontVariant: ["tabular-nums"] }}>
-								{row.value}
-							</Text>
-						</View>
-						{row.hint && (
-							<Text variant="meta" tone="subtle">
-								{row.hint}
-							</Text>
-						)}
 					</Animated.View>
 				))}
 				{reactions.length > 0 && (

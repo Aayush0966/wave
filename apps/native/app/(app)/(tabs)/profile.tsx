@@ -112,14 +112,16 @@ export default function ProfileScreen() {
 				</EmptyState>
 			) : (
 				<>
-					<View className="flex-row items-center gap-4">
-						<Avatar
-							name={profile.data.name}
-							image={preview ?? profile.data.image}
-							size="xl"
-						/>
-						<View className="flex-1">
-							<Text variant="title" numberOfLines={2}>
+					<View className="items-center">
+						<View className="h-[168px] w-[136px] items-center justify-end rounded-t-[68px] rounded-b-[28px] border border-border bg-accent-soft pb-6">
+							<Avatar
+								name={profile.data.name}
+								image={preview ?? profile.data.image}
+								size="xl"
+							/>
+						</View>
+						<View className="mt-4 items-center">
+							<Text variant="title" numberOfLines={2} className="text-center">
 								{profile.data.name}
 							</Text>
 							<Text variant="caption" tone="muted" numberOfLines={1}>
@@ -127,7 +129,7 @@ export default function ProfileScreen() {
 							</Text>
 						</View>
 					</View>
-					<View className="mt-3 mb-8 items-start gap-2">
+					<View className="mt-4 mb-8 items-center gap-2">
 						<Button
 							label={
 								profile.data.image

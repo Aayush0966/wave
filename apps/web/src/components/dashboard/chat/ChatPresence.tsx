@@ -36,9 +36,15 @@ export default function ChatPresence({
 	return (
 		<p
 			aria-live="polite"
-			className={`truncate text-xs ${online ? "text-emerald-600" : "text-gray-500"}`}
+			className={`flex items-center gap-2 text-xs ${online ? "text-gold-ink" : "text-muted-ink"}`}
 		>
-			{label}
+			{online && connection === "connected" && (
+				<span aria-hidden="true" className="relative flex size-2">
+					<span className="absolute inset-0 animate-ring rounded-full bg-gold-bright" />
+					<span className="relative size-2 rounded-full bg-gold-bright" />
+				</span>
+			)}
+			<span className="truncate">{label}</span>
 		</p>
 	);
 }
