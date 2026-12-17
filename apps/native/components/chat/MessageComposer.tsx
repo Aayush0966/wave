@@ -302,8 +302,7 @@ const MessageComposer = ({
 	);
 	const [files, setFiles] = useState<PickedMedia[]>([]);
 	const file = files[0] ?? null;
-	const setFile = (media: PickedMedia | null) =>
-		setFiles(media ? [media] : []);
+	const setFile = (media: PickedMedia | null) => setFiles(media ? [media] : []);
 	const savedDraft = useChatDrafts((state) =>
 		state.userId === userId && state.ready
 			? (state.drafts[chatId] ?? "")
@@ -530,8 +529,7 @@ const MessageComposer = ({
 			editId: edit?.id,
 		}));
 		savingSubmission.current = true;
-		if (files.some((entry) => entry.kind === "video"))
-			setPreparingVideo(true);
+		if (files.some((entry) => entry.kind === "video")) setPreparingVideo(true);
 		try {
 			for (const item of items) await sendSubmission(item);
 			stopTyping();
@@ -584,7 +582,11 @@ const MessageComposer = ({
 				<Animated.View
 					entering={FadeInDown.duration(180).easing(Easing.out(Easing.cubic))}
 					exiting={FadeOutDown.duration(140)}
-					className="flex-row px-3 pt-2"
+					style={{
+						flexDirection: "row",
+						paddingHorizontal: 12,
+						paddingTop: 8,
+					}}
 				>
 					<PressableScale
 						accessibilityRole="button"
@@ -724,8 +726,8 @@ const MessageComposer = ({
 								<View className="flex-1">
 									<Text variant="label" numberOfLines={1}>
 										{files.length > 1
-										? `${files.length} items ready to send`
-										: `${file.type === "image/gif" ? "GIF" : "Photo"} ready to send`}
+											? `${files.length} items ready to send`
+											: `${file.type === "image/gif" ? "GIF" : "Photo"} ready to send`}
 									</Text>
 									<Text variant="caption" tone="muted">
 										Add a caption below, or send it as is.
@@ -770,26 +772,29 @@ const MessageComposer = ({
 				</View>
 			))}
 			{actionsOpen && !blocked && !recording && chatActions?.length ? (
-				<Animated.View
-					entering={FadeIn.duration(140)}
-					className="mx-2.5 mb-1 flex-row justify-around gap-1 rounded-2xl border border-border bg-raised p-2"
-				>
-					{chatActions.map((action) => (
-						<Pressable
-							key={action.label}
-							accessibilityRole="button"
-							className="min-h-12 flex-1 items-center justify-center gap-1 rounded-xl px-1 py-1.5 active:bg-surface"
-							onPress={() => {
-								setActionsOpen(false);
-								action.onPress();
-							}}
-						>
-							<Ionicons name={action.icon} size={21} color={colors.accentInk} />
-							<Text variant="caption" className="text-center">
-								{action.label}
-							</Text>
-						</Pressable>
-					))}
+				<Animated.View entering={FadeIn.duration(140)}>
+					<View className="mx-2.5 mb-1 flex-row justify-around gap-1 rounded-2xl border border-border bg-raised p-2">
+						{chatActions.map((action) => (
+							<Pressable
+								key={action.label}
+								accessibilityRole="button"
+								className="min-h-12 flex-1 items-center justify-center gap-1 rounded-xl px-1 py-1.5 active:bg-surface"
+								onPress={() => {
+									setActionsOpen(false);
+									action.onPress();
+								}}
+							>
+								<Ionicons
+									name={action.icon}
+									size={21}
+									color={colors.accentInk}
+								/>
+								<Text variant="caption" className="text-center">
+									{action.label}
+								</Text>
+							</Pressable>
+						))}
+					</View>
 				</Animated.View>
 			) : null}
 			{emojiOpen && focused && !blocked && !recording && (
@@ -909,7 +914,7 @@ const MessageComposer = ({
 								key="tools-collapsed"
 								entering={FadeIn.duration(140)}
 								exiting={FadeOut.duration(100)}
-								className="pb-0.5"
+								style={{ paddingBottom: 2 }}
 							>
 								<Pressable
 									accessibilityRole="button"
@@ -932,7 +937,7 @@ const MessageComposer = ({
 								key="tools-expanded"
 								entering={FadeIn.duration(140)}
 								exiting={FadeOut.duration(100)}
-								className="flex-row pb-0.5"
+								style={{ flexDirection: "row", paddingBottom: 2 }}
 							>
 								{!!chatActions?.length && (
 									<IconButton

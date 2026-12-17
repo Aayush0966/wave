@@ -6,7 +6,7 @@ import { useNow } from "@/hooks/useNow";
 import { describePresence, usePeerPresence } from "@/hooks/usePresence";
 import { useTypers } from "@/hooks/useTypers";
 
-/** The most specific thing we know: typing, recording, reading, open, away or last seen. */
+/** Typing or recording while it's happening, otherwise online or last seen. */
 export default function ChatPresence({
 	chatId,
 	senderId,
@@ -17,16 +17,14 @@ export default function ChatPresence({
 	peerUserId?: string;
 }) {
 	const now = useNow(15_000);
-	const activity = useChatStore((state) => {
+	const recording = useChatStore((state) => {
 		const people = state.activityByChat[chatId] ?? {};
-		let recording = false;
-		let viewing = false;
-		for (const [id, item] of Object.entries(people)) {
-			if (id === senderId || item.expiresAt < Date.now()) continue;
-			if (item.activity === "recording") recording = true;
-			else viewing = true;
-		}
-		return recording ? "recording" : viewing ? "viewing" : null;
+		return Object.entries(people).some(
+			([id, item]) =>
+				id !== senderId &&
+				item.expiresAt >= Date.now() &&
+				item.activity === "recording",
+		);
 	});
 	const connection = useChatStore((state) => state.connectionState);
 	const sync = useChatStore((state) => state.syncState[chatId]);
@@ -41,13 +39,11 @@ export default function ChatPresence({
 				? ["Connection restored. Retrying sync…", false]
 				: typers.length
 					? [`${typers.join(", ")} typing…`, true]
-					: activity === "recording"
+					: recording
 						? ["Recording a voice message…", true]
-						: activity === "viewing"
-							? ["In this chat", true]
-							: status
-								? [status.label, status.live]
-								: ["", false];
+						: status
+							? [status.label, status.live]
+							: ["", false];
 	return (
 		<View style={{ height: 16 }} accessibilityLiveRegion="polite">
 			{/* Keyed by label so each status change crossfades instead of snapping. */}

@@ -31,6 +31,7 @@ import HeartBurst from "./HeartBurst";
 import LocationBubble from "./LocationBubble";
 import MessageMedia from "./MessageMedia";
 import MessageReactions, { useReact } from "./MessageReactions";
+import MessageText from "./MessageText";
 import StickerImage from "./StickerImage";
 
 const REPLY_THRESHOLD = 56;
@@ -270,15 +271,13 @@ export function MessageBubble({
 					!!message.content &&
 					!isDrawing &&
 					!isLocation && (
-						<Text
-							variant="body"
+						<MessageText
+							content={message.content}
 							style={[
 								ownBubble && { color: colors.bubbleOwnForeground },
 								emojiOnly && { fontSize: 32, lineHeight: 43 },
 							]}
-						>
-							{message.content}
-						</Text>
+						/>
 					)
 				)}
 				<View className="mt-0.5 flex-row items-center justify-end gap-1 self-end">
