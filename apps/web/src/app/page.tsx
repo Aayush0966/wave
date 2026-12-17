@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import HorizonScene from "@/components/brand/HorizonScene";
-import WaveBackground from "@/components/brand/WaveBackground";
+import LandingWaves from "@/components/brand/LandingWaves";
 import WaveMark from "@/components/brand/WaveMark";
 import ThemeToggle from "@/components/ThemeToggle";
 
@@ -49,7 +49,7 @@ const features = [
 export default function LandingPage() {
 	return (
 		<div className="hz-paper relative isolate min-h-dvh overflow-x-hidden bg-surface text-ink">
-			<WaveBackground className="absolute inset-x-0 top-0 -z-10 h-[68rem] w-full lg:h-[min(100dvh,58rem)]" />
+			<LandingWaves className="absolute inset-x-0 top-0 -z-10 h-[68rem] w-full lg:h-[min(100dvh,58rem)]" />
 			<header className="mx-auto flex max-w-6xl items-center justify-between px-6 py-6">
 				<Link href="/" className="flex items-center gap-3">
 					<WaveMark className="w-12" />
