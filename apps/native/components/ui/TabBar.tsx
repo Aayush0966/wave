@@ -77,11 +77,13 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
 		<View
 			style={{
 				position: "absolute",
-				left: 0,
-				right: 0,
-				bottom: 0,
-				borderTopWidth: 0.5,
-				borderTopColor: colors.border,
+				left: 16,
+				right: 16,
+				bottom: (insets.bottom || 8) + 4,
+				borderRadius: 34,
+				borderWidth: 1,
+				borderColor: colors.border,
+				overflow: "hidden",
 			}}
 		>
 			<BlurView
@@ -95,7 +97,7 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
 			/>
 			<View
 				accessibilityRole="tablist"
-				style={{ flexDirection: "row", paddingBottom: insets.bottom || 8 }}
+				style={{ flexDirection: "row", paddingVertical: 6 }}
 				onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
 			>
 				<Animated.View
@@ -103,7 +105,7 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
 					style={[
 						{
 							position: "absolute",
-							top: 8,
+							top: 6,
 							left: 0,
 							width: slot,
 							alignItems: "center",
@@ -114,9 +116,9 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
 				>
 					<View
 						style={{
-							width: 56,
-							height: 32,
-							borderRadius: 16,
+							width: Math.max(0, slot - 8),
+							height: 54,
+							borderRadius: 27,
 							backgroundColor: colors.accentSoft,
 						}}
 					/>
@@ -142,7 +144,12 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
 									navigateToTab(route.key);
 								}
 							}}
-							style={{ flex: 1, alignItems: "center", paddingTop: 12 }}
+							style={{
+								flex: 1,
+								height: 54,
+								alignItems: "center",
+								justifyContent: "center",
+							}}
 						>
 							<View>
 								<Ionicons
@@ -155,7 +162,7 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
 							<Text
 								variant="meta"
 								tone={focused ? "accent" : "muted"}
-								className="mt-1.5"
+								className="mt-0.5"
 							>
 								{item.label}
 							</Text>
@@ -170,5 +177,5 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
 /** Height the tab bar covers, so scrolling lists can pad past it. */
 export function useTabBarSpace() {
 	const insets = useSafeAreaInsets();
-	return 62 + (insets.bottom || 8);
+	return 72 + (insets.bottom || 8);
 }

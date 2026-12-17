@@ -27,10 +27,10 @@ export function EmptyState({
 				paddingVertical: 56,
 			}}
 		>
-			<View className="mb-4 h-14 w-14 items-center justify-center rounded-full bg-accent-soft">
-				<Ionicons name={icon} size={24} color={colors.accentInk} />
+			<View className="mb-5 h-[104px] w-[84px] items-center justify-end rounded-t-[42px] rounded-b-[18px] bg-accent-soft pb-7">
+				<Ionicons name={icon} size={30} color={colors.accentInk} />
 			</View>
-			<Text variant="heading" className="text-center">
+			<Text variant="title" className="text-center">
 				{title}
 			</Text>
 			{description && (

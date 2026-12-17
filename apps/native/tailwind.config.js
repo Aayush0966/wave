@@ -32,11 +32,11 @@ export const theme = {
 			warning: token("warning"),
 		},
 		fontFamily: {
-			sans: ["Inter_400Regular"],
-			medium: ["Inter_500Medium"],
-			semibold: ["Inter_600SemiBold"],
-			display: ["Sora_600SemiBold"],
-			"display-bold": ["Sora_700Bold"],
+			sans: ["InstrumentSans_400Regular"],
+			medium: ["InstrumentSans_500Medium"],
+			semibold: ["InstrumentSans_600SemiBold"],
+			display: ["InstrumentSerif_400Regular"],
+			"display-bold": ["InstrumentSerif_400Regular"],
 		},
 		borderRadius: {
 			sm: "6px",

@@ -67,7 +67,11 @@ export default function ChatHeader({
 			>
 				<Avatar name={name} image={image} size="sm" online={online} />
 				<View className="min-w-0 flex-1">
-					<Text variant="heading" numberOfLines={1}>
+					<Text
+						variant="title"
+						numberOfLines={1}
+						className="text-[22px] leading-[26px]"
+					>
 						{name}
 					</Text>
 					{senderId ? (
