@@ -52,7 +52,7 @@ export const TextField = forwardRef<
 						setFocused(false);
 						onBlur?.(event);
 					}}
-					className={`h-[52px] rounded-md bg-surface px-4 font-sans text-base text-foreground ${error ? "border-2 border-danger" : focused ? "border-2 border-accent" : "border border-border"}`}
+					className={`h-[54px] rounded-[20px] bg-surface px-5 font-sans text-base text-foreground ${error ? "border-2 border-danger" : focused ? "border-2 border-accent" : "border border-border"}`}
 					{...props}
 					secureTextEntry={secureTextEntry && !passwordVisible}
 					style={passwordToggle ? [style, { paddingEnd: 56 }] : style}

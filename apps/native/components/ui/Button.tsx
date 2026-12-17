@@ -39,7 +39,7 @@ export function Button({
 			style={{ opacity: disabled && !pending ? 0.45 : 1 }}
 		>
 			<View
-				className={`flex-row items-center justify-center gap-2 rounded-md ${compact ? "h-10 px-4" : "h-[52px] px-5"} ${style.box}`}
+				className={`flex-row items-center justify-center gap-2 rounded-full ${compact ? "h-10 px-4" : "h-[52px] px-5"} ${style.box}`}
 			>
 				{pending && (
 					<ActivityIndicator
