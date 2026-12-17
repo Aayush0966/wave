@@ -38,7 +38,7 @@ export default function LogoutButton({
 			type="button"
 			disabled={pending}
 			onClick={handleLogout}
-			className={`flex cursor-pointer items-center justify-center rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-50 ${variant === "rail" ? "flex-col gap-1.5 px-3 py-2 text-silver hover:bg-white/5 hover:text-white" : "gap-2 px-3 py-2 text-red-600 text-sm hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/20"}`}
+			className={`flex cursor-pointer items-center justify-center rounded-2xl outline-none transition-colors focus-visible:ring-2 focus-visible:ring-gold-bright disabled:opacity-50 ${variant === "rail" ? "flex-col gap-1 px-2 py-2 text-muted-ink hover:bg-raised hover:text-terra" : "gap-2 px-4 py-2 text-sm text-terra hover:bg-terra/10"}`}
 		>
 			<LogOut size={variant === "rail" ? 21 : 16} />
 			<span className={variant === "rail" ? "text-[10px]" : ""}>

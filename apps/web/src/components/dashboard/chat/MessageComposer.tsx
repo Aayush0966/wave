@@ -53,7 +53,7 @@ function AttachmentPreview({
 		return () => URL.revokeObjectURL(url);
 	}, [asset]);
 	return (
-		<li className="relative flex shrink-0 items-center gap-2 rounded-xl bg-gray-100 p-2 pr-10 dark:bg-gray-800">
+		<li className="relative flex shrink-0 animate-pop items-center gap-2 rounded-2xl bg-raised p-2 pr-10">
 			{preview &&
 				(asset.type.startsWith("image/") ? (
 					<img
@@ -78,7 +78,7 @@ function AttachmentPreview({
 				disabled={disabled}
 				aria-label={`Remove ${asset.name}`}
 				onClick={onRemove}
-				className="absolute top-1 right-1 rounded-full p-1.5 hover:bg-gray-200 dark:hover:bg-gray-700"
+				className="absolute top-1 right-1 rounded-full p-1.5 hover:bg-raised"
 			>
 				<X size={16} />
 			</button>
@@ -138,12 +138,25 @@ const MessageComposer = ({
 	const [error, setError] = useState<string | null>(null);
 	const [emojiOpen, setEmojiOpen] = useState(false);
 	const [cameraOpen, setCameraOpen] = useState(false);
+	const [dragging, setDragging] = useState(false);
 	const selectFiles = (files: Attachment[]) => {
 		const selected = files.map((asset) => ({ asset, id: crypto.randomUUID() }));
 		setAttachments((current) => [...current, ...selected]);
 		setError(null);
 	};
 	const selectFile = (file: Attachment) => selectFiles([file]);
+	const acceptFiles = (files: File[]) => {
+		const accepted: File[] = [];
+		for (const file of files) {
+			const validation = validateMedia(file);
+			if (validation) toast.error(`${file.name} — ${validation}`);
+			else accepted.push(file);
+		}
+		if (accepted.length) {
+			selectFiles(accepted);
+			setEmojiOpen(false);
+		}
+	};
 	const voice = useVoiceRecording(
 		startBrowserVoiceRecording,
 		selectFile,
@@ -331,7 +344,32 @@ const MessageComposer = ({
 	};
 
 	return (
-		<div className="w-full shrink-0 px-3 py-3 sm:px-6">
+		// biome-ignore lint/a11y/noStaticElementInteractions: drop target; the attach button is the keyboard path.
+		<div
+			className={`w-full shrink-0 rounded-[32px] px-3 py-3 transition-colors sm:px-6 ${dragging ? "bg-raised outline-dashed outline-2 outline-gold-bright -outline-offset-4" : ""}`}
+			onDragOver={(event) => {
+				if (!event.dataTransfer.types.includes("Files")) return;
+				event.preventDefault();
+				setDragging(!(blocked || sending || edit || recording));
+			}}
+			onDragLeave={(event) => {
+				if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+					setDragging(false);
+			}}
+			onDrop={(event) => {
+				if (!event.dataTransfer.types.includes("Files")) return;
+				event.preventDefault();
+				setDragging(false);
+				if (blocked || sending || edit || recording) return;
+				acceptFiles(Array.from(event.dataTransfer.files));
+			}}
+			onKeyDown={(event) => {
+				if (event.key !== "Escape" || sending || !(reply || edit)) return;
+				const store = useChatStore.getState();
+				if (edit) store.setEditDraft(chatId, null);
+				else store.setReplyDraft(chatId, null);
+			}}
+		>
 			{blocked && (
 				<p
 					role="status"
@@ -343,7 +381,7 @@ const MessageComposer = ({
 				</p>
 			)}
 			{(reply || edit) && (
-				<div className="mb-2 flex items-center justify-between gap-3 rounded-xl border-emerald-500 border-l-2 bg-gray-100 p-3 text-sm dark:bg-gray-800">
+				<div className="mb-2 flex animate-rise items-center justify-between gap-3 rounded-2xl border-gold-bright border-l-2 bg-raised p-3 text-sm">
 					<div className="min-w-0">
 						<p className="font-medium">
 							{edit ? "Editing message" : "Replying to message"}
@@ -452,13 +490,13 @@ const MessageComposer = ({
 				/>
 			)}
 			{recording ? (
-				<div className="flex min-h-14 items-center gap-3 rounded-2xl border border-gray-200 bg-gray-50 px-3 dark:border-gray-700 dark:bg-gray-900">
+				<div className="flex min-h-14 animate-rise items-center gap-3 rounded-full border border-line bg-card px-3 shadow-soft">
 					<button
 						type="button"
 						aria-label="Discard recording"
 						disabled={voice.state !== "recording"}
 						onClick={voice.cancel}
-						className="rounded-full p-2 text-gray-500 hover:bg-gray-200 disabled:opacity-50 dark:hover:bg-gray-800"
+						className="rounded-full p-2 text-muted-ink transition-all hover:bg-raised hover:text-gold-ink active:scale-90 disabled:opacity-50"
 					>
 						<Trash2 size={18} />
 					</button>
@@ -467,7 +505,7 @@ const MessageComposer = ({
 							<span className="text-sm tabular-nums">
 								{voiceTime(voice.meter.seconds)}
 							</span>
-							<div className="w-36 max-w-full text-red-500">
+							<div className="w-36 max-w-full text-terra">
 								<WaveBars levels={voice.meter.levels} progress={1} />
 							</div>
 						</div>
@@ -483,7 +521,7 @@ const MessageComposer = ({
 						aria-label="Stop recording"
 						disabled={voice.state !== "recording"}
 						onClick={() => void voice.stop()}
-						className="rounded-full bg-red-600 p-2 text-white hover:bg-red-700 disabled:opacity-50"
+						className="rounded-full bg-terra p-2.5 text-surface transition-transform hover:scale-110 disabled:opacity-50"
 					>
 						<Square size={18} />
 					</button>
@@ -491,7 +529,7 @@ const MessageComposer = ({
 			) : (
 				<form
 					onSubmit={handleSubmit}
-					className="flex w-full items-center gap-2 rounded-2xl border border-gray-200 bg-gray-50 px-3 py-2 shadow-sm dark:border-gray-700 dark:bg-gray-900"
+					className="flex w-full items-center gap-1 rounded-full border border-line bg-card px-2.5 py-1.5 shadow-soft transition-all focus-within:border-gold-bright/60 focus-within:shadow-float sm:gap-2"
 				>
 					<input
 						ref={fileRef}
@@ -502,16 +540,7 @@ const MessageComposer = ({
 						onChange={(event) => {
 							const files = Array.from(event.currentTarget.files ?? []);
 							event.currentTarget.value = "";
-							const accepted: File[] = [];
-							for (const file of files) {
-								const validation = validateMedia(file);
-								if (validation) toast.error(`${file.name} — ${validation}`);
-								else accepted.push(file);
-							}
-							if (accepted.length) {
-								selectFiles(accepted);
-								setEmojiOpen(false);
-							}
+							acceptFiles(files);
 						}}
 					/>
 					<button
@@ -523,7 +552,7 @@ const MessageComposer = ({
 							pausePlayingVoice();
 							setCameraOpen(true);
 						}}
-						className="rounded-full p-2 text-gray-500 hover:bg-gray-200 disabled:opacity-50 dark:hover:bg-gray-800"
+						className="rounded-full p-2 text-muted-ink transition-all hover:bg-raised hover:text-gold-ink active:scale-90 disabled:opacity-50"
 					>
 						<Camera size={20} />
 					</button>
@@ -539,7 +568,7 @@ const MessageComposer = ({
 								fileRef.current.click();
 							}
 						}}
-						className="rounded-full p-2 text-gray-500 hover:bg-gray-200 disabled:opacity-50 dark:hover:bg-gray-800"
+						className="rounded-full p-2 text-muted-ink transition-all hover:bg-raised hover:text-gold-ink active:scale-90 disabled:opacity-50"
 					>
 						<Paperclip size={20} />
 					</button>
@@ -553,7 +582,7 @@ const MessageComposer = ({
 								: "Open emoji and GIF picker"
 						}
 						onClick={() => setEmojiOpen(!emojiOpen)}
-						className="rounded-full p-2 text-gray-500 hover:bg-gray-200 disabled:opacity-50 dark:hover:bg-gray-800"
+						className="rounded-full p-2 text-muted-ink transition-all hover:bg-raised hover:text-gold-ink active:scale-90 disabled:opacity-50"
 					>
 						<Smile size={20} />
 					</button>
@@ -567,7 +596,7 @@ const MessageComposer = ({
 						disabled={sending || blocked}
 						maxLength={MAX_MESSAGE_LENGTH}
 						autoComplete="off"
-						className="h-10 min-w-0 flex-1 bg-transparent px-2 text-sm outline-none dark:text-white"
+						className="h-10 min-w-0 flex-1 bg-transparent px-2 text-ink text-sm outline-none placeholder:text-muted-ink"
 						placeholder={
 							edit
 								? "Edit message…"
@@ -586,7 +615,7 @@ const MessageComposer = ({
 								pausePlayingVoice();
 								void voice.start();
 							}}
-							className="rounded-full p-2 text-emerald-600 hover:bg-emerald-600/10 disabled:opacity-50 dark:text-emerald-400"
+							className="hz-button animate-pop rounded-full p-2.5 disabled:opacity-50"
 						>
 							<Mic size={20} />
 						</button>
@@ -599,7 +628,7 @@ const MessageComposer = ({
 								(!content.trim() && (!!edit || !hasAttachments))
 							}
 							aria-label={sending ? "Sending message" : "Send message"}
-							className="rounded-full bg-emerald-600 p-2 text-white hover:bg-emerald-700 disabled:opacity-50"
+							className="hz-button animate-pop rounded-full p-2.5 disabled:opacity-50"
 						>
 							{sending ? (
 								<span className="text-xs">Sending…</span>

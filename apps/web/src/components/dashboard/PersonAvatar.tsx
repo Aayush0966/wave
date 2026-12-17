@@ -27,7 +27,7 @@ export default function PersonAvatar({
 		<span
 			aria-hidden="true"
 			className={cn(
-				"flex size-10 shrink-0 items-center justify-center rounded-full bg-emerald-50 font-medium text-emerald-700 text-sm dark:bg-emerald-950/50 dark:text-emerald-300",
+				"hz-own flex size-10 shrink-0 items-center justify-center rounded-full font-medium text-sm",
 				className,
 			)}
 		>

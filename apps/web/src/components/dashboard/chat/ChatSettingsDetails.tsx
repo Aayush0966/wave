@@ -360,7 +360,7 @@ export default function ChatSettingsDetails({
 						restoreFocus();
 					}}
 					aria-describedby={undefined}
-					className="fixed top-1/2 left-1/2 z-50 max-h-[85dvh] w-[calc(100%_-_2rem)] max-w-2xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-gray-200 bg-white p-4 text-night-800 shadow-xl outline-none sm:p-6 dark:border-gray-700 dark:bg-background-secondary dark:text-text-primary"
+					className="fixed top-1/2 left-1/2 z-50 max-h-[85dvh] w-[calc(100%_-_2rem)] max-w-2xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-line bg-card p-4 text-ink shadow-xl outline-none sm:p-6"
 				>
 					<div className="mb-4 flex items-center justify-between gap-3">
 						<Dialog.Title className="font-semibold text-lg">
