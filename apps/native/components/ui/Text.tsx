@@ -1,8 +1,8 @@
 import { Text as NativeText, type TextProps } from "react-native";
 
 const variants = {
-	display: "font-display-bold text-[30px] leading-[36px] tracking-tight",
-	title: "font-display text-xl leading-7",
+	display: "font-display-bold text-[42px] leading-[46px]",
+	title: "font-display text-[26px] leading-[31px]",
 	heading: "font-semibold text-base leading-6",
 	body: "font-sans text-base leading-6",
 	label: "font-medium text-sm leading-5",

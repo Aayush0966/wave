@@ -15,9 +15,17 @@ import VoicePlayer from "./VoicePlayer";
 type MessageProps = {
 	message: MessageFull;
 	currentUserId: string;
+	/** Joined to the previous / next message from the same sender. */
+	joinedTop?: boolean;
+	joinedBottom?: boolean;
 };
 
-const Message = ({ message, currentUserId }: MessageProps) => {
+const Message = ({
+	message,
+	currentUserId,
+	joinedTop = false,
+	joinedBottom = false,
+}: MessageProps) => {
 	const replyHidden = useChatStore(
 		(state) => !!state.hiddenMessageIds[message.replyToId ?? ""],
 	);
@@ -42,8 +50,8 @@ const Message = ({ message, currentUserId }: MessageProps) => {
 	const isOwnMessage = message.senderId === currentUserId;
 	const photoCaption = isPhoto && !!message.content?.trim();
 	const bubbleColor = isOwnMessage
-		? "rounded-br-md bg-emerald-600 text-white"
-		: "rounded-bl-md bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-white";
+		? `hz-own rounded-br-md shadow-soft ${joinedTop ? "rounded-tr-md" : ""}`
+		: `rounded-bl-md border border-line bg-their text-ink ${joinedTop ? "rounded-tl-md" : ""}`;
 	const seen = message.seenBy.some(
 		(receipt) => receipt.chatParticipantId !== message.senderId,
 	);
@@ -56,12 +64,12 @@ const Message = ({ message, currentUserId }: MessageProps) => {
 			className: string;
 		}
 	> = {
-		PENDING: { label: "Pending", icon: Clock3, className: "text-emerald-100" },
-		SENT: { label: "Sent", icon: Check, className: "text-emerald-100" },
+		PENDING: { label: "Pending", icon: Clock3, className: "text-own-text/70" },
+		SENT: { label: "Sent", icon: Check, className: "text-own-text/70" },
 		DELIVERED: {
 			label: "Delivered",
 			icon: CheckCheck,
-			className: "text-emerald-100",
+			className: "text-own-text/70",
 		},
 	};
 
@@ -117,8 +125,8 @@ const Message = ({ message, currentUserId }: MessageProps) => {
 					}}
 					className={
 						unframed
-							? "w-full text-gray-900 dark:text-white"
-							: `w-full rounded-2xl px-4 py-3 shadow-sm ${bubbleColor}`
+							? "w-full text-ink"
+							: `w-full rounded-[22px] px-4 py-2.5 ${bubbleColor}`
 					}
 				>
 					{isUnsent ? (
@@ -231,7 +239,7 @@ const Message = ({ message, currentUserId }: MessageProps) => {
 								message.content &&
 								message.messageType !== "LOCATION" && (
 									<p
-										className={`wrap-break-word whitespace-pre-wrap ${emojiOnly ? "text-4xl leading-relaxed" : "text-sm leading-relaxed"}`}
+										className={`wrap-break-word whitespace-pre-wrap ${emojiOnly ? "text-4xl leading-relaxed" : "text-[15px] leading-relaxed"}`}
 									>
 										{message.content}
 									</p>
@@ -248,7 +256,7 @@ const Message = ({ message, currentUserId }: MessageProps) => {
 						<div
 							className={
 								photoCaption
-									? `mt-1 max-w-full rounded-2xl px-4 py-2 shadow-sm ${bubbleColor}`
+									? `mt-1 max-w-full rounded-[22px] px-4 py-2 ${bubbleColor}`
 									: undefined
 							}
 						>
@@ -258,7 +266,7 @@ const Message = ({ message, currentUserId }: MessageProps) => {
 								</p>
 							)}
 							<div
-								className={`mt-1 flex items-center justify-end gap-1 text-[11px] ${isOwnMessage && (!unframed || photoCaption) ? "text-emerald-100" : "text-gray-500 dark:text-gray-400"}`}
+								className={`mt-1 flex items-center justify-end gap-1 text-[11px] ${joinedBottom && !message.editedAt && message.messageStatus !== "PENDING" ? "hidden" : ""} ${isOwnMessage && (!unframed || photoCaption) ? "text-own-text/70" : "text-gray-500 dark:text-gray-400"}`}
 							>
 								{message.editedAt && (
 									<span

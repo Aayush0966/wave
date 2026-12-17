@@ -1,8 +1,3 @@
-import { Inter_400Regular } from "@expo-google-fonts/inter/400Regular";
-import { Inter_500Medium } from "@expo-google-fonts/inter/500Medium";
-import { Inter_600SemiBold } from "@expo-google-fonts/inter/600SemiBold";
-import { Sora_600SemiBold } from "@expo-google-fonts/sora/600SemiBold";
-import { Sora_700Bold } from "@expo-google-fonts/sora/700Bold";
 import { useFonts } from "expo-font";
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect, useState } from "react";
@@ -24,11 +19,10 @@ const waitForSession = () => {
 
 export function useAppStartup() {
 	const [, fontError] = useFonts({
-		Inter_400Regular,
-		Inter_500Medium,
-		Inter_600SemiBold,
-		Sora_600SemiBold,
-		Sora_700Bold,
+		InstrumentSans_400Regular: require("../assets/fonts/InstrumentSans_400Regular.ttf"),
+		InstrumentSans_500Medium: require("../assets/fonts/InstrumentSans_500Medium.ttf"),
+		InstrumentSans_600SemiBold: require("../assets/fonts/InstrumentSans_600SemiBold.ttf"),
+		InstrumentSerif_400Regular: require("../assets/fonts/InstrumentSerif_400Regular.ttf"),
 	});
 	const [preferencesReady, setPreferencesReady] = useState(false);
 	const [wait, setWait] = useState(waitForSession);

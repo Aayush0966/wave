@@ -1,17 +1,19 @@
 "use client";
-import { icons } from "@wave/ui";
 import {
 	BarChart3,
+	Command,
 	MessageCircle,
 	Settings,
 	UserRound,
 	UsersRound,
 } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
+import WaveMark from "./brand/WaveMark";
+import { openCommandPalette } from "./dashboard/CommandPalette";
 import LogoutButton from "./LogoutButton";
+import ThemeToggle from "./ThemeToggle";
 
 const items = [
 	{ label: "Chats", icon: MessageCircle, route: "/dashboard/chat" },
@@ -28,20 +30,51 @@ function NavigationLinks({
 	mobile?: boolean;
 	pathname?: string;
 }) {
-	return items.map(({ route, label, icon: Icon }) => {
-		const active = pathname === route || pathname.startsWith(`${route}/`);
-		return (
-			<Link
-				key={route}
-				href={route}
-				aria-current={active ? "page" : undefined}
-				className={`flex flex-col items-center justify-center gap-1 rounded-xl px-2 py-2.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-emerald-500 ${mobile ? "min-w-0 flex-1" : "w-16"} ${active ? "bg-emerald-500/10 text-emerald-400" : mobile ? "text-gray-500 hover:bg-gray-100 dark:text-text-secondary dark:hover:bg-background-tertiary" : "text-silver hover:bg-white/5 hover:text-white"}`}
-			>
-				<Icon size={mobile ? 20 : 22} aria-hidden="true" />
-				<span className="text-[10px]">{label}</span>
-			</Link>
-		);
-	});
+	const index = items.findIndex(
+		({ route }) => pathname === route || pathname.startsWith(`${route}/`),
+	);
+	return (
+		<div
+			className={
+				mobile ? "relative flex w-full" : "relative flex flex-col gap-2"
+			}
+		>
+			{index >= 0 && (
+				<span
+					aria-hidden="true"
+					className="hz-own absolute rounded-2xl shadow-soft transition-transform duration-500 ease-[cubic-bezier(0.34,1.3,0.64,1)]"
+					style={
+						mobile
+							? {
+									top: 4,
+									bottom: 4,
+									left: 0,
+									width: `${100 / items.length}%`,
+									transform: `translateX(${index * 100}%)`,
+								}
+							: {
+									top: 0,
+									left: 0,
+									width: "4rem",
+									height: "3.75rem",
+									transform: `translateY(${index * 4.25}rem)`,
+								}
+					}
+				/>
+			)}
+			{items.map(({ route, label, icon: Icon }, i) => (
+				<Link
+					key={route}
+					href={route}
+					aria-current={i === index ? "page" : undefined}
+					className={`relative flex flex-col items-center justify-center gap-1 rounded-2xl outline-none transition-colors duration-300 focus-visible:ring-2 focus-visible:ring-gold-bright ${mobile ? "min-w-0 flex-1 py-2.5" : "h-15 w-16"} ${i === index ? "text-own-text" : "text-muted-ink hover:bg-raised hover:text-ink"}`}
+				>
+					<Icon size={mobile ? 20 : 21} aria-hidden="true" />
+					<span className="text-[10px]">{label}</span>
+				</Link>
+			))}
+		</div>
+	);
 }
 function ActiveNavigationLinks({ mobile = false }: { mobile?: boolean }) {
 	const pathname = usePathname();
@@ -50,26 +83,30 @@ function ActiveNavigationLinks({ mobile = false }: { mobile?: boolean }) {
 
 export default function Sidebar() {
 	return (
-		<aside className="hidden h-full w-20 shrink-0 flex-col items-center py-3 lg:flex">
+		<aside className="hidden h-full w-20 shrink-0 flex-col items-center rounded-[28px] border border-line bg-surface py-5 lg:flex">
 			<Link
 				href="/dashboard/chat"
 				aria-label="Wave messages"
-				className="mb-7 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+				className="mb-7 rounded-lg text-ink outline-none transition-transform duration-500 hover:-rotate-6 hover:scale-110 focus-visible:ring-2 focus-visible:ring-gold-bright"
 			>
-				<Image
-					src={icons.lightLogo}
-					width={52}
-					height={52}
-					alt=""
-					className="object-contain"
-				/>
+				<WaveMark className="w-12" />
 			</Link>
-			<nav aria-label="Main navigation" className="flex flex-col gap-2">
+			<nav aria-label="Main navigation">
 				<Suspense fallback={<NavigationLinks />}>
 					<ActiveNavigationLinks />
 				</Suspense>
 			</nav>
-			<div className="mt-auto pt-5">
+			<div className="mt-auto flex flex-col items-center gap-1 pt-4">
+				<button
+					type="button"
+					aria-label="Open command menu"
+					title="Search and jump (Ctrl/⌘ K)"
+					onClick={openCommandPalette}
+					className="flex size-11 items-center justify-center rounded-2xl text-muted-ink outline-none transition-colors hover:bg-raised hover:text-ink focus-visible:ring-2 focus-visible:ring-gold-bright"
+				>
+					<Command size={19} aria-hidden="true" />
+				</button>
+				<ThemeToggle />
 				<LogoutButton />
 			</div>
 		</aside>
@@ -79,7 +116,7 @@ export function MobileNavigation() {
 	return (
 		<nav
 			aria-label="Main navigation"
-			className="flex shrink-0 items-center border-gray-200 border-t bg-white px-1 pb-[env(safe-area-inset-bottom)] lg:hidden dark:border-gray-700 dark:bg-background-secondary"
+			className="flex shrink-0 items-center border-line border-t bg-surface px-1 pb-[env(safe-area-inset-bottom)] lg:hidden"
 		>
 			<Suspense fallback={<NavigationLinks mobile />}>
 				<ActiveNavigationLinks mobile />

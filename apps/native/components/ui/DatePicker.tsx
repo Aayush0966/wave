@@ -211,64 +211,69 @@ export function DatePicker({
 			<Animated.View
 				key={month.toISOString()}
 				entering={FadeIn.duration(180).easing(Easing.out(Easing.cubic))}
-				className="flex-row flex-wrap"
 			>
-				{days.map((day, index) => {
-					if (!day)
+				<View className="flex-row flex-wrap">
+					{days.map((day, index) => {
+						if (!day)
+							return (
+								<View
+									key={`blank-${index}`}
+									style={{ width: "14.28%", height: 42 }}
+								/>
+							);
+						const selected =
+							hasSelection && startOfDay(value).getTime() === day.getTime();
+						const isToday = today.getTime() === day.getTime();
+						const enabled = allowed(day);
 						return (
-							<View
-								key={`blank-${index}`}
-								style={{ width: "14.28%", height: 42 }}
-							/>
-						);
-					const selected =
-						hasSelection && startOfDay(value).getTime() === day.getTime();
-					const isToday = today.getTime() === day.getTime();
-					const enabled = allowed(day);
-					return (
-						<Pressable
-							key={day.toISOString()}
-							accessibilityRole="button"
-							accessibilityLabel={day.toLocaleDateString([], {
-								weekday: "long",
-								month: "long",
-								day: "numeric",
-							})}
-							accessibilityState={{ selected, disabled: !enabled }}
-							disabled={!enabled}
-							onPress={() => pickDay(day)}
-							style={{
-								width: "14.28%",
-								height: 42,
-								alignItems: "center",
-								justifyContent: "center",
-							}}
-						>
-							<View
+							<Pressable
+								key={day.toISOString()}
+								accessibilityRole="button"
+								accessibilityLabel={day.toLocaleDateString([], {
+									weekday: "long",
+									month: "long",
+									day: "numeric",
+								})}
+								accessibilityState={{ selected, disabled: !enabled }}
+								disabled={!enabled}
+								onPress={() => pickDay(day)}
 								style={{
-									width: 38,
-									height: 38,
-									borderRadius: 19,
+									width: "14.28%",
+									height: 42,
 									alignItems: "center",
 									justifyContent: "center",
-									backgroundColor: selected ? colors.bubbleOwn : "transparent",
-									borderWidth: isToday && !selected ? 1 : 0,
-									borderColor: colors.accent,
-									opacity: enabled ? 1 : 0.28,
 								}}
 							>
-								<Text
-									variant="label"
-									style={
-										selected ? { color: colors.bubbleOwnForeground } : undefined
-									}
+								<View
+									style={{
+										width: 38,
+										height: 38,
+										borderRadius: 19,
+										alignItems: "center",
+										justifyContent: "center",
+										backgroundColor: selected
+											? colors.bubbleOwn
+											: "transparent",
+										borderWidth: isToday && !selected ? 1 : 0,
+										borderColor: colors.accent,
+										opacity: enabled ? 1 : 0.28,
+									}}
 								>
-									{day.getDate()}
-								</Text>
-							</View>
-						</Pressable>
-					);
-				})}
+									<Text
+										variant="label"
+										style={
+											selected
+												? { color: colors.bubbleOwnForeground }
+												: undefined
+										}
+									>
+										{day.getDate()}
+									</Text>
+								</View>
+							</Pressable>
+						);
+					})}
+				</View>
 			</Animated.View>
 			{withTime && <TimeRow value={value} min={min} onChange={setTime} />}
 		</View>
