@@ -382,12 +382,11 @@ export async function initLogger() {
 	}
 	try {
 		const Constants = (await import("expo-constants")).default;
-		const Updates = await import("expo-updates");
 		const Application = await import("expo-application");
 		logInfo(
 			"app",
 			"Wave started",
-			`version ${Constants.expoConfig?.version ?? "?"} (build ${Application.nativeBuildVersion ?? "?"}), runtime ${String(Updates.runtimeVersion ?? "?")}, channel ${Updates.channel ?? "?"}, updates ${Updates.isEnabled ? "enabled" : "disabled"}, embedded launch ${Updates.isEmbeddedLaunch ? "yes" : "no"}, update ${Updates.updateId ? Updates.updateId.slice(0, 8) : "none"}`,
+			`version ${Constants.expoConfig?.version ?? "?"} (build ${Application.nativeBuildVersion ?? "?"})`,
 		);
 	} catch {
 		logInfo("app", "Wave started");
