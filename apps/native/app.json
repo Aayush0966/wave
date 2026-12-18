@@ -148,16 +148,6 @@
       "eas": {
         "projectId": "1d520567-3743-42bc-a1d2-5ae7ddc6c119"
       }
-    },
-    "owner": "aayushx6999",
-    "runtimeVersion": "1.0.6",
-    "updates": {
-      "checkAutomatically": "NEVER",
-      "fallbackToCacheTimeout": 0,
-      "url": "https://u.expo.dev/1d520567-3743-42bc-a1d2-5ae7ddc6c119",
-      "requestHeaders": {
-        "expo-channel-name": "production"
-      }
     }
   }
 }
