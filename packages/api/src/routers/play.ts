@@ -10,9 +10,8 @@ import {
 } from "@wave/db/schemas/chat-play";
 import { after } from "next/server";
 import { z } from "zod";
-import { requireChatCanSend } from "../chat-access";
+import { activePair } from "../chat-access";
 import { broadcast, chatChannel } from "../chat-events";
-import type { Context } from "../context";
 import {
 	announceMessage,
 	logExpoPushReceipts,
@@ -23,21 +22,6 @@ import { protectedProcedure, router } from "../trpc";
 const chat = z.object({ chatId: z.string().min(1) });
 const roundInput = chat.extend({ roundId: z.uuid() });
 const drawingOrder = [{ createdAt: "desc" }, { id: "desc" }] as const;
-
-async function activePair(ctx: Context, chatId: string) {
-	const own = await requireChatCanSend(ctx, chatId);
-	const participants = await prisma.chatParticipant.findMany({
-		where: { chatId, removedAt: null, chat: { deletedAt: null } },
-		select: { id: true, userId: true },
-	});
-	const peer = participants.find((participant) => participant.id !== own.id);
-	if (participants.length !== 2 || own.removedAt || !peer)
-		throw new TRPCError({
-			code: "NOT_FOUND",
-			message: "This feature needs an active one-to-one chat.",
-		});
-	return { own, peer };
-}
 
 const prompts = [
 	"alarm clock",

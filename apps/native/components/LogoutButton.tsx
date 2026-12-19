@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { authClient } from "@/lib/auth-client";
 import { releaseLocationDevice } from "@/lib/live-location";
 import { resetOutbox } from "@/lib/message-outbox";
+import { widget } from "@/lib/photo-widget";
 import { pusherClient } from "@/lib/pusher-client";
 import { queryClient } from "@/lib/query-client";
 import { toast } from "@/lib/toast";
@@ -21,6 +22,7 @@ export default function LogoutButton() {
 				toast.error("Could not sign out. Please try again.");
 				return;
 			}
+			await widget?.select(null, null).catch(() => {});
 			resetOutbox();
 			pusherClient.disconnect();
 			queryClient.clear();

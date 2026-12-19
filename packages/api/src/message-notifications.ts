@@ -37,6 +37,7 @@ export type PushDispatchItem = {
 	/** Unread total for the app icon. */
 	badge?: number;
 	channelId?: string;
+	silent?: boolean;
 	ttl?: number;
 };
 
@@ -79,17 +80,23 @@ export async function sendExpoPush(
 				}),
 			},
 			body: JSON.stringify(
-				batch.map(({ token, title, body, data, badge, channelId, ttl }) => ({
-					to: token,
-					title,
-					body,
-					...(badge !== undefined && { badge }),
-					sound: "default",
-					priority: "high",
-					ttl: ttl ?? 2419200,
-					channelId: channelId ?? "messages",
-					data,
-				})),
+				batch.map(
+					({ token, title, body, data, badge, channelId, ttl, silent }) => ({
+						to: token,
+						priority: "high",
+						ttl: ttl ?? 2419200,
+						...(silent
+							? {}
+							: {
+									title,
+									body,
+									...(badge !== undefined && { badge }),
+									sound: "default",
+									channelId: channelId ?? "messages",
+								}),
+						data,
+					}),
+				),
 			),
 		};
 		const post = () =>
