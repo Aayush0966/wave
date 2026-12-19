@@ -37,6 +37,8 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           OBJECT_KEY: ${{ inputs.object_key }}
+          AWS_REGION: auto
+          AWS_DEFAULT_REGION: auto
         run: |
-          aws s3 cp "$OBJECT_KEY" "s3://wave-apk/$OBJECT_KEY" --endpoint-url https://3842aea42088c5553e7d8ea9e349c545.r2.cloudflarestorage.com --content-type application/vnd.android.package-archive --no-progress
+          aws s3 cp "$OBJECT_KEY" "s3://wave-apk/$OBJECT_KEY" --endpoint-url https://3842aea42088c5553e7d8ea9e349c545.r2.cloudflarestorage.com --content-type application/vnd.android.package-archive --cache-control "no-cache" --no-progress
           echo "Uploaded https://dl.lowkeybuilds.dev/$OBJECT_KEY"
