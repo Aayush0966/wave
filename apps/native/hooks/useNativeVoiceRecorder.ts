@@ -22,6 +22,8 @@ export function useNativeVoiceRecorder() {
 			const browser = await startBrowserVoiceRecording();
 			return {
 				cancel: browser.cancel,
+				pause: browser.pause,
+				resume: browser.resume,
 				getLevel: browser.getLevel,
 				stop: async () => {
 					const file = await browser.stop();
@@ -42,9 +44,16 @@ export function useNativeVoiceRecorder() {
 			throw new Error(
 				"Allow microphone access in Settings to record a voice message.",
 			);
+		// Android prepares its MediaRecorder directly. Only iOS needs a session switch.
 		const resetAudioMode = () =>
-			setAudioModeAsync({ allowsRecording: false }).catch(() => {});
-		await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+			Platform.OS === "ios"
+				? setAudioModeAsync({ allowsRecording: false }).catch(() => {})
+				: undefined;
+		if (Platform.OS === "ios")
+			await setAudioModeAsync({
+				allowsRecording: true,
+				playsInSilentMode: true,
+			});
 		try {
 			await recorder.prepareToRecordAsync();
 			recorder.record();
@@ -53,7 +62,9 @@ export function useNativeVoiceRecorder() {
 			throw error;
 		}
 		const samples: number[] = [];
-		const started = Date.now();
+		let started = performance.now();
+		let elapsed = 0;
+		let paused = false;
 		const stop = async () => {
 			try {
 				await recorder.stop();
@@ -63,6 +74,16 @@ export function useNativeVoiceRecorder() {
 			}
 		};
 		return {
+			pause: () => {
+				recorder.pause();
+				elapsed += performance.now() - started;
+				paused = true;
+			},
+			resume: () => {
+				recorder.record();
+				started = performance.now();
+				paused = false;
+			},
 			getLevel: () => {
 				const db = recorder.getStatus().metering ?? -160;
 				const level = Number.isFinite(db)
@@ -73,7 +94,8 @@ export function useNativeVoiceRecorder() {
 			},
 			stop: async () => {
 				const duration =
-					recorder.getStatus().durationMillis || Date.now() - started;
+					recorder.getStatus().durationMillis ||
+					elapsed + (paused ? 0 : performance.now() - started);
 				const uri = await stop();
 				if (!uri || !new File(uri).size)
 					throw new Error("Could not capture audio. Try recording again.");
