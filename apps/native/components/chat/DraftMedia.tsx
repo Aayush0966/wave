@@ -10,10 +10,11 @@ import { videoDurationLabel } from "@/lib/camera-capture";
 import { cameraEditor, deleteCapture, renderEdits } from "@/lib/camera-editing";
 import { capturedMedia, type PickedMedia } from "@/lib/chat-media";
 import { useTheme } from "@/lib/theme";
+import { playLocalClip } from "@/lib/video-buffer";
 import CameraReview from "./CameraReview";
 
 function VideoPreview({ uri }: { uri: string }) {
-	const player = useVideoPlayer(uri, (video) => video.play());
+	const player = useVideoPlayer(uri, playLocalClip);
 	return (
 		<VideoView
 			player={player}
