@@ -1,5 +1,8 @@
 import { metersBetween, prisma } from "@wave/db";
-import { timelineDay } from "@wave/db/schemas/location-timeline";
+import {
+	ROUTE_STEP_METERS,
+	timelineDay,
+} from "@wave/db/schemas/location-timeline";
 
 export function validTimelineTimeZone(timeZone: string) {
 	try {
@@ -31,14 +34,17 @@ export function shouldRecordPoint(
 	next: TimedPoint & { accuracy?: number | null },
 	last: TimedPoint | null,
 ) {
-	if (next.accuracy == null || next.accuracy > 150) return false;
+	if (
+		next.accuracy == null ||
+		!Number.isFinite(next.accuracy) ||
+		next.accuracy < 0 ||
+		next.accuracy > ROUTE_STEP_METERS / 2
+	)
+		return false;
 	if (!last) return true;
 	const elapsed = next.sampledAt.getTime() - last.sampledAt.getTime();
-	return (
-		elapsed >= 120_000 &&
-		(elapsed >= 15 * 60_000 ||
-			metersBetween(last, next) >= Math.max(45, next.accuracy))
-	);
+	// A stationary device must never create a new stop on a timer.
+	return elapsed >= 120_000 && metersBetween(last, next) >= ROUTE_STEP_METERS;
 }
 
 export function sweepLocationHistory() {

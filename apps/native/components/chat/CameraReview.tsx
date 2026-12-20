@@ -3,7 +3,7 @@ import { MAX_MESSAGE_LENGTH } from "@wave/db/schemas/message.schemas";
 import { useEvent } from "expo";
 import { Image } from "expo-image";
 import { useVideoPlayer, VideoView } from "expo-video";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
 	ActivityIndicator,
 	Keyboard,
@@ -19,11 +19,18 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/ui/Text";
 import {
+	type ClipRange,
 	fittedPhoto,
 	type PhotoSticker,
+	scaleSticker,
+	trimAt,
 	videoDurationLabel,
 } from "@/lib/camera-capture";
+import { cameraEditor } from "@/lib/camera-editing";
 import type { PickedMedia } from "@/lib/chat-media";
+import { trpc } from "@/lib/trpc-client";
+import { playLocalClip } from "@/lib/video-buffer";
+import StickerImage from "./StickerImage";
 
 export type CapturedPreview = {
 	media: PickedMedia;
@@ -48,6 +55,79 @@ const palette = [
 	"👀",
 	"💯",
 	"🥹",
+	"🤣",
+	"😭",
+	"🤭",
+	"🥰",
+	"🥳",
+	"🤩",
+	"🤪",
+	"😇",
+	"🤫",
+	"🫠",
+	"🤯",
+	"🤔",
+	"🥱",
+	"😴",
+	"🤡",
+	"👻",
+	"👽",
+	"💀",
+	"🫡",
+	"🙈",
+	"🫣",
+	"😮‍💨",
+	"💖",
+	"💔",
+	"🩵",
+	"🖤",
+	"🤍",
+	"💌",
+	"🫰",
+	"🤝",
+	"🙏",
+	"🤞",
+	"💪",
+	"👌",
+	"👏",
+	"✌️",
+	"🫵",
+	"👉",
+	"👇",
+	"💫",
+	"🌟",
+	"⚡",
+	"🌈",
+	"☀️",
+	"🌙",
+	"☁️",
+	"❄️",
+	"🪐",
+	"🌻",
+	"🌹",
+	"🍀",
+	"🦋",
+	"🐶",
+	"🐱",
+	"🐼",
+	"🐥",
+	"🐸",
+	"🍒",
+	"🍕",
+	"☕",
+	"🧋",
+	"🍿",
+	"🏆",
+	"⚽",
+	"🎧",
+	"🎵",
+	"🎯",
+	"🚀",
+	"👑",
+	"🕶️",
+	"🎀",
+	"📍",
+	"🇳🇵",
 ];
 const stickerSize = 0.2;
 const limitSticker = (value: number, edge: number) =>
@@ -92,7 +172,7 @@ function PhotoDecoration({
 			}),
 		[fontSize, height, width],
 	);
-	const touchSize = fontSize * 1.25;
+	const touchSize = Math.max(38, fontSize * 1.25);
 	return (
 		<View
 			{...pan.panHandlers}
@@ -109,16 +189,28 @@ function PhotoDecoration({
 		>
 			<Pressable
 				accessibilityRole="button"
-				accessibilityLabel={`Sticker ${sticker.emoji}`}
+				accessibilityLabel={
+					sticker.imageUri ? "My sticker" : `Sticker ${sticker.emoji}`
+				}
 				accessibilityState={{ selected }}
 				onPress={onSelect}
 				style={styles.stickerButton}
 			>
-				<Text
-					style={{ fontSize, lineHeight: fontSize * 1.2, textAlign: "center" }}
-				>
-					{sticker.emoji}
-				</Text>
+				{sticker.imageUri ? (
+					<StickerImage url={sticker.imageUri} size={fontSize} />
+				) : (
+					<Text
+						allowFontScaling={false}
+						style={{
+							fontSize,
+							lineHeight: fontSize * 1.2,
+							textAlign: "center",
+							includeFontPadding: false,
+						}}
+					>
+						{sticker.emoji}
+					</Text>
+				)}
 			</Pressable>
 		</View>
 	);
@@ -128,15 +220,24 @@ function ReviewVideo({
 	media,
 	muted,
 	sending,
+	range,
+	onTrim,
+	children,
+	onBounds,
+	clean,
 }: {
 	media: PickedMedia;
 	muted: boolean;
 	sending: boolean;
+	range: ClipRange;
+	onTrim: (range: ClipRange) => void;
+	children: ReactNode;
+	onBounds: (size: { width: number; height: number }) => void;
+	clean: boolean;
 }) {
 	const player = useVideoPlayer(media.uri, (video) => {
-		video.loop = true;
-		video.timeUpdateEventInterval = 0.25;
-		video.play();
+		video.timeUpdateEventInterval = 0.1;
+		playLocalClip(video);
 	});
 	const loaded = useEvent(player, "sourceLoad");
 	const { status } = useEvent(player, "statusChange", {
@@ -146,107 +247,190 @@ function ReviewVideo({
 		isPlaying: player.playing,
 	});
 	const progress = useEvent(player, "timeUpdate");
-	const [seekWidth, setSeekWidth] = useState(0);
+	const [width, setWidth] = useState(0);
+	const duration = Math.round(
+		(loaded?.duration || player.duration || (media.durationMs ?? 0) / 1000) *
+			1000,
+	);
+	const end = range.endMs || duration;
+	const current = Math.max(
+		0,
+		Math.min(duration, Math.round((progress?.currentTime ?? 0) * 1000)),
+	);
+	const mark = (ms: number) =>
+		`${videoDurationLabel(ms) ?? "0:00"}.${Math.floor((ms % 1000) / 100)}`;
+	useEffect(() => {
+		if (clean && !sending) {
+			player.currentTime = range.startMs / 1000;
+			player.play();
+		}
+	}, [clean, player, range.startMs, sending]);
+	const seek = (ms: number) => {
+		player.pause();
+		player.currentTime = clean
+			? Math.max(range.startMs, Math.min(ms, end - 1)) / 1000
+			: Math.max(0, Math.min(ms, duration)) / 1000;
+	};
 	useEffect(() => {
 		player.muted = muted;
-	}, [muted, player]);
+	}, [player, muted]);
 	useEffect(() => {
 		if (sending) player.pause();
 	}, [player, sending]);
-	const duration = loaded?.duration || (media.durationMs ?? 0) / 1000;
-	const current = progress?.currentTime ?? 0;
-	const played =
-		duration > 0 ? Math.min(1, Math.max(0, current / duration)) : 0;
-	const togglePlayback = () => {
+	useEffect(() => {
+		player.loop = !range.endMs;
+	}, [player, range.endMs]);
+	useEffect(() => {
+		if (range.endMs && !sending && isPlaying && current >= range.endMs) {
+			player.currentTime = range.startMs / 1000;
+			player.play();
+		}
+	}, [player, current, range, isPlaying, sending]);
+	useEffect(() => {
+		const subscription = player.addListener("playToEnd", () => {
+			if (range.endMs && !sending) {
+				player.currentTime = range.startMs / 1000;
+				player.play();
+			}
+		});
+		return () => subscription.remove();
+	}, [player, range, sending]);
+	const toggle = () => {
 		if (player.playing) player.pause();
-		else player.play();
+		else {
+			if (current < range.startMs || current >= end)
+				player.currentTime = range.startMs / 1000;
+			player.play();
+		}
 	};
-	const playbackLabel = isPlaying ? "Pause video" : "Play video";
 	return (
 		<>
-			<VideoView
-				player={player}
-				style={StyleSheet.absoluteFill}
-				contentFit="contain"
-				surfaceType="textureView"
-				nativeControls={false}
-				fullscreenOptions={{ enable: false }}
-				accessibilityLabel="Recorded video"
-			/>
-			{status === "readyToPlay" && !isPlaying && !sending && (
+			<View
+				style={styles.stage}
+				onLayout={({ nativeEvent }) => onBounds(nativeEvent.layout)}
+			>
+				<VideoView
+					player={player}
+					style={StyleSheet.absoluteFill}
+					contentFit="contain"
+					surfaceType="textureView"
+					nativeControls={false}
+					fullscreenOptions={{ enable: false }}
+					accessibilityLabel="Recorded video"
+				/>
+				{children}
+				{status === "loading" && <ActivityIndicator color="white" />}
+				{status === "error" && (
+					<Text style={styles.error}>Couldn’t play this video.</Text>
+				)}
+			</View>
+			<View style={styles.playbackBar}>
 				<Pressable
 					accessibilityRole="button"
-					accessibilityLabel="Play video preview"
-					onPress={togglePlayback}
-					style={styles.centerPlay}
+					accessibilityLabel={isPlaying ? "Pause video" : "Play video"}
+					onPress={toggle}
+					disabled={sending || status !== "readyToPlay"}
+					style={styles.playbackButton}
 				>
-					<Ionicons name="play" size={29} color={textColor} />
+					<Ionicons
+						name={isPlaying ? "pause" : "play"}
+						size={18}
+						color="white"
+					/>
 				</Pressable>
-			)}
-			{status === "loading" && <ActivityIndicator color={textColor} />}
-			{status === "error" ? (
-				<View pointerEvents="none" style={styles.previewError}>
-					<Text variant="caption" style={styles.light}>
-						Couldn’t play this preview.
-					</Text>
-				</View>
-			) : (
-				<View style={styles.playbackBar}>
+				<Text variant="caption" style={[styles.light, styles.durationText]}>
+					{mark(current)}
+				</Text>
+				<Pressable
+					accessibilityRole="adjustable"
+					accessibilityLabel="Video position"
+					accessibilityValue={{
+						min: 0,
+						max: duration,
+						now: current,
+						text: mark(current),
+					}}
+					accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+					onAccessibilityAction={({ nativeEvent }) =>
+						seek(
+							current + (nativeEvent.actionName === "increment" ? 100 : -100),
+						)
+					}
+					onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+					onPress={({ nativeEvent }) => {
+						if (width) seek((duration * nativeEvent.locationX) / width);
+					}}
+					disabled={!duration || sending}
+					style={styles.seekTarget}
+				>
+					<View pointerEvents="none" style={styles.seekTrack}>
+						{!!duration && (
+							<View
+								style={[
+									styles.seekFill,
+									{
+										left: `${(100 * range.startMs) / duration}%`,
+										width: `${(100 * (end - range.startMs)) / duration}%`,
+									},
+								]}
+							/>
+						)}
+					</View>
+					{!!duration && (
+						<View
+							pointerEvents="none"
+							style={{
+								position: "absolute",
+								height: 18,
+								width: 4,
+								borderRadius: 2,
+								backgroundColor: "white",
+								left: `${(current * 100) / duration}%`,
+							}}
+						/>
+					)}
+				</Pressable>
+				<Text variant="caption" style={[styles.light, styles.durationText]}>
+					{mark(duration)}
+				</Text>
+			</View>
+			{!!cameraEditor?.editVideo && !clean && duration > 500 && (
+				<View style={styles.stickerTools}>
+					{(["start", "end"] as const).map((edge) => (
+						<Pressable
+							key={edge}
+							accessibilityRole="button"
+							disabled={sending}
+							style={styles.trimButton}
+							onPress={() => {
+								const next = trimAt(
+									range,
+									edge,
+									player.currentTime * 1000,
+									duration,
+								);
+								onTrim(next);
+								seek(next.startMs);
+							}}
+						>
+							<Text variant="caption" style={styles.light}>
+								{edge === "start" ? "Set start" : "Set end"} ·{" "}
+								{mark(edge === "start" ? range.startMs : end)}
+							</Text>
+						</Pressable>
+					))}
 					<Pressable
 						accessibilityRole="button"
-						accessibilityLabel={playbackLabel}
-						onPress={togglePlayback}
-						disabled={sending || status !== "readyToPlay"}
-						style={styles.playbackButton}
+						accessibilityLabel="Reset trim"
+						style={styles.tool}
+						disabled={sending}
+						onPress={() => {
+							onTrim({ startMs: 0, endMs: 0 });
+							seek(0);
+						}}
 					>
-						<Ionicons
-							name={isPlaying ? "pause" : "play"}
-							size={18}
-							color={textColor}
-						/>
+						<Ionicons name="refresh" size={18} color="white" />
 					</Pressable>
-					<Pressable
-						accessibilityRole="adjustable"
-						accessibilityLabel="Video position"
-						accessibilityValue={{
-							min: 0,
-							max: 100,
-							now: Math.round(played * 100),
-						}}
-						accessibilityActions={[
-							{ name: "increment" },
-							{ name: "decrement" },
-						]}
-						onAccessibilityAction={({ nativeEvent }) => {
-							if (duration <= 0) return;
-							player.currentTime = Math.max(
-								0,
-								Math.min(
-									duration,
-									player.currentTime +
-										(nativeEvent.actionName === "increment" ? 5 : -5),
-								),
-							);
-						}}
-						disabled={duration <= 0 || sending}
-						onLayout={({ nativeEvent }) =>
-							setSeekWidth(nativeEvent.layout.width)
-						}
-						onPress={({ nativeEvent }) => {
-							if (seekWidth > 0)
-								player.currentTime =
-									duration *
-									Math.max(0, Math.min(1, nativeEvent.locationX / seekWidth));
-						}}
-						style={styles.seekTarget}
-					>
-						<View pointerEvents="none" style={styles.seekTrack}>
-							<View style={[styles.seekFill, { width: `${played * 100}%` }]} />
-						</View>
-					</Pressable>
-					<Text variant="caption" style={[styles.light, styles.durationText]}>
-						{videoDurationLabel(duration * 1000) ?? "0:00"}
-					</Text>
 				</View>
 			)}
 		</>
@@ -255,6 +439,7 @@ function ReviewVideo({
 
 export default function CameraReview({
 	preview,
+	draft = false,
 	stickersAvailable,
 	muteAvailable,
 	sending,
@@ -263,12 +448,18 @@ export default function CameraReview({
 	onSend,
 }: {
 	preview: CapturedPreview;
+	draft?: boolean;
 	stickersAvailable: boolean;
 	muteAvailable: boolean;
 	sending: boolean;
 	error: string;
 	onRetake: () => void;
-	onSend: (caption: string, stickers: PhotoSticker[], muted: boolean) => void;
+	onSend: (
+		caption: string,
+		stickers: PhotoSticker[],
+		muted: boolean,
+		range: ClipRange,
+	) => void;
 }) {
 	const insets = useSafeAreaInsets();
 	const [caption, setCaption] = useState("");
@@ -279,26 +470,89 @@ export default function CameraReview({
 	const [bounds, setBounds] = useState({ width: 0, height: 0 });
 	const id = useRef(0);
 	const photo = preview.media.kind === "image";
-	const frame = preview.photoSize
-		? fittedPhoto(bounds, preview.photoSize)
-		: bounds;
+	const [videoSize, setVideoSize] = useState<{
+		width: number;
+		height: number;
+	}>();
+	const [range, setRange] = useState<ClipRange>({ startMs: 0, endMs: 0 });
+	const [clean, setClean] = useState(false);
+	const [frameError, setFrameError] = useState(false);
+	const [photoSize, setPhotoSize] = useState(preview.photoSize);
+	const sourceSize = photoSize ?? videoSize;
+	const frame = sourceSize ? fittedPhoto(bounds, sourceSize) : bounds;
+	const allowStickers = photo
+		? stickersAvailable && !!photoSize
+		: !!cameraEditor?.editVideo && !!videoSize;
+	const library = trpc.sticker.list.useQuery(undefined, {
+		enabled: picker && !!cameraEditor?.editVideo,
+		staleTime: 60_000,
+		meta: { showErrorToast: false },
+	});
+	useEffect(() => {
+		if (photo || !cameraEditor?.videoFrame) return;
+		let active = true;
+		void cameraEditor
+			.videoFrame(preview.media.uri)
+			.then((size) => {
+				if (active) setVideoSize(size);
+			})
+			.catch(() => {
+				if (active) setFrameError(true);
+			});
+		return () => {
+			active = false;
+		};
+	}, [photo, preview.media.uri]);
+	const resize = (delta: number) =>
+		setStickers((current) =>
+			current.map((sticker) =>
+				sticker.id === selected
+					? scaleSticker(sticker, sticker.size + delta, frame)
+					: sticker,
+			),
+		);
 	const moveSticker = (stickerId: number, x: number, y: number) =>
 		setStickers((current) =>
 			current.map((sticker) =>
 				sticker.id === stickerId ? { ...sticker, x, y } : sticker,
 			),
 		);
-	const addSticker = (emoji: string) => {
+	const addSticker = (emoji: string, imageUri?: string) => {
 		if (stickers.length >= 8) return;
 		const next = ++id.current;
 		const offset = ((stickers.length % 3) - 1) * 0.12;
 		setStickers([
 			...stickers,
-			{ id: next, emoji, x: 0.5 + offset, y: 0.5 - offset, size: stickerSize },
+			{
+				id: next,
+				emoji,
+				imageUri,
+				x: 0.5 + offset,
+				y: 0.5 - offset,
+				size: stickerSize,
+			},
 		]);
 		setSelected(next);
 		setPicker(false);
 	};
+	const layers = (
+		<View
+			style={[styles.photo, { width: frame.width, height: frame.height }]}
+			pointerEvents={sending || clean ? "none" : "box-none"}
+		>
+			{stickers.map((sticker) => (
+				<PhotoDecoration
+					key={sticker.id}
+					sticker={sticker}
+					width={frame.width}
+					height={frame.height}
+					selected={!clean && sticker.id === selected}
+					onSelect={() => setSelected(sticker.id)}
+					onMove={moveSticker}
+				/>
+			))}
+		</View>
+	);
 	return (
 		<KeyboardAvoidingView
 			// Android needs "height": this screen lives in a full-screen Modal,
@@ -318,17 +572,29 @@ export default function CameraReview({
 			<View style={styles.header}>
 				<Pressable
 					accessibilityRole="button"
-					accessibilityLabel="Retake"
+					accessibilityLabel={draft ? "Cancel edits" : "Retake"}
 					disabled={sending}
 					onPress={onRetake}
 					style={styles.tool}
 				>
 					<Ionicons name="arrow-back" size={22} color={textColor} />
 				</Pressable>
-				<Text variant="heading" style={styles.light}>
-					{photo ? "Review photo" : "Review video"}
-				</Text>
-				{photo && stickersAvailable ? (
+				<Pressable
+					accessibilityRole="button"
+					onPress={() => {
+						Keyboard.dismiss();
+						setPicker(false);
+						setSelected(null);
+						setClean(!clean);
+					}}
+					disabled={sending}
+					style={styles.trimButton}
+				>
+					<Text variant="label" style={styles.light}>
+						{clean ? "Edit" : "Preview"}
+					</Text>
+				</Pressable>
+				{!clean && allowStickers && (
 					<Pressable
 						accessibilityRole="button"
 						accessibilityLabel="Stickers"
@@ -346,7 +612,8 @@ export default function CameraReview({
 							color={picker ? "#0D1C17" : textColor}
 						/>
 					</Pressable>
-				) : !photo && preview.hasAudio && muteAvailable ? (
+				)}
+				{!clean && !photo && preview.hasAudio && muteAvailable && (
 					<Pressable
 						accessibilityRole="button"
 						accessibilityLabel={muted ? "Restore sound" : "Mute video"}
@@ -361,41 +628,42 @@ export default function CameraReview({
 							color={muted ? "#0D1C17" : textColor}
 						/>
 					</Pressable>
-				) : (
-					<View style={styles.toolPlaceholder} />
 				)}
 			</View>
-			<View
-				style={styles.stage}
-				onLayout={({ nativeEvent }) => setBounds(nativeEvent.layout)}
-			>
-				{photo ? (
-					<View
-						style={[styles.photo, frame]}
-						pointerEvents={sending ? "none" : "auto"}
-					>
-						<Image
-							source={preview.media.uri}
-							contentFit="contain"
-							style={StyleSheet.absoluteFill}
-							accessibilityLabel="Captured photo"
-						/>
-						{stickers.map((sticker) => (
-							<PhotoDecoration
-								key={sticker.id}
-								sticker={sticker}
-								width={frame.width}
-								height={frame.height}
-								selected={sticker.id === selected}
-								onSelect={() => setSelected(sticker.id)}
-								onMove={moveSticker}
-							/>
-						))}
-					</View>
-				) : (
-					<ReviewVideo media={preview.media} muted={muted} sending={sending} />
-				)}
-			</View>
+			{photo ? (
+				<View
+					style={styles.stage}
+					onLayout={({ nativeEvent }) => setBounds(nativeEvent.layout)}
+				>
+					<Image
+						source={preview.media.uri}
+						contentFit="contain"
+						style={StyleSheet.absoluteFill}
+						accessibilityLabel="Captured photo"
+						onLoad={({ source }) =>
+							setPhotoSize({ width: source.width, height: source.height })
+						}
+					/>
+					{layers}
+				</View>
+			) : (
+				<ReviewVideo
+					media={preview.media}
+					muted={muted}
+					sending={sending}
+					range={range}
+					onTrim={setRange}
+					onBounds={setBounds}
+					clean={clean}
+				>
+					{layers}
+				</ReviewVideo>
+			)}
+			{frameError && (
+				<Text variant="caption" style={styles.secondary}>
+					Stickers are unavailable for this video.
+				</Text>
+			)}
 			<View style={styles.footer}>
 				{picker && (
 					<ScrollView
@@ -405,12 +673,38 @@ export default function CameraReview({
 						contentContainerStyle={styles.palette}
 						showsHorizontalScrollIndicator={false}
 					>
+						{!!cameraEditor?.editVideo && library.isLoading && (
+							<ActivityIndicator color="white" />
+						)}
+						{!!cameraEditor?.editVideo && library.isError && (
+							<Pressable
+								onPress={() => void library.refetch()}
+								style={styles.trimButton}
+							>
+								<Text variant="caption" style={styles.light}>
+									Retry my stickers
+								</Text>
+							</Pressable>
+						)}
+						{!!cameraEditor?.editVideo &&
+							library.data?.map((item) => (
+								<Pressable
+									key={item.id}
+									accessibilityRole="button"
+									accessibilityLabel="Add saved sticker"
+									disabled={sending || stickers.length >= 8}
+									onPress={() => addSticker("", item.imageUrl)}
+									style={styles.choice}
+								>
+									<StickerImage url={item.imageUrl} size={42} />
+								</Pressable>
+							))}
 						{palette.map((emoji) => (
 							<Pressable
 								key={emoji}
 								accessibilityRole="button"
 								accessibilityLabel={`Add ${emoji} sticker`}
-								disabled={stickers.length >= 8}
+								disabled={sending || stickers.length >= 8}
 								onPress={() => addSticker(emoji)}
 								style={styles.choice}
 							>
@@ -421,12 +715,31 @@ export default function CameraReview({
 				)}
 				{selected !== null && (
 					<View style={styles.stickerTools}>
+						<Pressable
+							accessibilityRole="button"
+							accessibilityLabel="Shrink sticker"
+							disabled={sending}
+							onPress={() => resize(-0.06)}
+							style={styles.tool}
+						>
+							<Ionicons name="remove" size={22} color="white" />
+						</Pressable>
 						<Text variant="caption" style={styles.secondary}>
-							Drag to move sticker
+							Drag to move
 						</Text>
 						<Pressable
 							accessibilityRole="button"
+							accessibilityLabel="Enlarge sticker"
 							disabled={sending}
+							onPress={() => resize(0.06)}
+							style={styles.tool}
+						>
+							<Ionicons name="add" size={22} color="white" />
+						</Pressable>
+						<Pressable
+							accessibilityRole="button"
+							disabled={sending}
+							accessibilityLabel="Remove sticker"
 							onPress={() => {
 								setStickers(
 									stickers.filter((sticker) => sticker.id !== selected),
@@ -434,9 +747,9 @@ export default function CameraReview({
 								setSelected(null);
 							}}
 						>
-							<Text variant="label" style={styles.light}>
-								Remove sticker
-							</Text>
+							<View style={styles.tool}>
+								<Ionicons name="trash-outline" color="white" size={20} />
+							</View>
 						</Pressable>
 					</View>
 				)}
@@ -449,27 +762,32 @@ export default function CameraReview({
 						{error}
 					</Text>
 				)}
-				<View style={styles.sendRow}>
-					<TextInput
-						accessibilityLabel="Caption"
-						placeholder="Add a caption…"
-						placeholderTextColor="#A7ACB8"
-						value={caption}
-						onChangeText={setCaption}
-						onFocus={() => setPicker(false)}
-						editable={!sending}
-						maxLength={MAX_MESSAGE_LENGTH}
-						multiline
-						style={styles.caption}
-					/>
+				<View style={[styles.sendRow, draft && { justifyContent: "flex-end" }]}>
+					{!draft && (
+						<TextInput
+							accessibilityLabel="Caption"
+							placeholder="Add a caption…"
+							placeholderTextColor="#A7ACB8"
+							value={caption}
+							onChangeText={setCaption}
+							onFocus={() => {
+								setPicker(false);
+								setSelected(null);
+							}}
+							editable={!sending}
+							maxLength={MAX_MESSAGE_LENGTH}
+							multiline
+							style={styles.caption}
+						/>
+					)}
 					<Pressable
 						accessibilityRole="button"
-						accessibilityLabel="Send"
+						accessibilityLabel={draft ? "Apply edits" : "Send"}
 						accessibilityState={{ busy: sending }}
 						disabled={sending}
 						onPress={() => {
 							Keyboard.dismiss();
-							onSend(caption.trim(), stickers, muted);
+							onSend(caption.trim(), stickers, muted, range);
 						}}
 						android_ripple={{ color: "#10231D26" }}
 						style={[styles.send, sending && styles.pressed]}
@@ -479,9 +797,13 @@ export default function CameraReview({
 						) : (
 							<>
 								<Text variant="label" style={styles.sendText}>
-									Send
+									{draft ? "Apply edits" : "Send"}
 								</Text>
-								<Ionicons name="send" size={16} color="#10231D" />
+								<Ionicons
+									name={draft ? "checkmark" : "send"}
+									size={16}
+									color="#10231D"
+								/>
 							</>
 						)}
 					</Pressable>
@@ -510,7 +832,13 @@ const styles = StyleSheet.create({
 		borderColor: "#333944",
 	},
 	toolSelected: { backgroundColor: "#A4EACA", borderColor: "#A4EACA" },
-	toolPlaceholder: { width: 44, height: 44 },
+	trimButton: {
+		paddingHorizontal: 10,
+		minHeight: 44,
+		justifyContent: "center",
+		borderRadius: 18,
+		backgroundColor: "#1C2028",
+	},
 	stage: {
 		flexBasis: 0,
 		flexGrow: 1,
@@ -531,21 +859,7 @@ const styles = StyleSheet.create({
 	},
 	selectedSticker: { borderColor: "#FFFFFFA0", borderStyle: "dashed" },
 	stickerButton: { flex: 1, alignItems: "center", justifyContent: "center" },
-	centerPlay: {
-		width: 62,
-		height: 62,
-		borderRadius: 31,
-		alignItems: "center",
-		justifyContent: "center",
-		backgroundColor: "#141820E6",
-		borderWidth: 1,
-		borderColor: "#FFFFFF35",
-	},
 	playbackBar: {
-		position: "absolute",
-		left: 10,
-		right: 10,
-		bottom: 10,
 		flexDirection: "row",
 		alignItems: "center",
 		gap: 9,
@@ -562,15 +876,14 @@ const styles = StyleSheet.create({
 	},
 	seekTarget: { flex: 1, height: 40, justifyContent: "center" },
 	seekTrack: {
-		height: 3,
-		borderRadius: 2,
+		height: 6,
+		borderRadius: 3,
 		backgroundColor: "#FFFFFF4D",
 		overflow: "hidden",
 	},
-	seekFill: { height: 3, borderRadius: 2, backgroundColor: "#A4EACA" },
+	seekFill: { height: 6, borderRadius: 2, backgroundColor: "#A4EACA" },
 	durationText: { fontVariant: ["tabular-nums"] },
 
-	previewError: { backgroundColor: "#101319ED", borderRadius: 10, padding: 8 },
 	footer: { flexShrink: 0, gap: 8, paddingTop: 1 },
 	paletteScroll: { flexGrow: 0, height: 52 },
 	palette: { gap: 8, paddingVertical: 2 },

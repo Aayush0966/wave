@@ -3,6 +3,8 @@ import test from "node:test";
 import {
 	cameraZoom,
 	fittedPhoto,
+	scaleSticker,
+	trimAt,
 	videoDurationLabel,
 } from "../lib/camera-capture.ts";
 
@@ -30,4 +32,42 @@ test("photo stickers use the fitted image bounds inside the preview", () => {
 		width: 300,
 		height: 150,
 	});
+});
+
+test("trims retain at least half a second and never cross either boundary", () => {
+	const full = { startMs: 0, endMs: 0 };
+	const trimmed = trimAt(full, "start", 2345.8, 8000);
+	assert.deepEqual(trimmed, { startMs: 2346, endMs: 8000 });
+	assert.deepEqual(trimAt(trimmed, "end", 0, 8000), {
+		startMs: 2346,
+		endMs: 2846,
+	});
+	assert.deepEqual(trimAt(trimmed, "start", 9000, 8000), {
+		startMs: 7500,
+		endMs: 8000,
+	});
+	assert.deepEqual(trimAt(full, "start", 100, 350), { startMs: 0, endMs: 350 });
+	assert.deepEqual(trimAt(full, "end", 8500, 8000), {
+		startMs: 0,
+		endMs: 8000,
+	});
+});
+
+test("resizing a saved sticker preserves its source and keeps it on the image", () => {
+	const sticker = {
+		id: 1,
+		x: 0.02,
+		y: 0.99,
+		emoji: "",
+		imageUri: "/api/chat/stickers/example.webp",
+		size: 0.2,
+	};
+	const frame = { width: 300, height: 600 };
+	assert.deepEqual(scaleSticker(sticker, 2, frame), {
+		...sticker,
+		x: 0.4,
+		y: 0.8,
+		size: 0.8,
+	});
+	assert.equal(scaleSticker(sticker, 0, frame).size, 0.08);
 });
