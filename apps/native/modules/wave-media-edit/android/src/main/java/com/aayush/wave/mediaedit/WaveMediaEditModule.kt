@@ -5,7 +5,24 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.RectF
+import android.media.MediaMetadataRetriever
 import android.media.ExifInterface
+import android.os.Handler
+import android.os.Looper
+import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.BitmapOverlay
+import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.TextureOverlay
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.Effects
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.Transformer
+import com.google.common.collect.ImmutableList
+import expo.modules.kotlin.Promise
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -34,6 +51,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
 internal class PhotoSticker : Record {
+  @Field val imageUri: String = ""
   @Field val emoji: String = ""
   @Field val x: Double = 0.5
   @Field val y: Double = 0.5
@@ -93,20 +111,7 @@ class WaveMediaEditModule : Module() {
       val image = readPhoto(source)
       var output: File? = null
       try {
-        val canvas = Canvas(image)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-          textAlign = Paint.Align.CENTER
-        }
-        for (sticker in stickers) {
-          paint.textSize = (sticker.size * minOf(image.width, image.height)).toFloat()
-          val metrics = paint.fontMetrics
-          canvas.drawText(
-            sticker.emoji,
-            (sticker.x * image.width).toFloat(),
-            (sticker.y * image.height).toFloat() - (metrics.ascent + metrics.descent) / 2,
-            paint
-          )
-        }
+        drawStickers(image, stickers)
         val destination = temporaryFile(".jpg")
         output = destination
         destination.outputStream().use {
@@ -121,6 +126,22 @@ class WaveMediaEditModule : Module() {
       }
     }
 
+    AsyncFunction("videoFrame") { uri: String ->
+      val (width, height) = videoFrame(localFile(uri))
+      mapOf("width" to width, "height" to height)
+    }
+
+    AsyncFunction("editVideo") { uri: String, stickers: List<PhotoSticker>, startMs: Double,
+                                  endMs: Double, muted: Boolean, promise: Promise ->
+      val source = localFile(uri)
+      val overlay = if (stickers.isEmpty()) null else {
+        val (width, height) = videoFrame(source)
+        require(width.toLong() * height <= 4096L * 2160) { "Video resolution is too large." }
+        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { drawStickers(it, stickers) }
+      }
+      exportClip(source, overlay, startMs.toLong(), endMs.toLong(), muted, promise)
+    }
+
     AsyncFunction("removeVideoAudio") { uri: String ->
       val source = localFile(uri)
       val destination = temporaryFile(".mp4")
@@ -130,6 +151,84 @@ class WaveMediaEditModule : Module() {
       } catch (error: Exception) {
         destination.delete()
         throw error
+      }
+    }
+  }
+
+  private fun drawStickers(image: Bitmap, stickers: List<PhotoSticker>) {
+    val canvas = Canvas(image)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+      textAlign = Paint.Align.CENTER
+    }
+    for (sticker in stickers) {
+      val side = (sticker.size * minOf(image.width, image.height)).toFloat()
+      val x = (sticker.x * image.width).toFloat()
+      val y = (sticker.y * image.height).toFloat()
+      if (sticker.imageUri.isEmpty()) {
+        paint.textSize = side
+        val metrics = paint.fontMetrics
+        canvas.drawText(sticker.emoji, x, y - (metrics.ascent + metrics.descent) / 2, paint)
+      } else {
+        val cutout = requireNotNull(BitmapFactory.decodeFile(localFile(sticker.imageUri).path))
+        try {
+          val scale = side / maxOf(cutout.width, cutout.height)
+          val dx = scale * cutout.width / 2
+          val dy = scale * cutout.height / 2
+          canvas.drawBitmap(cutout, null, RectF(x - dx, y - dy, x + dx, y + dy), paint)
+        } finally {
+          cutout.recycle()
+        }
+      }
+    }
+  }
+
+  // Use display orientation for both the editor and the transparent overlay.
+  private fun videoFrame(file: File): Pair<Int, Int> {
+    val reader = MediaMetadataRetriever()
+    try {
+      reader.setDataSource(file.path)
+      val w = requireNotNull(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)).toInt()
+      val h = requireNotNull(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)).toInt()
+      val rotation = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toInt() ?: 0
+      require(w > 0 && h > 0)
+      return if (rotation % 180 == 0) w to h else h to w
+    } finally {
+      reader.release()
+    }
+  }
+
+  @androidx.annotation.OptIn(UnstableApi::class)
+  private fun exportClip(source: File, overlay: Bitmap?, start: Long, end: Long, muted: Boolean, promise: Promise) {
+    val context = requireNotNull(appContext.reactContext).applicationContext
+    val output = temporaryFile(".mp4")
+    fun fail(error: Exception) {
+      overlay?.recycle()
+      output.delete()
+      promise.reject("ERR_VIDEO_EXPORT", "Couldn’t export the edited clip. Try again.", error)
+    }
+    // Transformer is asynchronous and must be started on its application looper.
+    Handler(Looper.getMainLooper()).post {
+      try {
+        val clip = MediaItem.ClippingConfiguration.Builder().setStartPositionMs(start)
+        if (end > 0) clip.setEndPositionMs(end)
+        val media = MediaItem.Builder().setUri(Uri.fromFile(source)).setClippingConfiguration(clip.build()).build()
+        val edit = EditedMediaItem.Builder(media).setRemoveAudio(muted)
+        if (overlay != null) {
+          val layers = ImmutableList.of<TextureOverlay>(BitmapOverlay.createStaticBitmapOverlay(overlay))
+          edit.setEffects(Effects(emptyList(), listOf(OverlayEffect(layers))))
+        }
+        val listener = object : Transformer.Listener {
+          override fun onCompleted(composition: Composition, result: ExportResult) {
+            overlay?.recycle()
+            promise.resolve(Uri.fromFile(output).toString())
+          }
+          override fun onError(composition: Composition, result: ExportResult, exception: ExportException) {
+            fail(exception)
+          }
+        }
+        Transformer.Builder(context).addListener(listener).build().start(edit.build(), output.path)
+      } catch (error: Exception) {
+        fail(error)
       }
     }
   }
