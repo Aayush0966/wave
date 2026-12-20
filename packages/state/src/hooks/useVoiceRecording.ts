@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export type VoiceRecording<T> = {
+	pause?: () => void;
+	resume?: () => void;
 	getLevel?: () => number;
 	stop: () => Promise<T>;
 	cancel: () => Promise<void>;
@@ -10,6 +12,8 @@ const MAX_RECORDING_MS = 2 * 60 * 1000;
 
 type Attempt<T> = {
 	recorder?: VoiceRecording<T>;
+	elapsed: number;
+	started?: number;
 	timer?: ReturnType<typeof setTimeout>;
 	cancelled?: boolean;
 };
@@ -20,19 +24,20 @@ export function useVoiceRecording<T>(
 	onError: (message: string) => void,
 ) {
 	const [state, setState] = useState<
-		"idle" | "starting" | "recording" | "stopping"
+		"idle" | "starting" | "recording" | "paused" | "stopping"
 	>("idle");
 	const [meter, setMeter] = useState({ seconds: 0, levels: [] as number[] });
 	useEffect(() => {
 		if (state !== "recording") return;
-		const started = Date.now();
-		setMeter({ seconds: 0, levels: [] });
 		const timer = setInterval(() => {
-			const recorder = attempt.current?.recorder;
-			if (!recorder) return;
+			const current = attempt.current;
+			if (!current?.recorder || current.started === undefined) return;
+			const recorder = current.recorder;
+			const seconds =
+				(current.elapsed + performance.now() - current.started) / 1000;
 			const peak = recorder.getLevel?.() ?? 0;
 			setMeter((previous) => ({
-				seconds: (Date.now() - started) / 1000,
+				seconds,
 				levels: [
 					...previous.levels.slice(-31),
 					Math.round(100 * Math.sqrt(Math.max(0, Math.min(1, peak)))),
@@ -63,7 +68,9 @@ export function useVoiceRecording<T>(
 	}, []);
 	useEffect(() => cancel, [cancel]);
 
-	const stop = async () => {
+	const stop = async (
+		deliver: (result: T) => void | Promise<void> = onRecorded,
+	) => {
 		const current = attempt.current;
 		if (!current?.recorder) return;
 		clearTimeout(current.timer);
@@ -72,7 +79,8 @@ export function useVoiceRecording<T>(
 		setState("stopping");
 		try {
 			const result = await recorder.stop();
-			if (attempt.current === current && !current.cancelled) onRecorded(result);
+			if (attempt.current === current && !current.cancelled)
+				await deliver(result);
 		} catch (error) {
 			if (attempt.current === current && !current.cancelled)
 				onError(
@@ -88,9 +96,45 @@ export function useVoiceRecording<T>(
 		}
 	};
 
+	const armTimer = (current: Attempt<T>) => {
+		current.started = performance.now();
+		current.timer = setTimeout(
+			() => {
+				if (attempt.current === current && current.started !== undefined)
+					void stop();
+			},
+			Math.max(0, MAX_RECORDING_MS - current.elapsed),
+		);
+	};
+
+	const togglePause = () => {
+		const current = attempt.current;
+		if (!current?.recorder?.pause || !current.recorder.resume) return;
+		try {
+			if (current.started !== undefined) {
+				current.recorder.pause();
+				clearTimeout(current.timer);
+				current.elapsed += performance.now() - current.started;
+				current.started = undefined;
+				setMeter((previous) => ({
+					...previous,
+					seconds: current.elapsed / 1000,
+				}));
+				setState("paused");
+			} else {
+				current.recorder.resume();
+				armTimer(current);
+				setState("recording");
+			}
+		} catch {
+			onError("Couldn’t change recording. Try again.");
+		}
+	};
+
 	const start = async () => {
 		if (attempt.current) return;
-		const current: Attempt<T> = {};
+		const current: Attempt<T> = { elapsed: 0 };
+		setMeter({ seconds: 0, levels: [] });
 		attempt.current = current;
 		setState("starting");
 		try {
@@ -102,7 +146,7 @@ export function useVoiceRecording<T>(
 				return;
 			}
 			current.recorder = recorder;
-			current.timer = setTimeout(() => void stop(), MAX_RECORDING_MS);
+			armTimer(current);
 			setState("recording");
 		} catch (error) {
 			if (attempt.current !== current) return;
@@ -119,6 +163,7 @@ export function useVoiceRecording<T>(
 		meter,
 		state,
 		start,
+		togglePause,
 		stop,
 		cancel,
 	};
