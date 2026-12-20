@@ -31,6 +31,7 @@ import {
 } from "@/lib/live-location";
 import {
 	etaLabel,
+	formatAddress,
 	isPreciseFix,
 	midpoint,
 	motionLabel,
@@ -60,17 +61,6 @@ type PersonInfo = {
 	name: string;
 	image?: string | null;
 };
-
-function formatAddress(place: Location.LocationGeocodedAddress | undefined) {
-	if (!place) return "";
-	const parts = [
-		place.street || place.district || place.name,
-		place.city || place.subregion || place.region,
-	]
-		.map((part) => part?.trim())
-		.filter((part): part is string => !!part);
-	return [...new Set(parts)].join(", ");
-}
 
 export default function LiveLocationSheet({
 	chatId,
@@ -449,6 +439,7 @@ export default function LiveLocationSheet({
 					<Text>Checking shared locations…</Text>
 				) : activeMode === "today" ? (
 					<LocationTimeline
+						places={placeList}
 						chatId={chatId}
 						peerName={peerUser.name}
 						ownLive={!!own}

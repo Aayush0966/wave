@@ -9,9 +9,7 @@ import {
 	useVoiceRecording,
 } from "@wave/state";
 import * as Crypto from "expo-crypto";
-import { Image } from "expo-image";
 import { useIsFocused } from "expo-router";
-import { useVideoPlayer, VideoView } from "expo-video";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import {
 	ActivityIndicator,
@@ -26,23 +24,20 @@ import Animated, {
 	Easing,
 	FadeIn,
 	FadeInDown,
-	FadeOut,
 	FadeOutDown,
 	interpolateColor,
-	LayoutAnimationConfig,
 	useAnimatedStyle,
 	useDerivedValue,
 	withTiming,
 } from "react-native-reanimated";
 import { IconButton } from "@/components/ui/IconButton";
 import { PressableScale } from "@/components/ui/PressableScale";
-import { Sheet, type SheetAction } from "@/components/ui/Sheet";
+import type { SheetAction } from "@/components/ui/Sheet";
 import { Text } from "@/components/ui/Text";
 import { useNativeVoiceRecorder } from "@/hooks/useNativeVoiceRecorder";
 import { useChatActivity } from "@/hooks/usePresence";
 import { apiClient } from "@/lib/api-client";
 import { useCallStore } from "@/lib/call-store";
-import { videoDurationLabel } from "@/lib/camera-capture";
 import { useConversationColors } from "@/lib/chat-appearance";
 import {
 	flushChatDrafts,
@@ -59,11 +54,13 @@ import {
 	sendSubmission,
 	useFailedSends,
 } from "@/lib/message-outbox";
+import { warmMicrophonePermission } from "@/lib/microphone-permission";
 import { sendSticker } from "@/lib/stickers";
-import { motion, useTheme } from "@/lib/theme";
+import { motion } from "@/lib/theme";
 import { toast } from "@/lib/toast";
 import { trpc } from "@/lib/trpc-client";
 import ChatGallery from "./ChatGallery";
+import DraftMedia from "./DraftMedia";
 import ExpressionPicker from "./ExpressionPicker";
 import { ScheduledList, SchedulePicker, scheduleLabel } from "./ScheduleSheet";
 import StickerMaker from "./StickerMaker";
@@ -101,60 +98,6 @@ function VoiceDraft({ file }: { file: PickedMedia }) {
 			durationMs={file.voice?.durationMs}
 		/>
 	) : null;
-}
-
-function DraftVideoPreview({ uri }: { uri: string }) {
-	const player = useVideoPlayer(uri, (video) => video.play());
-	return (
-		<VideoView
-			player={player}
-			contentFit="contain"
-			nativeControls
-			accessibilityLabel="Selected video"
-			style={{ width: "100%", aspectRatio: 16 / 9, backgroundColor: "#000" }}
-		/>
-	);
-}
-
-function VideoDraft({ file }: { file: PickedMedia }) {
-	const [preview, setPreview] = useState(false);
-	const { colors } = useTheme();
-	const details = [
-		videoDurationLabel(file.durationMs),
-		file.size ? `${(file.size / (1024 * 1024)).toFixed(1)} MB` : null,
-	]
-		.filter(Boolean)
-		.join(" · ");
-	return (
-		<View className="flex-1">
-			<Pressable
-				accessibilityRole="button"
-				accessibilityLabel="Preview selected video"
-				className="flex-row items-center gap-3 rounded-lg active:opacity-70"
-				onPress={() => setPreview(true)}
-			>
-				<View
-					className="h-14 w-14 items-center justify-center rounded-xl"
-					style={{ backgroundColor: colors.accentSoft }}
-				>
-					<Ionicons name="play" size={23} color={colors.accentInk} />
-				</View>
-				<View className="flex-1">
-					<Text variant="label">Preview video</Text>
-					<Text variant="caption" tone="muted" numberOfLines={1}>
-						{details || file.name}
-					</Text>
-				</View>
-			</Pressable>
-			<Sheet
-				visible={preview}
-				onClose={() => setPreview(false)}
-				title="Video preview"
-			>
-				{preview && <DraftVideoPreview uri={file.uri} />}
-			</Sheet>
-		</View>
-	);
 }
 
 function ComposerAction({
@@ -318,7 +261,6 @@ const MessageComposer = ({
 		if (edit) normalDraft.current = savedDraft;
 		else setContent(savedDraft);
 	}, [savedDraft, edit]);
-	const [showTools, setShowTools] = useState(false);
 	const [isMultiline, setIsMultiline] = useState(false);
 	const failed = useFailedSends(senderId);
 	const [emojiOpen, setEmojiOpen] = useState(false);
@@ -442,7 +384,6 @@ const MessageComposer = ({
 		if (!edit) setChatDraft(userId, chatId, value);
 		setContent(value);
 		if (!value.length) setIsMultiline(false);
-		if (showTools) setShowTools(false);
 		sendGate.resetDraft();
 		if (!value.trim()) {
 			stopTyping();
@@ -483,7 +424,8 @@ const MessageComposer = ({
 		if (edit) {
 			if (!previousEdit.current) normalDraft.current = contentRef.current;
 			setContent(edit.content || "");
-			setFile(null);
+			setFiles([]);
+			setActionsOpen(false);
 			setEmojiOpen(false);
 			selection.current = null;
 			raiseKeyboard();
@@ -504,30 +446,36 @@ const MessageComposer = ({
 
 	const hasDraft = !!content.trim() || !!file;
 	const showSend = !!edit || hasDraft;
-	const handleSubmit = async (action: "draft" | "emoji") => {
+	const handleSubmit = async (
+		action: "draft" | "emoji",
+		note?: PickedMedia,
+	) => {
+		if (note) sendGate.resetDraft();
 		if (
 			savingSubmission.current ||
 			blocked ||
-			recording ||
+			(recording && !note) ||
 			picking ||
-			(action === "draft" ? !hasDraft : showSend || !quickEmoji) ||
+			(action === "draft" ? !hasDraft && !note : showSend || !quickEmoji) ||
 			!sendGate.claim(action)
 		)
 			return;
-		const items = (files.length ? files : [null]).map((entry, index) => ({
-			id: Crypto.randomUUID(),
-			chatId,
-			senderId,
-			text:
-				index === 0
-					? action === "draft"
-						? content.trim()
-						: (quickEmoji ?? "")
-					: "",
-			file: entry,
-			reply: index === 0 ? (reply ?? null) : null,
-			editId: edit?.id,
-		}));
+		const items = (note ? [note] : files.length ? files : [null]).map(
+			(entry, index) => ({
+				id: Crypto.randomUUID(),
+				chatId,
+				senderId,
+				text:
+					index === 0
+						? action === "draft"
+							? content.trim()
+							: (quickEmoji ?? "")
+						: "",
+				file: entry,
+				reply: index === 0 ? (reply ?? null) : null,
+				editId: edit?.id,
+			}),
+		);
 		savingSubmission.current = true;
 		if (files.some((entry) => entry.kind === "video")) setPreparingVideo(true);
 		try {
@@ -540,7 +488,6 @@ const MessageComposer = ({
 				setContent("");
 				setIsMultiline(false);
 			}
-			setShowTools(false);
 			const current = useChatStore.getState();
 			if (edit && current.editDrafts[chatId]?.id === edit.id)
 				current.setEditDraft(chatId, null);
@@ -548,6 +495,7 @@ const MessageComposer = ({
 				current.setReplyDraft(chatId, null);
 			haptics.send();
 		} catch {
+			if (note) selectFile(note);
 			toast.error(
 				"Couldn’t save the message to the outbox. Free up storage and try again.",
 			);
@@ -558,6 +506,28 @@ const MessageComposer = ({
 		}
 	};
 
+	const canFinish = voice.state === "recording" || voice.state === "paused";
+	const tools: SheetAction[] = [
+		...(Platform.OS === "web"
+			? []
+			: [
+					{
+						label: "Camera",
+						icon: "camera-outline" as const,
+						disabled: usingCallMic,
+						onPress: () => {
+							pausePlayingVoice();
+							setCameraOpen(true);
+						},
+					},
+				]),
+		{
+			label: "Gallery",
+			icon: "images-outline",
+			onPress: () => void openMedia("library"),
+		},
+		...(chatActions ?? []),
+	];
 	const canSchedule =
 		!blocked && !edit && !files.length && !recording && !!content.trim();
 	const draft = edit || reply;
@@ -713,27 +683,20 @@ const MessageComposer = ({
 							<View className="flex-1">
 								<VoiceDraft file={file} />
 							</View>
-						) : file.kind === "video" ? (
-							<VideoDraft key={file.uri} file={file} />
 						) : (
-							<>
-								<Image
-									source={{ uri: file.uri }}
-									accessibilityLabel="Selected attachment"
-									contentFit="cover"
-									style={{ width: 56, height: 56, borderRadius: 10 }}
-								/>
-								<View className="flex-1">
-									<Text variant="label" numberOfLines={1}>
-										{files.length > 1
-											? `${files.length} items ready to send`
-											: `${file.type === "image/gif" ? "GIF" : "Photo"} ready to send`}
-									</Text>
-									<Text variant="caption" tone="muted">
-										Add a caption below, or send it as is.
-									</Text>
-								</View>
-							</>
+							<DraftMedia
+								files={files}
+								onEdit={(index, media) => {
+									sendGate.resetDraft();
+									setFiles((current) =>
+										current.map((item, i) => (i === index ? media : item)),
+									);
+								}}
+								onRemove={(index) => {
+									sendGate.resetDraft();
+									setFiles((current) => current.filter((_, i) => i !== index));
+								}}
+							/>
 						)}
 						<IconButton
 							icon="close"
@@ -742,7 +705,7 @@ const MessageComposer = ({
 							label="Remove attachment"
 							onPress={() => {
 								sendGate.resetDraft();
-								setFile(null);
+								setFiles([]);
 							}}
 						/>
 					</View>
@@ -771,14 +734,20 @@ const MessageComposer = ({
 					/>
 				</View>
 			))}
-			{actionsOpen && !blocked && !recording && chatActions?.length ? (
+			{actionsOpen && !blocked && !recording && !edit ? (
 				<Animated.View entering={FadeIn.duration(140)}>
-					<View className="mx-2.5 mb-1 flex-row justify-around gap-1 rounded-2xl border border-border bg-raised p-2">
-						{chatActions.map((action) => (
+					<View className="mx-2.5 mb-1 flex-row flex-wrap gap-1 rounded-2xl border border-border bg-raised p-2">
+						{tools.map((action) => (
 							<Pressable
 								key={action.label}
 								accessibilityRole="button"
-								className="min-h-12 flex-1 items-center justify-center gap-1 rounded-xl px-1 py-1.5 active:bg-surface"
+								disabled={action.disabled}
+								style={{
+									flexBasis: "30%",
+									flexGrow: 1,
+									opacity: action.disabled ? 0.4 : 1,
+								}}
+								className="min-h-12 items-center justify-center gap-1 rounded-xl px-1 py-1.5 active:bg-surface"
 								onPress={() => {
 									setActionsOpen(false);
 									action.onPress();
@@ -870,10 +839,10 @@ const MessageComposer = ({
 					<IconButton
 						icon="trash-outline"
 						label="Discard recording"
-						disabled={voice.state !== "recording"}
+						disabled={voice.state === "stopping"}
 						onPress={voice.cancel}
 					/>
-					{voice.state === "recording" ? (
+					{canFinish ? (
 						<View className="flex-1 flex-row items-center gap-3">
 							<Text variant="label" style={{ fontVariant: ["tabular-nums"] }}>
 								{voiceTime(voice.meter.seconds)}
@@ -882,7 +851,9 @@ const MessageComposer = ({
 								<WaveBars
 									levels={voice.meter.levels}
 									progress={1}
-									color={colors.danger}
+									color={
+										voice.state === "paused" ? colors.muted : colors.danger
+									}
 								/>
 							</View>
 						</View>
@@ -897,108 +868,70 @@ const MessageComposer = ({
 								: "Finishing recording…"}
 						</Text>
 					)}
-					<IconButton
-						icon="stop-circle-outline"
-						label="Stop recording"
-						tone="danger"
-						filled
-						disabled={voice.state !== "recording"}
-						onPress={() => void voice.stop()}
-					/>
+					<PressableScale
+						accessibilityRole="button"
+						accessibilityLabel={
+							voice.state === "paused" ? "Resume recording" : "Pause recording"
+						}
+						disabled={!canFinish}
+						onPress={voice.togglePause}
+						style={{ opacity: canFinish ? 1 : 0.35 }}
+					>
+						<View className="h-12 w-12 items-center justify-center rounded-full bg-raised">
+							<Ionicons
+								name={voice.state === "paused" ? "play" : "pause"}
+								size={23}
+								color={colors.foreground}
+							/>
+						</View>
+					</PressableScale>
+					<PressableScale
+						accessibilityRole="button"
+						accessibilityLabel="Send voice message"
+						disabled={!canFinish}
+						onPress={() =>
+							void voice.stop((note) => handleSubmit("draft", note))
+						}
+						style={{ opacity: canFinish ? 1 : 0.35 }}
+					>
+						<View
+							className="h-12 w-12 items-center justify-center rounded-full"
+							style={{ backgroundColor: colors.bubbleOwn }}
+						>
+							<Ionicons
+								name="send"
+								size={21}
+								color={colors.bubbleOwnForeground}
+							/>
+						</View>
+					</PressableScale>
 				</View>
 			) : (
 				<View className="flex-row items-end gap-1.5 px-2.5 py-2">
-					<LayoutAnimationConfig skipExiting>
-						{content.length > 0 && !showTools ? (
-							<Animated.View
-								key="tools-collapsed"
-								entering={FadeIn.duration(140)}
-								exiting={FadeOut.duration(100)}
-								style={{ paddingBottom: 2 }}
-							>
-								<Pressable
-									accessibilityRole="button"
-									accessibilityLabel="Show chat tools"
-									onPress={() => {
-										haptics.tap();
-										setShowTools(true);
-									}}
-									className="h-10 w-8 items-center justify-center rounded-full bg-raised active:opacity-70"
-								>
-									<Ionicons
-										name="chevron-forward"
-										size={18}
-										color={colors.muted}
-									/>
-								</Pressable>
-							</Animated.View>
-						) : (
-							<Animated.View
-								key="tools-expanded"
-								entering={FadeIn.duration(140)}
-								exiting={FadeOut.duration(100)}
-								style={{ flexDirection: "row", paddingBottom: 2 }}
-							>
-								{!!chatActions?.length && (
-									<IconButton
-										icon="information-circle-outline"
-										label={
-											actionsOpen ? "Close chat options" : "Open chat options"
-										}
-										size={20}
-										compact
-										tone={actionsOpen ? "accent" : "muted"}
-										disabled={blocked || !!edit || picking}
-										onPress={() => {
-											haptics.tap();
-											setEmojiOpen(false);
-											Keyboard.dismiss();
-											setActionsOpen((open) => !open);
-										}}
-									/>
-								)}
-								<IconButton
-									icon="mic-outline"
-									compact={!!chatActions?.length}
-									label="Record voice message"
-									size={21}
-									tone="muted"
-									disabled={blocked || !!edit || !!file || picking}
-									onPress={() => {
-										setEmojiOpen(false);
-										inputRef.current?.blur();
-										pausePlayingVoice();
-										void voice.start();
-									}}
+					{!edit && (
+						<PressableScale
+							accessibilityRole="button"
+							accessibilityLabel={
+								actionsOpen ? "Close chat tools" : "Open chat tools"
+							}
+							accessibilityState={{ expanded: actionsOpen }}
+							disabled={blocked || picking}
+							onPress={() => {
+								haptics.tap();
+								setEmojiOpen(false);
+								Keyboard.dismiss();
+								setActionsOpen((open) => !open);
+							}}
+						>
+							<View className="h-12 w-12 items-center justify-center rounded-full bg-raised">
+								<Ionicons
+									name={actionsOpen ? "close" : "add"}
+									size={26}
+									color={colors.accentInk}
 								/>
-								{Platform.OS !== "web" && (
-									<IconButton
-										icon="camera-outline"
-										compact={!!chatActions?.length}
-										label="Open Wave camera"
-										size={21}
-										tone="muted"
-										disabled={blocked || !!edit || picking || usingCallMic}
-										onPress={() => {
-											inputRef.current?.blur();
-											setEmojiOpen(false);
-											pausePlayingVoice();
-											setCameraOpen(true);
-										}}
-									/>
-								)}
-								<IconButton
-									icon="image-outline"
-									compact={!!chatActions?.length}
-									label="Share photo or video"
-									size={20}
-									tone="muted"
-									disabled={blocked || !!edit || picking}
-									onPress={() => void openMedia("library")}
-								/>
-							</Animated.View>
-						)}
-					</LayoutAnimationConfig>
+							</View>
+						</PressableScale>
+					)}
 					<View
 						className={`flex-1 flex-row items-end border bg-raised pr-1 pl-4 ${isMultiline ? "rounded-2xl" : "rounded-[22px]"}`}
 						style={{
@@ -1083,6 +1016,37 @@ const MessageComposer = ({
 							/>
 						</View>
 					</View>
+					{!edit && !file && (
+						<PressableScale
+							accessibilityRole="button"
+							accessibilityLabel="Record voice message"
+							accessibilityHint="Tap to record a voice message"
+							disabled={blocked || picking || usingCallMic}
+							style={{ opacity: blocked || picking || usingCallMic ? 0.4 : 1 }}
+							onPressIn={
+								Platform.OS === "web" ? undefined : warmMicrophonePermission
+							}
+							onPress={() => {
+								if (savingSubmission.current) return;
+								setActionsOpen(false);
+								setEmojiOpen(false);
+								inputRef.current?.blur();
+								pausePlayingVoice();
+								void voice.start();
+							}}
+						>
+							<View
+								className="h-12 w-12 items-center justify-center rounded-full"
+								style={{ backgroundColor: colors.accentSoft }}
+							>
+								<Ionicons
+									name="mic-outline"
+									size={23}
+									color={colors.accentInk}
+								/>
+							</View>
+						</PressableScale>
+					)}
 					<View className="pb-0.5">
 						<ComposerAction
 							showSend={showSend || !quickEmoji}
