@@ -1,4 +1,5 @@
 model User {
+  photoWidget PhotoWidget?
   sharedLocations LiveLocation[] @relation("LocationOwner")
   receivedLocations LiveLocation[] @relation("LocationRecipient")
   blockedUsers UserBlock[] @relation("UserBlocks")

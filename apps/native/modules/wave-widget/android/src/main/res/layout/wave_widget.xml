@@ -1,0 +1,9 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/card" android:layout_width="match_parent" android:layout_height="match_parent"
+  android:background="@drawable/wave_widget_bg" android:clipToOutline="true">
+  <TextView android:id="@+id/hint" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:gravity="center" android:textColor="#FFFFFF" android:padding="12dp"
+    android:text="@string/wave_widget_empty" android:textSize="15sp"/>
+  <ImageView android:id="@+id/photo" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:contentDescription="@string/wave_widget_title" android:scaleType="centerCrop"/>
+</FrameLayout>

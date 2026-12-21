@@ -16,6 +16,8 @@ model Chat {
   scheduledMessages ScheduledMessage[]
   places            ChatPlace[]
   drawingRounds     DrawingRound[]
+  together TogetherRound?
+  widgets PhotoWidget[]
 }
 
 model ChatBackground {
@@ -97,4 +99,26 @@ model DrawingRound {
   message   Message? @relation(fields: [messageId], references: [id], onDelete: Cascade)
 
   @@index([chatId, createdAt, id])
+}
+
+model TogetherRound {
+  chatId String @id
+  chat Chat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  id String @default(uuid())
+  starter String
+  partner String
+  prompt String
+  first String
+  second String?
+}
+
+model PhotoWidget {
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId String @id
+  chatId String
+  chat Chat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  sender String
+  photo String?
+  updatedAt DateTime @updatedAt
+  @@index([chatId])
 }
