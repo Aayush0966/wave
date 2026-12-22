@@ -242,7 +242,7 @@ jobs:
           UPDATE_PUBLISH_SECRET: ${{ secrets.UPDATE_PUBLISH_SECRET }}
         run: |
           : "${UPDATE_PUBLISH_SECRET:?Missing manifest publish credential}"
-          aws s3 cp wave-production.apk s3://wave-apk/wave-production.apk --endpoint-url https://3842aea42088c5553e7d8ea9e349c545.r2.cloudflarestorage.com --content-type application/vnd.android.package-archive --no-progress
+          aws s3 cp wave-production.apk s3://wave-apk/wave-production.apk --endpoint-url https://3842aea42088c5553e7d8ea9e349c545.r2.cloudflarestorage.com --content-type application/vnd.android.package-archive --cache-control "no-cache" --no-progress
           gh release upload latest --repo "$GITHUB_REPOSITORY" --clobber wave-production.apk wave-production.apk.sha256 latest.json
           curl --fail --silent --show-error --retry 3 -X POST "${WAVE_SERVER_URL%/}/api/updates/latest" \
             -H 'Content-Type: application/json' -H "x-update-publish-secret: $UPDATE_PUBLISH_SECRET" --data @latest.json >/dev/null
