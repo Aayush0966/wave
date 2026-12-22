@@ -4,10 +4,11 @@ import { Easing } from "react-native-reanimated";
 import { usePreferencesStore } from "./appearance";
 import { appColors, type Palette, palette } from "./theme-colors";
 
-type Theme = { dark: boolean; colors: Palette };
+export type Theme = { dark: boolean; colors: Palette; landscape: boolean };
 export const ThemeContext = createContext<Theme>({
 	dark: false,
 	colors: palette.light,
+	landscape: true,
 });
 
 export function useTheme() {
@@ -20,7 +21,11 @@ export function useAppTheme(): Theme {
 	const appTheme = usePreferencesStore((state) => state.appTheme);
 	const dark = (appearance === "system" ? system : appearance) === "dark";
 	return useMemo(
-		() => ({ dark, colors: appColors(appTheme, dark ? "dark" : "light") }),
+		() => ({
+			dark,
+			landscape: appTheme === "wave",
+			colors: appColors(appTheme, dark ? "dark" : "light"),
+		}),
 		[appTheme, dark],
 	);
 }

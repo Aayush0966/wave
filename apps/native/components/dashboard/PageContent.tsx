@@ -11,6 +11,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HeaderArt } from "@/components/ui/HeaderArt";
+import { HorizonLandscape } from "@/components/ui/HorizonLandscape";
 import { useTabBarSpace } from "@/components/ui/TabBar";
 import { Text } from "@/components/ui/Text";
 import { ThreadsBackground } from "@/components/ui/ThreadsBackground";
@@ -34,13 +35,13 @@ export function PageHeader({
 	animated = false,
 }: {
 	title: string;
-	description: string;
+	description: ReactNode;
 	action?: ReactNode;
 	scrollY: SharedValue<number>;
 	animated?: boolean;
 }) {
 	const insets = useSafeAreaInsets();
-	const { colors, dark } = useTheme();
+	const { colors, dark, landscape } = useTheme();
 	// The large title drifts up and fades as the compact title takes over.
 	const fade = useAnimatedStyle(() => ({
 		opacity: interpolate(scrollY.value, [0, 48], [1, 0], Extrapolation.CLAMP),
@@ -57,11 +58,18 @@ export function PageHeader({
 	}));
 	return (
 		<View
-			className="mb-4 flex-row items-start justify-between gap-4 overflow-hidden rounded-b-[32px] px-5 pb-7"
-			style={{ paddingTop: insets.top + 30 }}
+			className="flex-row items-start justify-between gap-4 overflow-hidden px-5"
+			style={{
+				paddingTop: insets.top + (landscape && dark ? 20 : 30),
+				paddingBottom: landscape ? 40 : 28,
+				marginBottom: landscape && animated ? 0 : 16,
+				minHeight: landscape ? 164 : undefined,
+				borderBottomLeftRadius: landscape ? 0 : 32,
+				borderBottomRightRadius: landscape ? 0 : 32,
+			}}
 		>
-			<HeaderArt />
-			{animated && (
+			{landscape ? <HorizonLandscape position="header" /> : <HeaderArt />}
+			{animated && !landscape && (
 				<ThreadsBackground
 					color={colors.accent}
 					accent={colors.warning}
@@ -72,12 +80,24 @@ export function PageHeader({
 				/>
 			)}
 			<Animated.View style={[{ flex: 1 }, fade]}>
-				<Text variant="display" accessibilityRole="header">
+				<Text
+					variant="display"
+					accessibilityRole="header"
+					style={
+						landscape && animated
+							? { fontSize: dark ? 46 : 52, lineHeight: dark ? 52 : 59 }
+							: undefined
+					}
+				>
 					{title}
 				</Text>
-				<Text variant="caption" tone="muted" className="mt-1">
-					{description}
-				</Text>
+				{typeof description === "string" ? (
+					<Text variant="caption" tone="muted" className="mt-1">
+						{description}
+					</Text>
+				) : (
+					description
+				)}
 			</Animated.View>
 			{action}
 		</View>

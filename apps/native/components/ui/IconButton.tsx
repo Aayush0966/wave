@@ -14,6 +14,7 @@ export function IconButton({
 	tone = "default",
 	size = 22,
 	filled = false,
+	solid = false,
 	compact = false,
 }: {
 	icon: IconName;
@@ -23,6 +24,7 @@ export function IconButton({
 	tone?: "default" | "muted" | "accent" | "danger" | "onMedia";
 	size?: number;
 	filled?: boolean;
+	solid?: boolean;
 	compact?: boolean;
 }) {
 	const { colors } = useTheme();
@@ -45,9 +47,14 @@ export function IconButton({
 			style={{ opacity: disabled ? 0.4 : 1 }}
 		>
 			<View
+				style={solid ? { backgroundColor: colors.bubbleOwn } : undefined}
 				className={`h-11 ${compact ? "w-9" : "w-11"} items-center justify-center rounded-full ${filled ? "bg-raised" : ""}`}
 			>
-				<Ionicons name={icon} size={size} color={color} />
+				<Ionicons
+					name={icon}
+					size={size}
+					color={solid ? colors.bubbleOwnForeground : color}
+				/>
 			</View>
 		</PressableScale>
 	);

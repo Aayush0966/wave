@@ -66,7 +66,7 @@ export default function RootLayout() {
 	const userId = session?.user.id;
 	const locked = useAppLock((state) => state.locked);
 	const showLock = !!session && locked;
-	const { dark, colors } = useAppTheme();
+	const { dark, colors, landscape } = useAppTheme();
 	const navigation = useMemo(
 		() => navigationTheme(dark, colors),
 		[dark, colors],
@@ -108,7 +108,7 @@ export default function RootLayout() {
 			style={{ flex: 1, backgroundColor: colors.background }}
 			onLayout={hideSplash}
 		>
-			<ThemeScope dark={dark} colors={colors}>
+			<ThemeScope dark={dark} colors={colors} landscape={landscape}>
 				<StatusBar style={dark ? "light" : "dark"} />
 				{status === "ready" ? (
 					<KeyboardProvider statusBarTranslucent navigationBarTranslucent>
