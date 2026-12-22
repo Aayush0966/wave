@@ -73,9 +73,12 @@ function SystemNotice({ text }: { text: string }) {
 }
 
 function DaySeparator({ date }: { date: Date }) {
+	const { landscape } = useTheme();
 	return (
 		<View className="items-center pt-5 pb-2" accessibilityRole="header">
-			<View className="rounded-full bg-raised px-3 py-1">
+			<View
+				className={landscape ? "px-3 py-1" : "rounded-full bg-raised px-3 py-1"}
+			>
 				<Text variant="meta" tone="muted">
 					{formatDay(date)}
 				</Text>
@@ -118,7 +121,7 @@ const MessageList = ({
 	selectedMessageId,
 	onOpenActions,
 }: MessageListProps) => {
-	const { colors } = useTheme();
+	const { colors, landscape } = useTheme();
 	const listRef = useRef<FlatList<MessageFull>>(null);
 	// 1. Seed the shared store on mount / chat switch, exactly like the web list.
 	useLayoutEffect(() => {
@@ -342,7 +345,7 @@ const MessageList = ({
 				keyboardShouldPersistTaps="handled"
 				contentContainerStyle={{
 					flexGrow: 1,
-					paddingTop: 8,
+					paddingTop: landscape ? 80 : 8,
 					paddingBottom: 12,
 				}}
 				onEndReached={() => {

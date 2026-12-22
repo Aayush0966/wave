@@ -1,3 +1,4 @@
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { type Chat, useChatStore } from "@wave/state";
 import { router, useIsFocused } from "expo-router";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
@@ -23,6 +24,7 @@ import { Text } from "@/components/ui/Text";
 import { useChatPreferences } from "@/hooks/useChatPreferences";
 import { useNow } from "@/hooks/useNow";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
+import { usePreferencesStore } from "@/lib/appearance";
 import { authClient } from "@/lib/auth-client";
 import { prefetchChat } from "@/lib/chat-prefetch";
 import { haptics } from "@/lib/haptics";
@@ -41,7 +43,9 @@ export default function ChatsScreen() {
 	const { data: session } = authClient.useSession();
 	const userId = session?.user.id ?? "";
 	const name = session?.user.name ?? "";
-	const { colors } = useTheme();
+	const { colors, dark } = useTheme();
+	const memoriesEnabled = usePreferencesStore((state) => state.memoriesEnabled);
+	const [searching, setSearching] = useState(false);
 	const focused = useIsFocused();
 	const { preferences, update: updatePreference } = useChatPreferences(userId);
 	const [search, setSearch] = useState("");
@@ -117,56 +121,84 @@ export default function ChatsScreen() {
 		return () => cancelIdleCallback(idle);
 	}, [nearbyPhoto, userId]);
 
+	const openSearch = () =>
+		pushOnce("search-messages", () =>
+			router.push({
+				pathname: "/message-library",
+				params: { view: "search", query: search.trim() },
+			}),
+		);
+	const toggleUnread = (unread: boolean) => {
+		haptics.tap();
+		setUnreadOnly(unread);
+	};
+	const description = loading
+		? "Loading conversations…"
+		: unreadOnly && !dark
+			? "Show all conversations"
+			: unreadChats
+				? `${unreadChats} unread ${unreadChats === 1 ? "conversation" : "conversations"}`
+				: "You're all caught up";
 	const header = (
 		<View>
 			<PageHeader
 				title="Messages"
 				animated
-				description={
-					loading
-						? "Loading conversations…"
-						: unreadChats
-							? `${unreadChats} unread ${unreadChats === 1 ? "conversation" : "conversations"}`
-							: "You're all caught up"
-				}
 				scrollY={scrollY}
+				description={
+					dark || loading ? (
+						description
+					) : (
+						<Pressable
+							accessibilityRole="button"
+							accessibilityLabel={
+								unreadOnly
+									? "Show all conversations"
+									: "Show unread conversations"
+							}
+							onPress={() => toggleUnread(!unreadOnly)}
+							hitSlop={6}
+							className="flex-row items-center gap-1 self-start"
+						>
+							<Text variant="label" className="shrink">
+								{description}
+							</Text>
+							<Ionicons
+								name={unreadOnly ? "chevron-up" : "chevron-down"}
+								color={colors.foreground}
+								size={13}
+							/>
+						</Pressable>
+					)
+				}
 				action={
 					<IconButton
 						icon="create-outline"
 						label="New message"
-						filled
-						tone="accent"
+						solid
 						onPress={() =>
 							pushOnce("new-message", () => router.push("/new-message"))
 						}
 					/>
 				}
 			/>
-			<View className="gap-3 px-5 pb-3">
-				<SearchField
-					label="Search conversations"
-					placeholder="Search conversations"
-					value={search}
-					onChangeText={setSearch}
-				/>
-				<View className="flex-row flex-wrap gap-2">
-					<Button
-						label="Search messages"
-						compact
-						variant="secondary"
-						onPress={() =>
-							pushOnce("search-messages", () =>
-								router.push({
-									pathname: "/message-library",
-									params: { view: "search" },
-								}),
-							)
-						}
-					/>
-					<Button
-						label="Saved messages"
-						compact
-						variant="secondary"
+			<View className="px-5 pb-2">
+				<View className="flex-row items-center gap-2">
+					<View className="flex-1">
+						<SearchField
+							label="Search conversations"
+							placeholder="Search conversations"
+							value={search}
+							onChangeText={setSearch}
+							onFocus={() => setSearching(true)}
+							onBlur={() => setSearching(false)}
+							onSubmitEditing={openSearch}
+						/>
+					</View>
+					<Pressable
+						accessibilityRole="button"
+						accessibilityLabel="Saved messages"
+						className="h-12 w-12 items-center justify-center rounded-2xl border border-border bg-surface active:bg-raised"
 						onPress={() =>
 							pushOnce("saved-messages", () =>
 								router.push({
@@ -175,29 +207,67 @@ export default function ChatsScreen() {
 								}),
 							)
 						}
-					/>
+					>
+						<Ionicons
+							name="bookmark-outline"
+							size={22}
+							color={colors.foreground}
+						/>
+					</Pressable>
 				</View>
-				<View className="flex-row gap-2" accessibilityRole="tablist">
-					{[false, true].map((unread) => {
-						const selected = unreadOnly === unread;
-						return (
-							<Pressable
-								key={String(unread)}
-								accessibilityRole="tab"
-								accessibilityState={{ selected }}
-								onPress={() => {
-									haptics.tap();
-									setUnreadOnly(unread);
-								}}
-								className={`h-8 justify-center rounded-full px-3.5 ${selected ? "bg-bubble-own" : "border border-border bg-surface"}`}
-							>
-								<Text variant="label" tone={selected ? "onAccent" : "muted"}>
-									{unread ? `Unread ${unreadChats}` : `All ${allChats.length}`}
-								</Text>
-							</Pressable>
-						);
-					})}
-				</View>
+				{(searching || !!term) && (
+					<Pressable
+						accessibilityRole="button"
+						onPress={openSearch}
+						className="min-h-11 flex-row items-center gap-2"
+					>
+						<Ionicons
+							name="search-outline"
+							size={18}
+							color={colors.accentInk}
+						/>
+						<Text
+							variant="label"
+							tone="accent"
+							numberOfLines={1}
+							className="flex-1"
+						>
+							Search messages{term ? ` for “${term}”` : ""}
+						</Text>
+						<Ionicons
+							name="chevron-forward"
+							size={16}
+							color={colors.accentInk}
+						/>
+					</Pressable>
+				)}
+				{dark && (
+					<View className="mt-1 flex-row gap-6" accessibilityRole="tablist">
+						{[false, true].map((unread) => {
+							const selected = unread === unreadOnly;
+							return (
+								<Pressable
+									key={String(unread)}
+									accessibilityRole="tab"
+									accessibilityState={{ selected }}
+									onPress={() => toggleUnread(unread)}
+									className="h-11 justify-center px-1"
+									style={{
+										borderBottomWidth: 2.5,
+										borderBottomColor: selected ? colors.accent : "transparent",
+									}}
+								>
+									<Text
+										variant={selected ? "heading" : "body"}
+										tone={selected ? "default" : "muted"}
+									>
+										{unread ? "Unread" : "All"}
+									</Text>
+								</Pressable>
+							);
+						})}
+					</View>
+				)}
 			</View>
 			{query.isError && (
 				<View
@@ -217,7 +287,7 @@ export default function ChatsScreen() {
 				</View>
 			)}
 			<NotificationsOffBanner />
-			{!term && !unreadOnly && <MemoriesRail />}
+			{memoriesEnabled && !term && !unreadOnly && <MemoriesRail />}
 			{loading && <ChatRowSkeleton />}
 		</View>
 	);
@@ -269,7 +339,7 @@ export default function ChatsScreen() {
 									setMenuChat(chat);
 									setMenuOpen(true);
 								}}
-								className="rounded-[24px] border border-border bg-surface active:bg-raised"
+								className="bg-background active:bg-raised"
 							>
 								<ChatBox
 									chat={chat}

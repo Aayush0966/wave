@@ -17,6 +17,8 @@ import Animated, {
 	withTiming,
 } from "react-native-reanimated";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
+import { HorizonLandscape } from "@/components/ui/HorizonLandscape";
+import { usePreferencesStore } from "@/lib/appearance";
 import { authHeaders } from "@/lib/auth-client";
 import { wallpaperColors } from "@/lib/chat-appearance";
 import { env } from "@/lib/env";
@@ -407,7 +409,15 @@ function PhotoWallpaper({
 	);
 }
 
-export default function ConversationWallpaper({
+export default function ConversationWallpaper(props: WallpaperProps) {
+	const wave = usePreferencesStore((state) => state.appTheme === "wave");
+	if (wave && (!props.theme || props.theme === "wave") && !props.wallpaper) {
+		return <HorizonLandscape position="chat" />;
+	}
+	return <CustomWallpaper {...props} />;
+}
+
+function CustomWallpaper({
 	wallpaper,
 	theme = "wave",
 	animate = false,
@@ -416,18 +426,7 @@ export default function ConversationWallpaper({
 	thumbhash,
 	dim,
 	still = false,
-}: {
-	wallpaper?: ChatWallpaper;
-	theme?: ChatTheme;
-	animate?: boolean;
-	/** The saved photo for the "photo" wallpaper. */
-	image?: string;
-	sharedImage?: string;
-	thumbhash?: string;
-	dim?: number;
-	/** Hold animated wallpapers still, as in small previews. */
-	still?: boolean;
-}) {
+}: WallpaperProps) {
 	const { dark, colors } = useTheme();
 	const reduceMotion = useReducedMotion();
 	const [size, setSize] = useState<Size | null>(null);
@@ -554,3 +553,16 @@ export default function ConversationWallpaper({
 		</Animated.View>
 	);
 }
+
+type WallpaperProps = {
+	wallpaper?: ChatWallpaper;
+	theme?: ChatTheme;
+	animate?: boolean;
+	/** The saved photo for the "photo" wallpaper. */
+	image?: string;
+	sharedImage?: string;
+	thumbhash?: string;
+	dim?: number;
+	/** Hold animated wallpapers still, as in small previews. */
+	still?: boolean;
+};
