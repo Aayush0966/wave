@@ -1,16 +1,14 @@
 import { vars } from "nativewind";
 import { type ReactNode, useMemo } from "react";
 import { View } from "react-native";
-import { ThemeContext } from "@/lib/theme";
-import type { Palette } from "@/lib/theme-colors";
+import { type Theme, ThemeContext } from "@/lib/theme";
 
 export function ThemeScope({
 	dark,
 	colors,
+	landscape,
 	children,
-}: {
-	dark: boolean;
-	colors: Palette;
+}: Theme & {
 	children: ReactNode;
 }) {
 	const css = useMemo(
@@ -29,7 +27,10 @@ export function ThemeScope({
 			),
 		[colors],
 	);
-	const value = useMemo(() => ({ dark, colors }), [dark, colors]);
+	const value = useMemo(
+		() => ({ dark, colors, landscape }),
+		[dark, colors, landscape],
+	);
 	return (
 		<ThemeContext.Provider value={value}>
 			<View style={[css, { flex: 1, backgroundColor: colors.background }]}>

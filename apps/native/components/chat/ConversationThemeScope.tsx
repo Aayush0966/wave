@@ -1,4 +1,4 @@
-import type { ChatTheme } from "@wave/state";
+import type { ChatTheme, ChatWallpaper } from "@wave/state";
 import { useIsFocused } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { type ReactNode, useEffect } from "react";
@@ -9,9 +9,11 @@ import { useTheme } from "@/lib/theme";
 
 export function ConversationThemeScope({
 	theme,
+	wallpaper,
 	children,
 }: {
 	theme: ChatTheme;
+	wallpaper?: ChatWallpaper;
 	children: ReactNode;
 }) {
 	const appearance = useConversationTheme(theme);
@@ -27,7 +29,7 @@ export function ConversationThemeScope({
 		};
 	}, [appearance.dark, appDark, focused]);
 	return (
-		<ThemeScope {...appearance}>
+		<ThemeScope {...appearance} landscape={appearance.landscape && !wallpaper}>
 			{focused && <StatusBar style={appearance.dark ? "light" : "dark"} />}
 			{children}
 		</ThemeScope>

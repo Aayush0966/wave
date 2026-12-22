@@ -14,6 +14,8 @@ export type Chat = {
 	image: string | null;
 	lastMessage: string;
 	lastMessageId?: string;
+	lastPhotoUrl?: string;
+	lastMessageType?: MessageFull["messageType"];
 	name: string | null;
 	/** The person's own name when `name` is a nickname you gave them. */
 	realName: string | null;
@@ -192,6 +194,11 @@ function addOrConfirmMessage(
 
 function hideMessage(state: ChatStore, chatId: string, messageId: string) {
 	return {
+		chats: state.chats.map((chat) =>
+			chat.id === chatId && chat.lastMessageId === messageId
+				? { ...chat, lastPhotoUrl: undefined, lastMessageType: undefined }
+				: chat,
+		),
 		hiddenMessageIds: { ...state.hiddenMessageIds, [messageId]: true },
 		chatMessages: {
 			...state.chatMessages,
@@ -218,6 +225,12 @@ function hideMessage(state: ChatStore, chatId: string, messageId: string) {
 
 const isUnsent = (message: MessageFull) =>
 	message.deletedBy.some((deleted) => deleted.deleteType === "EVERYONE");
+
+function inboxPhoto(message: MessageFull) {
+	return message.messageType === "IMAGE" && !isUnsent(message)
+		? message.MessageAttachment[0]?.attachmentUrl
+		: undefined;
+}
 
 function replyPreview(message: MessageFull): MessageFull["replyTo"] {
 	return isUnsent(message)
@@ -296,9 +309,16 @@ function applyMessageUpdates(state: ChatStore, messages: MessageFull[]) {
 		const lastMessage = isUnsent(message)
 			? "Message unsent"
 			: message.content || mediaLabel(message.messageType);
-		if (lastMessage === chat.lastMessage) continue;
+		const lastPhotoUrl = inboxPhoto(message);
+		const lastMessageType = isUnsent(message) ? undefined : message.messageType;
+		if (
+			lastMessage === chat.lastMessage &&
+			lastPhotoUrl === chat.lastPhotoUrl &&
+			lastMessageType === chat.lastMessageType
+		)
+			continue;
 		if (chats === state.chats) chats = [...chats];
-		chats[index] = { ...chat, lastMessage };
+		chats[index] = { ...chat, lastMessage, lastMessageType, lastPhotoUrl };
 	}
 	return { ...state, messagesById, replyDrafts, editDrafts, chats };
 }
@@ -441,7 +461,12 @@ export const useChatStore = create<ChatStore>()(
 				messagesById: { ...state.messagesById, [message.id]: message },
 				chats: state.chats.map((chat) =>
 					chat.id === message.chatId && chat.lastMessageId === message.id
-						? { ...chat, lastMessage: "Message unsent" }
+						? {
+								...chat,
+								lastMessage: "Message unsent",
+								lastPhotoUrl: undefined,
+								lastMessageType: undefined,
+							}
 						: chat,
 				),
 			}));
@@ -649,6 +674,8 @@ export const useChatStore = create<ChatStore>()(
 										latestMessage.content ||
 										mediaLabel(latestMessage.messageType),
 									lastMessageId: latestMessage.id,
+									lastPhotoUrl: inboxPhoto(latestMessage),
+									lastMessageType: latestMessage.messageType,
 									lastMessageSentBy: latestMessage.senderId,
 									time: new Date(latestMessage.createdAt).toISOString(),
 								}),

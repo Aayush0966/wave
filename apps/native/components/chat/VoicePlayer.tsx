@@ -78,7 +78,7 @@ function Controls({
 	toggle: () => void;
 	seek: (ratio: number) => void;
 }) {
-	const { colors } = useTheme();
+	const { colors, dark, landscape } = useTheme();
 	const ink = foreground ?? colors.foreground;
 	const width = useRef(1);
 	const progress = duration ? Math.min(1, elapsed / duration) : 0;
@@ -91,51 +91,76 @@ function Controls({
 				}
 				accessibilityState={{ busy: loading }}
 				onPress={toggle}
-				className="h-11 w-11 items-center justify-center rounded-full bg-black/10"
+				className="h-11 w-11 items-center justify-center rounded-full"
+				style={{
+					backgroundColor:
+						landscape && ink === colors.foreground
+							? dark
+								? "#FFFFFF20"
+								: colors.accentSoft
+							: "#00000014",
+				}}
 			>
 				<Ionicons name={active ? "pause" : "play"} size={19} color={ink} />
 			</Pressable>
-			<View style={{ width: 132 }}>
-				<Pressable
-					accessibilityRole="adjustable"
-					accessibilityLabel="Voice message position"
-					accessibilityValue={{
-						min: 0,
-						max: 100,
-						now: Math.round(progress * 100),
-						text: voiceTime(elapsed),
-					}}
-					accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
-					onAccessibilityAction={(e) =>
-						seek(
-							Math.min(
-								1,
+			<View
+				style={{
+					flexDirection: landscape ? "row" : "column",
+					alignItems: landscape ? "center" : "stretch",
+					gap: landscape ? 10 : 0,
+					flexShrink: 1,
+				}}
+			>
+				<View style={{ width: 132, flexShrink: 1, minWidth: 84 }}>
+					<Pressable
+						accessibilityRole="adjustable"
+						accessibilityLabel="Voice message position"
+						accessibilityValue={{
+							min: 0,
+							max: 100,
+							now: Math.round(progress * 100),
+							text: voiceTime(elapsed),
+						}}
+						accessibilityActions={[
+							{ name: "increment" },
+							{ name: "decrement" },
+						]}
+						onAccessibilityAction={(e) =>
+							seek(
+								Math.min(
+									1,
+									Math.max(
+										0,
+										progress +
+											(e.nativeEvent.actionName === "increment" ? 0.1 : -0.1),
+									),
+								),
+							)
+						}
+						onLayout={(e) => {
+							width.current = e.nativeEvent.layout.width;
+						}}
+						onPress={(e) =>
+							seek(
 								Math.max(
 									0,
-									progress +
-										(e.nativeEvent.actionName === "increment" ? 0.1 : -0.1),
+									Math.min(0.999, e.nativeEvent.locationX / width.current),
 								),
-							),
-						)
-					}
-					onLayout={(e) => {
-						width.current = e.nativeEvent.layout.width;
-					}}
-					onPress={(e) =>
-						seek(
-							Math.max(
-								0,
-								Math.min(0.999, e.nativeEvent.locationX / width.current),
-							),
-						)
-					}
-					hitSlop={{ top: 4, bottom: 4 }}
-				>
-					<WaveBars levels={waveform} progress={progress} color={ink} />
-				</Pressable>
+							)
+						}
+						hitSlop={{ top: 4, bottom: 4 }}
+					>
+						<WaveBars levels={waveform} progress={progress} color={ink} />
+					</Pressable>
+				</View>
 				<Text
 					variant="meta"
-					style={{ color: ink, opacity: 0.8, fontVariant: ["tabular-nums"] }}
+					style={{
+						color: ink,
+						opacity: 0.9,
+						fontVariant: ["tabular-nums"],
+						maxWidth: landscape ? 76 : undefined,
+					}}
 				>
 					{loading
 						? "Loading…"

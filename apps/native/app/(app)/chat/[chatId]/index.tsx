@@ -387,7 +387,7 @@ export default function ChatScreen() {
 	const failed = chat.isError || firstPage.isError;
 	const ready = firstPage.data && senderId;
 	return (
-		<ConversationThemeScope theme={theme}>
+		<ConversationThemeScope theme={theme} wallpaper={appearance.wallpaper}>
 			<Stack.Screen
 				options={{
 					gestureEnabled: !settingsOpen,
