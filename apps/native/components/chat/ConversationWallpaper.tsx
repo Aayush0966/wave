@@ -23,6 +23,7 @@ import { authHeaders } from "@/lib/auth-client";
 import { wallpaperColors } from "@/lib/chat-appearance";
 import { env } from "@/lib/env";
 import { useTheme } from "@/lib/theme";
+import { isLandscape } from "@/lib/theme-colors";
 import { privateWallpaperUri, wallpaperCache } from "@/lib/wallpaper";
 import AnimatedThemeBackdrop from "./AnimatedThemeBackdrop";
 
@@ -410,8 +411,8 @@ function PhotoWallpaper({
 }
 
 export default function ConversationWallpaper(props: WallpaperProps) {
-	const wave = usePreferencesStore((state) => state.appTheme === "wave");
-	if (wave && (!props.theme || props.theme === "wave") && !props.wallpaper) {
+	const scenic = usePreferencesStore((state) => isLandscape(state.appTheme));
+	if (scenic && (!props.theme || props.theme === "wave") && !props.wallpaper) {
 		return <HorizonLandscape position="chat" />;
 	}
 	return <CustomWallpaper {...props} />;

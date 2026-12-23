@@ -1,5 +1,7 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
+import { Image } from "expo-image";
 import { Pressable, View } from "react-native";
+import { landscapeSource } from "@/components/ui/HorizonLandscape";
 import type { IconName } from "@/components/ui/IconButton";
 import { Text } from "@/components/ui/Text";
 import { type Appearance, usePreferencesStore } from "@/lib/appearance";
@@ -34,6 +36,7 @@ export default function AppearanceSetting() {
 				</Text>
 				<View className="flex-row flex-wrap gap-2">
 					{themes.map((theme) => {
+						const art = landscapeSource(theme, dark);
 						const sample = appColors(theme, dark ? "dark" : "light");
 						const selected = appTheme === theme;
 						return (
@@ -47,7 +50,7 @@ export default function AppearanceSetting() {
 										if (!saved) toast.error("Couldn’t save the app theme.");
 									});
 								}}
-								className="min-h-11 flex-row items-center gap-2 rounded-md border px-3 active:opacity-75"
+								className="min-h-12 flex-row items-center gap-2 rounded-xl border p-1.5 pr-3 active:opacity-75"
 								style={{
 									borderColor: selected ? colors.accent : colors.border,
 									backgroundColor: selected
@@ -55,18 +58,27 @@ export default function AppearanceSetting() {
 										: colors.surface,
 								}}
 							>
-								<View
-									className="h-6 w-6 items-center justify-center rounded-full border"
-									style={{
-										backgroundColor: sample.surface,
-										borderColor: sample.border,
-									}}
-								>
-									<View
-										className="h-3.5 w-3.5 rounded-full"
-										style={{ backgroundColor: sample.accent }}
+								{art ? (
+									<Image
+										source={art}
+										style={{ width: 46, height: 42, borderRadius: 7 }}
+										contentFit="cover"
+										contentPosition={{ top: "65%" }}
 									/>
-								</View>
+								) : (
+									<View
+										className="h-6 w-6 items-center justify-center rounded-full border"
+										style={{
+											backgroundColor: sample.surface,
+											borderColor: sample.border,
+										}}
+									>
+										<View
+											className="h-3.5 w-3.5 rounded-full"
+											style={{ backgroundColor: sample.accent }}
+										/>
+									</View>
+								)}
 								<Text variant="label">
 									{theme === "wave"
 										? dark

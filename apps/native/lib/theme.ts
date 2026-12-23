@@ -2,7 +2,7 @@ import { createContext, useContext, useMemo } from "react";
 import { useColorScheme } from "react-native";
 import { Easing } from "react-native-reanimated";
 import { usePreferencesStore } from "./appearance";
-import { appColors, type Palette, palette } from "./theme-colors";
+import { appColors, isLandscape, type Palette, palette } from "./theme-colors";
 
 export type Theme = { dark: boolean; colors: Palette; landscape: boolean };
 export const ThemeContext = createContext<Theme>({
@@ -23,7 +23,7 @@ export function useAppTheme(): Theme {
 	return useMemo(
 		() => ({
 			dark,
-			landscape: appTheme === "wave",
+			landscape: isLandscape(appTheme),
 			colors: appColors(appTheme, dark ? "dark" : "light"),
 		}),
 		[appTheme, dark],

@@ -4,7 +4,7 @@ import createChatRepository from "../../../packages/db/src/repositories/chat.rep
 import { useChatStore } from "../../../packages/state/src/chat.store.ts";
 import { restorePreferences, usePreferencesStore } from "../lib/appearance.ts";
 import { storage } from "../lib/storage.ts";
-import { appColors } from "../lib/theme-colors.ts";
+import { appColors, isLandscape, parseAppTheme } from "../lib/theme-colors.ts";
 
 test("On this day defaults on and survives restarts independently of color mode", async (t) => {
 	const values = new Map();
@@ -114,4 +114,19 @@ test("a new message and an unsend each clear the previous inbox thumbnail", () =
 	assert.equal(preview(), photo.MessageAttachment[0].attachmentUrl);
 	store.hideMessage("a", "private");
 	assert.equal(preview(), undefined);
+});
+
+test("scenic themes restore by name and removed themes fall back to Wave", () => {
+	for (const key of ["lagoon", "alpenglow", "wave"]) {
+		assert.equal(parseAppTheme(key), key);
+		assert.equal(isLandscape(key), true);
+		assert.notEqual(
+			appColors(key, "light").background,
+			appColors(key, "dark").background,
+		);
+	}
+	for (const old of ["dune", "orchid"])
+		assert.equal(parseAppTheme(old), "wave");
+	for (const plain of ["graphite", "glacier"])
+		assert.equal(isLandscape(plain), false);
 });
