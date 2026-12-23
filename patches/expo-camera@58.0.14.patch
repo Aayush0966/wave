@@ -98,7 +98,12 @@ index a676d64e853b96fc838ea27165cf265929df91a1..92c9054e59478e43458636201e869fed
      camera?.let {
        observeCameraState(it.cameraInfo)
      }
-@@ -686,16 +715,8 @@ class ExpoCameraView(
+@@ -682,20 +711,12 @@ class ExpoCameraView(
+   private fun setCameraZoom(value: Float) {
+     val maxZoomRatio = camera?.cameraInfo?.zoomState?.value?.maxZoomRatio ?: 1f
+-    val targetZoomRatio = max(1f, min(maxZoomRatio, value.coerceIn(0f, 1f) * maxZoomRatio))
++    val targetZoomRatio = Math.pow(maxZoomRatio.toDouble(), value.coerceIn(0f, 1f).toDouble()).toFloat()
+     camera?.cameraControl?.setZoomRatio(targetZoomRatio)
    }
  
    private fun observeCameraState(cameraInfo: CameraInfo) {

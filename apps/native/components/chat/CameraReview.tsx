@@ -3,12 +3,17 @@ import { MAX_MESSAGE_LENGTH } from "@wave/db/schemas/message.schemas";
 import { useEvent } from "expo";
 import { Image } from "expo-image";
 import { useVideoPlayer, VideoView } from "expo-video";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+	type ReactNode,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import {
 	ActivityIndicator,
 	Keyboard,
 	KeyboardAvoidingView,
-	PanResponder,
 	Platform,
 	Pressable,
 	ScrollView,
@@ -16,21 +21,29 @@ import {
 	TextInput,
 	View,
 } from "react-native";
-import Animated, { FadeIn, ReduceMotion } from "react-native-reanimated";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import Animated, {
+	FadeIn,
+	ReduceMotion,
+	runOnJS,
+	type SharedValue,
+	useAnimatedStyle,
+	useSharedValue,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/ui/Text";
 import {
 	type ClipRange,
+	clipZoom,
 	fittedPhoto,
 	type PhotoSticker,
 	scaleSticker,
-	trimAt,
-	videoDurationLabel,
 } from "@/lib/camera-capture";
 import { cameraEditor } from "@/lib/camera-editing";
 import type { PickedMedia } from "@/lib/chat-media";
 import { trpc } from "@/lib/trpc-client";
 import { playLocalClip } from "@/lib/video-buffer";
+import { ClipTrim, mark } from "./ClipTrim";
 import StickerImage from "./StickerImage";
 
 export type CapturedPreview = {
@@ -132,8 +145,6 @@ const palette = [
 ];
 const toolFade = FadeIn.duration(140).reduceMotion(ReduceMotion.System);
 const stickerSize = 0.2;
-const limitSticker = (value: number, edge: number) =>
-	Math.min(1 - edge, Math.max(edge, value));
 const textColor = "#FFFFFF";
 
 function PhotoDecoration({
@@ -142,79 +153,99 @@ function PhotoDecoration({
 	height,
 	selected,
 	onSelect,
-	onMove,
+	onChange,
+	pinchPreview,
 }: {
 	sticker: PhotoSticker;
 	width: number;
 	height: number;
 	selected: boolean;
 	onSelect: () => void;
-	onMove: (id: number, x: number, y: number) => void;
+	onChange: (next: PhotoSticker) => void;
+	pinchPreview: SharedValue<PhotoSticker | null>;
 }) {
-	const initial = useRef(sticker);
-	const latest = useRef({ sticker, onMove, onSelect });
-	latest.current = { sticker, onMove, onSelect };
 	const fontSize = Math.min(width, height) * sticker.size;
-	const pan = useMemo(
-		() =>
-			PanResponder.create({
-				onMoveShouldSetPanResponder: (_, { dx, dy }) => Math.hypot(dx, dy) > 4,
-				onPanResponderGrant: () => {
-					initial.current = latest.current.sticker;
-					latest.current.onSelect();
+	const drag = useSharedValue<PhotoSticker | null>(null);
+	// Keep the last transform until React has committed the exported position.
+	useLayoutEffect(() => {
+		if (drag.value?.x === sticker.x && drag.value.y === sticker.y)
+			drag.value = null;
+	}, [sticker, drag]);
+	const pan = Gesture.Pan()
+		.maxPointers(1)
+		.minDistance(3)
+		.onStart(() => {
+			runOnJS(onSelect)();
+		})
+		.onUpdate((e) => {
+			drag.value = scaleSticker(
+				{
+					...sticker,
+					x: sticker.x + e.translationX / Math.max(1, width),
+					y: sticker.y + e.translationY / Math.max(1, height),
 				},
-				onPanResponderMove: (_, { dx, dy }) => {
-					const { id, x, y } = initial.current;
-					latest.current.onMove(
-						id,
-						limitSticker(x + dx / width, fontSize / (2 * width)),
-						limitSticker(y + dy / height, fontSize / (2 * height)),
-					);
-				},
-			}),
-		[fontSize, height, width],
-	);
+				sticker.size,
+				{ width, height },
+			);
+		})
+		.onFinalize((_, success) => {
+			if (success && drag.value) runOnJS(onChange)(drag.value);
+			else drag.value = null;
+		});
+	const animated = useAnimatedStyle(() => {
+		const next =
+			drag.value ?? (selected ? pinchPreview.value : null) ?? sticker;
+		return {
+			transform: [
+				{ translateX: (next.x - sticker.x) * width },
+				{ translateY: (next.y - sticker.y) * height },
+				{ scale: next.size / sticker.size },
+			],
+		};
+	});
 	const touchSize = Math.max(38, fontSize * 1.25);
 	return (
-		<View
-			{...pan.panHandlers}
-			style={[
-				styles.sticker,
-				{
-					left: sticker.x * width - touchSize / 2,
-					top: sticker.y * height - touchSize / 2,
-					width: touchSize,
-					height: touchSize,
-				},
-				selected && styles.selectedSticker,
-			]}
-		>
-			<Pressable
-				accessibilityRole="button"
-				accessibilityLabel={
-					sticker.imageUri ? "My sticker" : `Sticker ${sticker.emoji}`
-				}
-				accessibilityState={{ selected }}
-				onPress={onSelect}
-				style={styles.stickerButton}
+		<GestureDetector gesture={pan}>
+			<Animated.View
+				style={[
+					styles.sticker,
+					animated,
+					{
+						left: sticker.x * width - touchSize / 2,
+						top: sticker.y * height - touchSize / 2,
+						width: touchSize,
+						height: touchSize,
+					},
+					selected && styles.selectedSticker,
+				]}
 			>
-				{sticker.imageUri ? (
-					<StickerImage url={sticker.imageUri} size={fontSize} />
-				) : (
-					<Text
-						allowFontScaling={false}
-						style={{
-							fontSize,
-							lineHeight: fontSize * 1.2,
-							textAlign: "center",
-							includeFontPadding: false,
-						}}
-					>
-						{sticker.emoji}
-					</Text>
-				)}
-			</Pressable>
-		</View>
+				<Pressable
+					accessibilityRole="button"
+					accessibilityLabel={
+						sticker.imageUri ? "My sticker" : `Sticker ${sticker.emoji}`
+					}
+					accessibilityState={{ selected }}
+					onPress={onSelect}
+					style={styles.stickerButton}
+				>
+					{sticker.imageUri ? (
+						<StickerImage url={sticker.imageUri} size={fontSize} />
+					) : (
+						<Text
+							allowFontScaling={false}
+							style={{
+								fontSize,
+								lineHeight: fontSize * 1.2,
+								textAlign: "center",
+								includeFontPadding: false,
+							}}
+						>
+							{sticker.emoji}
+						</Text>
+					)}
+				</Pressable>
+			</Animated.View>
+		</GestureDetector>
 	);
 }
 
@@ -227,6 +258,9 @@ function ReviewVideo({
 	children,
 	onBounds,
 	clean,
+	trimming,
+	frame,
+	zoom,
 }: {
 	media: PickedMedia;
 	muted: boolean;
@@ -236,7 +270,13 @@ function ReviewVideo({
 	children: ReactNode;
 	onBounds: (size: { width: number; height: number }) => void;
 	clean: boolean;
+	trimming: boolean;
+	frame: { width: number; height: number };
+	zoom: SharedValue<number>;
 }) {
+	const zoomStyle = useAnimatedStyle(() => ({
+		transform: [{ scale: zoom.value }],
+	}));
 	const player = useVideoPlayer(media.uri, (video) => {
 		video.timeUpdateEventInterval = 0.1;
 		playLocalClip(video);
@@ -259,8 +299,6 @@ function ReviewVideo({
 		0,
 		Math.min(duration, Math.round((progress?.currentTime ?? 0) * 1000)),
 	);
-	const mark = (ms: number) =>
-		`${videoDurationLabel(ms) ?? "0:00"}.${Math.floor((ms % 1000) / 100)}`;
 	useEffect(() => {
 		if (clean && !sending) {
 			player.currentTime = range.startMs / 1000;
@@ -311,15 +349,27 @@ function ReviewVideo({
 				style={styles.stage}
 				onLayout={({ nativeEvent }) => onBounds(nativeEvent.layout)}
 			>
-				<VideoView
-					player={player}
-					style={StyleSheet.absoluteFill}
-					contentFit="contain"
-					surfaceType="textureView"
-					nativeControls={false}
-					fullscreenOptions={{ enable: false }}
-					accessibilityLabel="Recorded video"
-				/>
+				<View
+					pointerEvents="none"
+					style={{
+						position: "absolute",
+						width: frame.width,
+						height: frame.height,
+						overflow: "hidden",
+					}}
+				>
+					<Animated.View style={[StyleSheet.absoluteFill, zoomStyle]}>
+						<VideoView
+							player={player}
+							style={StyleSheet.absoluteFill}
+							contentFit="contain"
+							surfaceType="textureView"
+							nativeControls={false}
+							fullscreenOptions={{ enable: false }}
+							accessibilityLabel="Recorded video"
+						/>
+					</Animated.View>
+				</View>
 				{children}
 				{status === "loading" && <ActivityIndicator color="white" />}
 				{status === "error" && (
@@ -396,45 +446,24 @@ function ReviewVideo({
 					{mark(duration)}
 				</Text>
 			</View>
-			{!!cameraEditor?.editVideo && !clean && duration > 500 && (
-				<View style={styles.stickerTools}>
-					{(["start", "end"] as const).map((edge) => (
-						<Pressable
-							key={edge}
-							accessibilityRole="button"
-							disabled={sending}
-							style={styles.trimButton}
-							onPress={() => {
-								const next = trimAt(
-									range,
-									edge,
-									player.currentTime * 1000,
-									duration,
-								);
-								onTrim(next);
-								seek(next.startMs);
-							}}
-						>
-							<Text variant="caption" style={styles.light}>
-								{edge === "start" ? "Set start" : "Set end"} ·{" "}
-								{mark(edge === "start" ? range.startMs : end)}
-							</Text>
-						</Pressable>
-					))}
-					<Pressable
-						accessibilityRole="button"
-						accessibilityLabel="Reset trim"
-						style={styles.tool}
-						disabled={sending}
-						onPress={() => {
-							onTrim({ startMs: 0, endMs: 0 });
-							seek(0);
+			{trimming &&
+				!clean &&
+				!sending &&
+				(duration > 500 ? (
+					<ClipTrim
+						range={range}
+						duration={duration}
+						player={player}
+						onChange={(next, ms) => {
+							onTrim(next);
+							seek(ms);
 						}}
-					>
-						<Ionicons name="refresh" size={18} color="white" />
-					</Pressable>
-				</View>
-			)}
+					/>
+				) : (
+					<Text style={styles.secondary}>
+						{duration ? "Clip too short to trim" : "Loading duration…"}
+					</Text>
+				))}
 		</>
 	);
 }
@@ -461,6 +490,7 @@ export default function CameraReview({
 		stickers: PhotoSticker[],
 		muted: boolean,
 		range: ClipRange,
+		zoom: number,
 	) => void;
 }) {
 	const insets = useSafeAreaInsets();
@@ -480,7 +510,7 @@ export default function CameraReview({
 	const [clean, setClean] = useState(false);
 	const [frameError, setFrameError] = useState(false);
 	const [photoSize, setPhotoSize] = useState(preview.photoSize);
-	const sourceSize = photoSize ?? videoSize;
+	const sourceSize = photo ? photoSize : videoSize;
 	const frame = sourceSize ? fittedPhoto(bounds, sourceSize) : bounds;
 	const allowStickers = photo
 		? stickersAvailable && !!photoSize
@@ -505,20 +535,42 @@ export default function CameraReview({
 			active = false;
 		};
 	}, [photo, preview.media.uri]);
-	const resize = (delta: number) =>
+	const [trimming, setTrimming] = useState(false);
+	const zoom = useSharedValue(1);
+	const origin = useSharedValue(1);
+	const pinchPreview = useSharedValue<PhotoSticker | null>(null);
+	const [zoomLabel, setZoomLabel] = useState(1);
+	const canZoom = !photo && !!cameraEditor?.editZoomedVideo && !!videoSize;
+	const target = stickers.find((item) => item.id === selected);
+	useLayoutEffect(() => {
+		if (
+			pinchPreview.value?.id === target?.id &&
+			pinchPreview.value?.size === target?.size
+		)
+			pinchPreview.value = null;
+	}, [pinchPreview, target]);
+	const changeSticker = (next: PhotoSticker) =>
 		setStickers((current) =>
-			current.map((sticker) =>
-				sticker.id === selected
-					? scaleSticker(sticker, sticker.size + delta, frame)
-					: sticker,
-			),
+			current.map((item) => (item.id === next.id ? next : item)),
 		);
-	const moveSticker = (stickerId: number, x: number, y: number) =>
-		setStickers((current) =>
-			current.map((sticker) =>
-				sticker.id === stickerId ? { ...sticker, x, y } : sticker,
-			),
-		);
+	const pinch = Gesture.Pinch()
+		.enabled(!clean && !sending && (!!target || canZoom))
+		.onBegin(() => {
+			origin.value = zoom.value;
+		})
+		.onUpdate((e) => {
+			if (target)
+				pinchPreview.value = scaleSticker(target, target.size * e.scale, frame);
+			else zoom.value = clipZoom(origin.value, e.scale);
+		})
+		.onEnd((_, success) => {
+			if (target) {
+				if (success && pinchPreview.value)
+					runOnJS(changeSticker)(pinchPreview.value);
+				else pinchPreview.value = null;
+			} else if (success) runOnJS(setZoomLabel)(zoom.value);
+			else zoom.value = origin.value;
+		});
 	const addSticker = (emoji: string, imageUri?: string) => {
 		if (stickers.length >= 8) return;
 		const next = ++id.current;
@@ -545,6 +597,7 @@ export default function CameraReview({
 			disabled={sending}
 			onPress={() => {
 				Keyboard.dismiss();
+				setTrimming(false);
 				setPicker(!picker);
 			}}
 			style={[styles.tool, picker && styles.toolSelected]}
@@ -557,33 +610,7 @@ export default function CameraReview({
 		</Pressable>
 	);
 	const selectionTools = (
-		<Animated.View
-			entering={toolFade}
-			style={photo ? styles.photoTools : styles.stickerTools}
-		>
-			<Pressable
-				accessibilityRole="button"
-				accessibilityLabel="Shrink sticker"
-				disabled={sending}
-				onPress={() => resize(-0.06)}
-				style={styles.tool}
-			>
-				<Ionicons name="remove" size={22} color="white" />
-			</Pressable>
-			{!photo && (
-				<Text variant="caption" style={styles.secondary}>
-					Drag to move
-				</Text>
-			)}
-			<Pressable
-				accessibilityRole="button"
-				accessibilityLabel="Enlarge sticker"
-				disabled={sending}
-				onPress={() => resize(0.06)}
-				style={styles.tool}
-			>
-				<Ionicons name="add" size={22} color="white" />
-			</Pressable>
+		<Animated.View entering={toolFade} style={styles.photoTools}>
 			<Pressable
 				accessibilityRole="button"
 				disabled={sending}
@@ -648,22 +675,85 @@ export default function CameraReview({
 		</ScrollView>
 	) : null;
 	const layers = (
-		<View
-			style={[styles.photo, { width: frame.width, height: frame.height }]}
-			pointerEvents={sending || clean ? "none" : "box-none"}
-		>
-			{stickers.map((sticker) => (
-				<PhotoDecoration
-					key={sticker.id}
-					sticker={sticker}
-					width={frame.width}
-					height={frame.height}
-					selected={!clean && sticker.id === selected}
-					onSelect={() => setSelected(sticker.id)}
-					onMove={moveSticker}
+		<GestureDetector gesture={pinch}>
+			<View
+				collapsable={false}
+				style={[styles.photo, { width: frame.width, height: frame.height }]}
+				pointerEvents={sending || clean ? "none" : "auto"}
+			>
+				<Pressable
+					accessible={false}
+					style={StyleSheet.absoluteFill}
+					onPress={() => {
+						Keyboard.dismiss();
+						setPicker(false);
+						setSelected(null);
+					}}
 				/>
-			))}
-		</View>
+				{stickers.map((sticker) => (
+					<PhotoDecoration
+						key={sticker.id}
+						sticker={sticker}
+						width={frame.width}
+						height={frame.height}
+						selected={!clean && sticker.id === selected}
+						onSelect={() => setSelected(sticker.id)}
+						onChange={changeSticker}
+						pinchPreview={pinchPreview}
+					/>
+				))}
+			</View>
+		</GestureDetector>
+	);
+	const rail = !clean && (
+		<>
+			<View pointerEvents="box-none" style={styles.photoRail}>
+				{allowStickers && stickerButton}
+				{!photo && !!cameraEditor?.editVideo && (
+					<Pressable
+						accessibilityRole="button"
+						accessibilityLabel="Trim video"
+						accessibilityState={{ expanded: trimming }}
+						disabled={sending}
+						style={[styles.tool, trimming && styles.toolSelected]}
+						onPress={() => {
+							Keyboard.dismiss();
+							setPicker(false);
+							setSelected(null);
+							setTrimming(!trimming);
+						}}
+					>
+						<Ionicons
+							name="cut-outline"
+							size={23}
+							color={trimming ? "#0D1C17" : "white"}
+						/>
+					</Pressable>
+				)}
+				{canZoom && zoomLabel > 1 && (
+					<Pressable
+						accessibilityRole="button"
+						accessibilityLabel="Reset video zoom"
+						disabled={sending}
+						style={styles.tool}
+						onPress={() => {
+							zoom.value = 1;
+							setZoomLabel(1);
+						}}
+					>
+						<Text variant="meta" style={styles.light}>
+							{zoomLabel.toFixed(1)}×
+						</Text>
+					</Pressable>
+				)}
+				{selected !== null && selectionTools}
+			</View>
+			{picker && (
+				<Animated.View entering={toolFade} style={styles.photoPalette}>
+					{stickerPicker}
+				</Animated.View>
+			)}
+		</>
 	);
 	return (
 		<KeyboardAvoidingView
@@ -698,6 +788,7 @@ export default function CameraReview({
 							Keyboard.dismiss();
 							setPicker(false);
 							setSelected(null);
+							setTrimming(false);
 							setClean(!clean);
 						}}
 						disabled={sending}
@@ -708,7 +799,7 @@ export default function CameraReview({
 						</Text>
 					</Pressable>
 				)}
-				{!photo && !clean && allowStickers && stickerButton}
+
 				{!clean && !photo && preview.hasAudio && muteAvailable && (
 					<Pressable
 						accessibilityRole="button"
@@ -750,15 +841,7 @@ export default function CameraReview({
 						}}
 					/>
 					{layers}
-					<View pointerEvents="box-none" style={styles.photoRail}>
-						{allowStickers && stickerButton}
-						{selected !== null && selectionTools}
-					</View>
-					{picker && (
-						<Animated.View entering={toolFade} style={styles.photoPalette}>
-							{stickerPicker}
-						</Animated.View>
-					)}
+					{rail}
 				</View>
 			) : (
 				<ReviewVideo
@@ -769,8 +852,12 @@ export default function CameraReview({
 					onTrim={setRange}
 					onBounds={setBounds}
 					clean={clean}
+					trimming={trimming}
+					frame={frame}
+					zoom={zoom}
 				>
 					{layers}
+					{rail}
 				</ReviewVideo>
 			)}
 			{frameError && (
@@ -779,8 +866,15 @@ export default function CameraReview({
 				</Text>
 			)}
 			<View style={styles.footer}>
-				{!photo && picker && stickerPicker}
-				{!photo && selected !== null && selectionTools}
+				{!clean && !picker && (target || canZoom) && (
+					<Text variant="caption" style={styles.secondary}>
+						{target
+							? "Drag to move · Pinch to resize"
+							: trimming
+								? "Drag either end to trim"
+								: "Pinch to zoom video"}
+					</Text>
+				)}
 				{!!error && (
 					<Text
 						variant="caption"
@@ -815,7 +909,7 @@ export default function CameraReview({
 						disabled={sending}
 						onPress={() => {
 							Keyboard.dismiss();
-							onSend(caption.trim(), stickers, muted, range);
+							onSend(caption.trim(), stickers, muted, range, zoom.value);
 						}}
 						android_ripple={{ color: "#10231D26" }}
 						style={[styles.send, sending && styles.pressed]}
@@ -933,12 +1027,6 @@ const styles = StyleSheet.create({
 		backgroundColor: "#1C2028",
 	},
 	emoji: { fontSize: 26, lineHeight: 31 },
-	stickerTools: {
-		flexDirection: "row",
-		alignItems: "center",
-		justifyContent: "space-between",
-		paddingHorizontal: 4,
-	},
 	sendRow: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
 	caption: {
 		flex: 1,

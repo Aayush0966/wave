@@ -10,6 +10,8 @@ import android.media.MediaMetadataRetriever
 import android.media.ExifInterface
 import android.os.Handler
 import android.os.Looper
+import androidx.media3.common.Effect
+import androidx.media3.effect.MatrixTransformation
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
@@ -133,13 +135,12 @@ class WaveMediaEditModule : Module() {
 
     AsyncFunction("editVideo") { uri: String, stickers: List<PhotoSticker>, startMs: Double,
                                   endMs: Double, muted: Boolean, promise: Promise ->
-      val source = localFile(uri)
-      val overlay = if (stickers.isEmpty()) null else {
-        val (width, height) = videoFrame(source)
-        require(width.toLong() * height <= 4096L * 2160) { "Video resolution is too large." }
-        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { drawStickers(it, stickers) }
-      }
-      exportClip(source, overlay, startMs.toLong(), endMs.toLong(), muted, promise)
+      editVideo(uri, stickers, startMs, endMs, muted, 1.0, promise)
+    }
+
+    AsyncFunction("editZoomedVideo") { uri: String, stickers: List<PhotoSticker>, startMs: Double,
+                                        endMs: Double, muted: Boolean, zoom: Double, promise: Promise ->
+      editVideo(uri, stickers, startMs, endMs, muted, zoom, promise)
     }
 
     AsyncFunction("removeVideoAudio") { uri: String ->
@@ -182,6 +183,18 @@ class WaveMediaEditModule : Module() {
     }
   }
 
+  private fun editVideo(uri: String, stickers: List<PhotoSticker>, startMs: Double,
+                        endMs: Double, muted: Boolean, zoom: Double, promise: Promise) {
+    require(zoom in 1.0..4.0)
+    val source = localFile(uri)
+    val overlay = if (stickers.isEmpty()) null else {
+      val (width, height) = videoFrame(source)
+      require(width.toLong() * height <= 4096L * 2160) { "Video resolution is too large." }
+      Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { drawStickers(it, stickers) }
+    }
+    exportClip(source, overlay, startMs.toLong(), endMs.toLong(), muted, zoom.toFloat(), promise)
+  }
+
   // Use display orientation for both the editor and the transparent overlay.
   private fun videoFrame(file: File): Pair<Int, Int> {
     val reader = MediaMetadataRetriever()
@@ -198,7 +211,7 @@ class WaveMediaEditModule : Module() {
   }
 
   @androidx.annotation.OptIn(UnstableApi::class)
-  private fun exportClip(source: File, overlay: Bitmap?, start: Long, end: Long, muted: Boolean, promise: Promise) {
+  private fun exportClip(source: File, overlay: Bitmap?, start: Long, end: Long, muted: Boolean, zoom: Float, promise: Promise) {
     val context = requireNotNull(appContext.reactContext).applicationContext
     val output = temporaryFile(".mp4")
     fun fail(error: Exception) {
@@ -213,10 +226,17 @@ class WaveMediaEditModule : Module() {
         if (end > 0) clip.setEndPositionMs(end)
         val media = MediaItem.Builder().setUri(Uri.fromFile(source)).setClippingConfiguration(clip.build()).build()
         val edit = EditedMediaItem.Builder(media).setRemoveAudio(muted)
+        val effects = mutableListOf<Effect>()
+        // Crop the source around its center, leaving sticker coordinates in output space.
+        if (zoom > 1f) {
+          val scale = Matrix().apply { setScale(zoom, zoom) }
+          effects.add(MatrixTransformation { scale })
+        }
         if (overlay != null) {
           val layers = ImmutableList.of<TextureOverlay>(BitmapOverlay.createStaticBitmapOverlay(overlay))
-          edit.setEffects(Effects(emptyList(), listOf(OverlayEffect(layers))))
+          effects.add(OverlayEffect(layers))
         }
+        if (effects.isNotEmpty()) edit.setEffects(Effects(emptyList(), effects))
         val listener = object : Transformer.Listener {
           override fun onCompleted(composition: Composition, result: ExportResult) {
             overlay?.recycle()

@@ -7,7 +7,16 @@ import {
 	useMicrophonePermissions,
 } from "expo-camera";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	type ComponentPropsWithRef,
+	type Ref,
+	useCallback,
+	useEffect,
+	useImperativeHandle,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import {
 	ActivityIndicator,
 	AppState,
@@ -198,6 +207,40 @@ function Shutter({
 	);
 }
 
+// Keep high-frequency zoom updates local to the viewfinder. Only the latest
+// sample in a display frame is useful to the native camera.
+function Viewfinder({
+	control,
+	initialZoom,
+	...props
+}: ComponentPropsWithRef<typeof CameraView> & {
+	control: Ref<(value: number) => void>;
+	initialZoom: number;
+}) {
+	const [zoom, setZoom] = useState(initialZoom);
+	const pending = useRef<number | null>(null);
+	const latest = useRef(initialZoom);
+	useImperativeHandle(
+		control,
+		() => (value) => {
+			latest.current = value;
+			if (pending.current !== null) return;
+			pending.current = requestAnimationFrame(() => {
+				pending.current = null;
+				setZoom(latest.current);
+			});
+		},
+		[],
+	);
+	useEffect(
+		() => () => {
+			if (pending.current !== null) cancelAnimationFrame(pending.current);
+		},
+		[],
+	);
+	return <CameraView {...props} zoom={zoom} />;
+}
+
 export default function WaveCamera({
 	onClose,
 	onSend,
@@ -218,6 +261,7 @@ export default function WaveCamera({
 	const [live, setLive] = useState(true);
 	const [ready, setReady] = useState(false);
 	const [zoom, setZoom] = useState(0);
+	const control = useRef<((value: number) => void) | null>(null);
 	const zoomRef = useRef(0);
 	const pinchStart = useRef(0);
 	const shutterStart = useRef({ zoom: 0, y: 0 });
@@ -248,7 +292,7 @@ export default function WaveCamera({
 		const next = cameraZoom(value);
 		if (zoomRef.current === next) return;
 		zoomRef.current = next;
-		setZoom(next);
+		control.current?.(next);
 	}, []);
 	const flipCamera = useCallback(() => {
 		if (!ready || taking || recording) return;
@@ -257,6 +301,7 @@ export default function WaveCamera({
 		setReady(false);
 		setMessage("");
 		changeZoom(0);
+		setZoom(0);
 		setFacing((value) => (value === "back" ? "front" : "back"));
 	}, [ready, taking, recording, changeZoom]);
 	const pinch = useMemo(
@@ -268,7 +313,8 @@ export default function WaveCamera({
 				})
 				.onUpdate(({ scale }) =>
 					changeZoom(pinchStart.current + Math.log2(scale) * 0.35),
-				),
+				)
+				.onFinalize(() => setZoom(zoomRef.current)),
 		[changeZoom],
 	);
 	const doubleTap = useMemo(
@@ -563,6 +609,7 @@ export default function WaveCamera({
 		stickers: PhotoSticker[],
 		muted: boolean,
 		range: ClipRange,
+		zoom: number,
 	) => {
 		if (!preview || sendInProgress.current) return;
 		const original = preview.media;
@@ -579,6 +626,7 @@ export default function WaveCamera({
 				muted,
 				range,
 				renderStickers,
+				zoom,
 			);
 			if (!present.current) return;
 			const media = editedUri
@@ -678,7 +726,7 @@ export default function WaveCamera({
 								>
 									<View style={isAndroid ? framing : styles.preview}>
 										{(!isAndroid || framing.width > 0) && (
-											<CameraView
+											<Viewfinder
 												// No key={facing} here on purpose: expo-camera
 												// switches lenses in place via the facing prop
 												// (the native view re-binds the camera when the
@@ -690,7 +738,8 @@ export default function WaveCamera({
 												// on "Opening camera..." forever.
 												ref={camera}
 												facing={facing}
-												zoom={zoom}
+												control={control}
+												initialZoom={zoom}
 												mode={
 													videoMode
 														? "video"
@@ -820,7 +869,10 @@ export default function WaveCamera({
 										recording={recording}
 										onPhoto={() => void snap()}
 										onHold={armVideo}
-										onRelease={release}
+										onRelease={() => {
+											setZoom(zoomRef.current);
+											release();
+										}}
 										onTouchStart={(y) => {
 											shutterStart.current = { y, zoom: zoomRef.current };
 										}}

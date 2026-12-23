@@ -516,8 +516,14 @@ const MessageComposer = ({
 		Keyboard.dismiss();
 		setCameraOpen(true);
 	};
+	const showCamera =
+		Platform.OS !== "web" &&
+		!edit &&
+		!file &&
+		!showSend &&
+		(width >= 360 || !quickEmoji);
 	const tools: SheetAction[] = [
-		...(Platform.OS === "web"
+		...(Platform.OS === "web" || showCamera
 			? []
 			: [
 					{
@@ -1020,19 +1026,15 @@ const MessageComposer = ({
 							/>
 						</View>
 					</View>
-					{Platform.OS !== "web" &&
-						!edit &&
-						!file &&
-						!showSend &&
-						(width >= 360 || !quickEmoji) && (
-							<IconButton
-								icon="camera-outline"
-								label="Open Wave camera"
-								size={24}
-								disabled={blocked || picking || usingCallMic}
-								onPress={openCamera}
-							/>
-						)}
+					{showCamera && (
+						<IconButton
+							icon="camera-outline"
+							label="Open Wave camera"
+							size={24}
+							disabled={blocked || picking || usingCallMic}
+							onPress={openCamera}
+						/>
+					)}
 					{!edit && !file && (
 						<PressableScale
 							accessibilityRole="button"
