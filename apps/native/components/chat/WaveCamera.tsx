@@ -25,7 +25,6 @@ import {
 	Platform,
 	Pressable,
 	StyleSheet,
-	useWindowDimensions,
 	View,
 } from "react-native";
 import {
@@ -51,6 +50,7 @@ import {
 	cameraZoom,
 	fittedPhoto,
 	type PhotoSticker,
+	shutterAction,
 } from "@/lib/camera-capture";
 import {
 	cameraEditor,
@@ -137,7 +137,16 @@ function Shutter({
 	onTouchStart: (pageY: number) => void;
 	onZoomDrag: (pageY: number) => void;
 }) {
-	const { height } = useWindowDimensions();
+	const touch = useRef<{
+		id: number;
+		x: number;
+		y: number;
+		held: boolean;
+		dragged: boolean;
+		recording: boolean;
+	} | null>(null);
+	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+	useEffect(() => () => clearTimeout(timer.current), []);
 	const pressed = useSharedValue(0);
 	const video = useSharedValue(0);
 	useEffect(() => {
@@ -160,8 +169,27 @@ function Shutter({
 		borderRadius: interpolate(video.value, [0, 1], [31, 13]),
 		transform: [{ scale: interpolate(video.value, [0, 1], [1, 0.57]) }],
 	}));
+	const disabled = !ready && !taking;
+	const finish = (cancelled: boolean) => {
+		const current = touch.current;
+		if (!current) return;
+		touch.current = null;
+		clearTimeout(timer.current);
+		pressed.value = withSpring(0, { damping: 16, stiffness: 260 });
+		const action = shutterAction({ ...current, tapVideo, cancelled });
+		if (action === "stop") onRelease();
+		if (action === "photo") onPhoto();
+		if (action === "start") onHold();
+	};
+	// Keep the responder through the entire zoom stroke, even far outside the shutter.
 	return (
-		<Pressable
+		<View
+			accessible
+			accessibilityActions={[{ name: "activate" }]}
+			onAccessibilityAction={({ nativeEvent }) => {
+				if (!disabled && nativeEvent.actionName === "activate")
+					(tapVideo ? (recording ? onRelease : onHold) : onPhoto)();
+			}}
 			accessibilityRole="button"
 			accessibilityLabel={
 				tapVideo ? (recording ? "Finish video" : "Record video") : "Take photo"
@@ -171,26 +199,48 @@ function Shutter({
 					? "Tap to start or finish recording"
 					: "Hold for video, slide up or down to zoom, then release to stop"
 			}
-			accessibilityState={{ busy: taking, disabled: !ready && !taking }}
-			disabled={!ready && !taking}
-			delayLongPress={holdDelay}
-			pressRetentionOffset={{
-				top: height,
-				bottom: height,
-				left: 48,
-				right: 48,
-			}}
-			onPressMove={(event) => onZoomDrag(event.nativeEvent.pageY)}
-			onPressIn={(event) => {
-				onTouchStart(event.nativeEvent.pageY);
+			accessibilityState={{ busy: taking, disabled }}
+			onStartShouldSetResponder={() => !disabled}
+			onResponderTerminationRequest={() => false}
+			onResponderGrant={({ nativeEvent: e }) => {
+				const current = {
+					id: e.identifier,
+					x: e.pageX,
+					y: e.pageY,
+					held: false,
+					dragged: false,
+					recording,
+				};
+				touch.current = current;
+				onTouchStart(e.pageY);
 				pressed.value = withTiming(1, { duration: 75 });
+				if (!tapVideo)
+					timer.current = setTimeout(() => {
+						if (touch.current !== current) return;
+						current.held = true;
+						onHold();
+					}, holdDelay);
 			}}
-			onPressOut={() => {
-				pressed.value = withSpring(0, { damping: 16, stiffness: 260 });
-				if (!tapVideo) onRelease();
+			onResponderMove={({ nativeEvent }) => {
+				const current = touch.current;
+				if (!current) return;
+				const finger = nativeEvent.touches.find(
+					(t) => t.identifier === current.id,
+				);
+				if (!finger) return;
+				if (Math.hypot(finger.pageX - current.x, finger.pageY - current.y) > 10)
+					current.dragged = true;
+				if (current.dragged) onZoomDrag(finger.pageY);
 			}}
-			onPress={tapVideo ? (recording ? onRelease : onHold) : onPhoto}
-			onLongPress={tapVideo ? undefined : onHold}
+			onResponderEnd={({ nativeEvent }) => {
+				if (
+					nativeEvent.touches.length &&
+					nativeEvent.identifier === touch.current?.id
+				)
+					finish(false);
+			}}
+			onResponderRelease={() => finish(false)}
+			onResponderTerminate={() => finish(true)}
 			style={styles.shutterTouch}
 		>
 			<Animated.View
@@ -203,7 +253,7 @@ function Shutter({
 			>
 				<Animated.View style={[styles.shutterDisc, disc]} />
 			</Animated.View>
-		</Pressable>
+		</View>
 	);
 }
 
@@ -669,7 +719,7 @@ export default function WaveCamera({
 		? finishing
 			? "Saving video…"
 			: tapVideo
-				? "Tap to finish"
+				? "Slide to zoom · Tap to finish"
 				: "Slide to zoom · Release to finish"
 		: taking
 			? "Taking photo…"

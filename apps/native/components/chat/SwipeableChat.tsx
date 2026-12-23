@@ -93,7 +93,14 @@ export default function SwipeableChat({
 	const pinned = !!preference?.pinned;
 	const muted = !!preference?.muted;
 	return (
-		<View style={{ marginHorizontal: 16 }}>
+		<View
+			style={{
+				marginHorizontal: 16,
+				marginVertical: 3,
+				borderRadius: 20,
+				overflow: "hidden",
+			}}
+		>
 			<ReanimatedSwipeable
 				ref={ref}
 				friction={1.6}

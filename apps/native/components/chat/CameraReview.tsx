@@ -24,9 +24,11 @@ import {
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
 	FadeIn,
+	measure,
 	ReduceMotion,
 	runOnJS,
 	type SharedValue,
+	useAnimatedRef,
 	useAnimatedStyle,
 	useSharedValue,
 } from "react-native-reanimated";
@@ -37,7 +39,9 @@ import {
 	clipZoom,
 	fittedPhoto,
 	type PhotoSticker,
+	pinchHit,
 	scaleSticker,
+	stickerTouchSize,
 } from "@/lib/camera-capture";
 import { cameraEditor } from "@/lib/camera-editing";
 import type { PickedMedia } from "@/lib/chat-media";
@@ -155,6 +159,7 @@ function PhotoDecoration({
 	onSelect,
 	onChange,
 	pinchPreview,
+	pinch,
 }: {
 	sticker: PhotoSticker;
 	width: number;
@@ -163,6 +168,7 @@ function PhotoDecoration({
 	onSelect: () => void;
 	onChange: (next: PhotoSticker) => void;
 	pinchPreview: SharedValue<PhotoSticker | null>;
+	pinch: ReturnType<typeof Gesture.Pinch>;
 }) {
 	const fontSize = Math.min(width, height) * sticker.size;
 	const drag = useSharedValue<PhotoSticker | null>(null);
@@ -171,13 +177,25 @@ function PhotoDecoration({
 		if (drag.value?.x === sticker.x && drag.value.y === sticker.y)
 			drag.value = null;
 	}, [sticker, drag]);
+	const joinedPinch = useSharedValue(false);
 	const pan = Gesture.Pan()
+		.simultaneousWithExternalGesture(pinch)
+		.onBegin(() => {
+			joinedPinch.value = false;
+		})
+		.onTouchesDown((e) => {
+			if (e.numberOfTouches > 1) {
+				joinedPinch.value = true;
+				drag.value = null;
+			}
+		})
 		.maxPointers(1)
 		.minDistance(3)
 		.onStart(() => {
 			runOnJS(onSelect)();
 		})
 		.onUpdate((e) => {
+			if (joinedPinch.value || e.numberOfPointers !== 1) return;
 			drag.value = scaleSticker(
 				{
 					...sticker,
@@ -194,7 +212,9 @@ function PhotoDecoration({
 		});
 	const animated = useAnimatedStyle(() => {
 		const next =
-			drag.value ?? (selected ? pinchPreview.value : null) ?? sticker;
+			(pinchPreview.value?.id === sticker.id ? pinchPreview.value : null) ??
+			drag.value ??
+			sticker;
 		return {
 			transform: [
 				{ translateX: (next.x - sticker.x) * width },
@@ -203,7 +223,7 @@ function PhotoDecoration({
 			],
 		};
 	});
-	const touchSize = Math.max(38, fontSize * 1.25);
+	const touchSize = stickerTouchSize(sticker.size, width, height);
 	return (
 		<GestureDetector gesture={pan}>
 			<Animated.View
@@ -553,18 +573,39 @@ export default function CameraReview({
 		setStickers((current) =>
 			current.map((item) => (item.id === next.id ? next : item)),
 		);
+	// The detector covers the editor, including the area outside a fitted portrait
+	// or landscape clip. Lock the touched sticker for the whole pinch.
+	const frameRef = useAnimatedRef();
+	const anchor = useSharedValue<PhotoSticker | null>(null);
+
 	const pinch = Gesture.Pinch()
-		.enabled(!clean && !sending && (!!target || canZoom))
-		.onBegin(() => {
+		.enabled(!clean && !sending && (stickers.length > 0 || canZoom))
+		.onTouchesDown((event, manager) => {
+			if (event.numberOfTouches !== 2) return;
+			const box = measure(frameRef);
+			if (!box) {
+				manager.fail();
+				return;
+			}
+			const hit = pinchHit(stickers, event.allTouches, box);
+			if (!hit.inside || (!hit.item && !target && !canZoom)) {
+				manager.fail();
+				return;
+			}
+			anchor.value = hit.item ?? target ?? null;
+		})
+		.onStart(() => {
 			origin.value = zoom.value;
+			if (anchor.value) runOnJS(setSelected)(anchor.value.id);
 		})
 		.onUpdate((e) => {
-			if (target)
-				pinchPreview.value = scaleSticker(target, target.size * e.scale, frame);
-			else zoom.value = clipZoom(origin.value, e.scale);
+			const item = anchor.value;
+			if (item)
+				pinchPreview.value = scaleSticker(item, item.size * e.scale, frame);
+			else if (canZoom) zoom.value = clipZoom(origin.value, e.scale);
 		})
 		.onEnd((_, success) => {
-			if (target) {
+			if (anchor.value) {
 				if (success && pinchPreview.value)
 					runOnJS(changeSticker)(pinchPreview.value);
 				else pinchPreview.value = null;
@@ -675,35 +716,35 @@ export default function CameraReview({
 		</ScrollView>
 	) : null;
 	const layers = (
-		<GestureDetector gesture={pinch}>
-			<View
-				collapsable={false}
-				style={[styles.photo, { width: frame.width, height: frame.height }]}
-				pointerEvents={sending || clean ? "none" : "auto"}
-			>
-				<Pressable
-					accessible={false}
-					style={StyleSheet.absoluteFill}
-					onPress={() => {
-						Keyboard.dismiss();
-						setPicker(false);
-						setSelected(null);
-					}}
+		<Animated.View
+			ref={frameRef}
+			collapsable={false}
+			style={[styles.photo, { width: frame.width, height: frame.height }]}
+			pointerEvents={sending || clean ? "none" : "auto"}
+		>
+			<Pressable
+				accessible={false}
+				style={StyleSheet.absoluteFill}
+				onPress={() => {
+					Keyboard.dismiss();
+					setPicker(false);
+					setSelected(null);
+				}}
+			/>
+			{stickers.map((sticker) => (
+				<PhotoDecoration
+					key={sticker.id}
+					sticker={sticker}
+					width={frame.width}
+					height={frame.height}
+					selected={!clean && sticker.id === selected}
+					onSelect={() => setSelected(sticker.id)}
+					onChange={changeSticker}
+					pinchPreview={pinchPreview}
+					pinch={pinch}
 				/>
-				{stickers.map((sticker) => (
-					<PhotoDecoration
-						key={sticker.id}
-						sticker={sticker}
-						width={frame.width}
-						height={frame.height}
-						selected={!clean && sticker.id === selected}
-						onSelect={() => setSelected(sticker.id)}
-						onChange={changeSticker}
-						pinchPreview={pinchPreview}
-					/>
-				))}
-			</View>
-		</GestureDetector>
+			))}
+		</Animated.View>
 	);
 	const rail = !clean && (
 		<>
@@ -755,7 +796,7 @@ export default function CameraReview({
 			)}
 		</>
 	);
-	return (
+	const editor = (
 		<KeyboardAvoidingView
 			// Android needs "height": this screen lives in a full-screen Modal,
 			// which does not resize when the keyboard opens, so with no behavior
@@ -932,6 +973,13 @@ export default function CameraReview({
 				</View>
 			</View>
 		</KeyboardAvoidingView>
+	);
+	return (
+		<GestureDetector gesture={pinch}>
+			<View collapsable={false} style={StyleSheet.absoluteFill}>
+				{editor}
+			</View>
+		</GestureDetector>
 	);
 }
 

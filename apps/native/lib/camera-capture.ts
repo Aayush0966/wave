@@ -77,3 +77,69 @@ export function scaleSticker(
 		y: clamp(sticker.y, frame.height),
 	};
 }
+
+// A drag in tap-to-record mode adjusts zoom. Only a deliberate tap toggles capture.
+export function shutterAction({
+	tapVideo,
+	recording,
+	held,
+	dragged,
+	cancelled,
+}: {
+	tapVideo: boolean;
+	recording: boolean;
+	held: boolean;
+	dragged: boolean;
+	cancelled: boolean;
+}) {
+	if (!tapVideo && held) return "stop";
+	if (cancelled || dragged) return "none";
+	if (!tapVideo) return "photo";
+	return recording ? "stop" : "start";
+}
+
+export function stickerTouchSize(size: number, width: number, height: number) {
+	"worklet";
+	return Math.max(44, 1.25 * size * Math.min(width, height));
+}
+
+// Hit test in the same fitted frame as the editor. The topmost sticker wins.
+function stickerAt(
+	stickers: PhotoSticker[],
+	x: number,
+	y: number,
+	width: number,
+	height: number,
+) {
+	"worklet";
+
+	for (let index = stickers.length - 1; index >= 0; index--) {
+		const item = stickers[index];
+		if (!item) continue;
+		const radius = stickerTouchSize(item.size, width, height) / 2;
+		if (
+			Math.abs(item.x * width - x) <= radius &&
+			Math.abs(item.y * height - y) <= radius
+		)
+			return item;
+	}
+	return null;
+}
+
+export function pinchHit(
+	stickers: PhotoSticker[],
+	touches: readonly { absoluteX: number; absoluteY: number }[],
+	box: { pageX: number; pageY: number; width: number; height: number },
+) {
+	"worklet";
+	let inside = false;
+	for (const finger of touches) {
+		const x = finger.absoluteX - box.pageX;
+		const y = finger.absoluteY - box.pageY;
+		if (x < 0 || y < 0 || x > box.width || y > box.height) continue;
+		inside = true;
+		const item = stickerAt(stickers, x, y, box.width, box.height);
+		if (item) return { item, inside };
+	}
+	return { item: null, inside };
+}
