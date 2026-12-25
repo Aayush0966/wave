@@ -10,6 +10,7 @@ import { presence } from "./presence";
 import { push } from "./push";
 import { schedule } from "./schedule";
 import { sticker } from "./sticker";
+import { together } from "./together";
 import { user } from "./user";
 
 export const appRouter = router({
@@ -25,6 +26,7 @@ export const appRouter = router({
 	presence,
 	memory,
 	play,
+	together,
 });
 
 export type AppRouter = typeof appRouter;
