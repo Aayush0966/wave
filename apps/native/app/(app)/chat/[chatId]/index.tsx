@@ -37,6 +37,7 @@ import NicknameSheet from "@/components/chat/NicknameSheet";
 import { MomentsStrip, PinnedBar } from "@/components/chat/RoomBanners";
 import { ScheduledList } from "@/components/chat/ScheduleSheet";
 import SecretKnockSheet from "@/components/chat/SecretKnockSheet";
+import TogetherSheet, { TogetherBanner } from "@/components/chat/TogetherSheet";
 import EffectOverlay from "@/components/effects/EffectOverlay";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -55,6 +56,7 @@ import {
 import { chatRoomCache } from "@/lib/chat-prefetch";
 import { deserializeMessage } from "@/lib/deserialize-message";
 import { pushOnce } from "@/lib/navigation";
+import { widget } from "@/lib/photo-widget";
 import { useTheme } from "@/lib/theme";
 import { toast } from "@/lib/toast";
 import { trpc } from "@/lib/trpc-client";
@@ -101,7 +103,13 @@ export default function ChatScreen() {
 	const [drawing, setDrawing] = useState(false);
 	const [settingsOpen, setSettingsOpen] = useState<boolean | null>(null);
 	const [sheet, setSheet] = useState<
-		"moments" | "nickname" | "scheduled" | "knock" | null
+		| "moments"
+		| "nickname"
+		| "scheduled"
+		| "knock"
+		| "together"
+		| "widget"
+		| null
 	>(null);
 	const [info, setInfo] = useState<{
 		message: MessageFull;
@@ -236,6 +244,26 @@ export default function ChatScreen() {
 								onPress: () => {
 									setDrawing(false);
 									setLocationOpen(true);
+								},
+							},
+						]
+					: []),
+				{
+					label: "Open Together",
+					icon: "gift-outline",
+					onPress: () => {
+						setDrawing(false);
+						setSheet("together");
+					},
+				},
+				...(widget
+					? [
+							{
+								label: "Our Widget",
+								icon: "grid-outline" as const,
+								onPress: () => {
+									setDrawing(false);
+									setSheet("widget");
 								},
 							},
 						]
@@ -424,6 +452,16 @@ export default function ChatScreen() {
 							: undefined
 					}
 				/>
+				{canPlay && focused && (
+					<TogetherBanner
+						userId={userId}
+						chatId={chatId}
+						onOpen={() => {
+							Keyboard.dismiss();
+							setSheet("together");
+						}}
+					/>
+				)}
 				{ready && <PinnedBar chatId={chatId} />}
 				<View className="flex-1">
 					<ConversationWallpaper
@@ -573,6 +611,16 @@ export default function ChatScreen() {
 						}
 						onMoments={otherParticipant ? () => setSheet("moments") : undefined}
 						onScheduled={ready ? () => setSheet("scheduled") : undefined}
+					/>
+				)}
+				{(sheet === "together" || sheet === "widget") && canPlay && (
+					<TogetherSheet
+						key={chatId + sheet}
+						mode={sheet}
+						chatId={chatId}
+						userId={userId}
+						name={name || "your partner"}
+						onClose={() => setSheet(null)}
 					/>
 				)}
 				{sheet === "knock" && canPlay && (

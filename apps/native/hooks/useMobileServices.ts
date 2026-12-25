@@ -22,6 +22,7 @@ import { usePreferencesStore } from "@/lib/appearance";
 import { flushPendingLocation, refreshLiveLocation } from "@/lib/live-location";
 import { describeError, logError, logInfo, logWarn } from "@/lib/logger";
 import { openChat, openSettings } from "@/lib/navigation";
+import { refreshWidget } from "@/lib/photo-widget";
 import { pusherClient } from "@/lib/pusher-client";
 
 type PushStatus =
@@ -67,6 +68,15 @@ export async function enableNotifications() {
 let registration = Promise.resolve();
 
 export function useMobileServices(userId: string, mutedChatIds: string | null) {
+	useEffect(() => {
+		if (!userId || Platform.OS !== "android") return;
+		const sync = () => void refreshWidget(userId).catch(() => {});
+		sync();
+		const subscription = AppState.addEventListener("change", (state) => {
+			if (state === "active") sync();
+		});
+		return () => subscription.remove();
+	}, [userId]);
 	const expoToken = useRef<string | null>(null);
 	useEffect(() => {
 		if (!userId || Platform.OS === "web" || isRunningInExpoGo()) return;
